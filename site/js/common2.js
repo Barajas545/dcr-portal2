@@ -484,7 +484,10 @@ export function toast(message, opts) {
      await DCR2.alert("Saved.")
      await DCR2.modal({title, message, fields: […], okText})  -> {name: value}|null
    altText (optional) adds a third button between Cancel and OK that answers "alt" (Save changes?: Cancel | Don't
-   save | Save); Esc and the backdrop stay null, OK stays true / the values.                     */
+   save | Save); Esc and the backdrop stay null, OK stays true / the values.
+   safe (optional, a question with no field): the Cancel button has the focus first and Enter presses the button that
+   has the focus, so Enter alone keeps things as they are - DCR Desktop 2's safe_default (the shoot schedule's "Cancel
+   this change?": Keep it; photo shoot edits, cleanup 2).                                       */
 const modalStack = [];
 
 function modalHost() {
@@ -567,13 +570,32 @@ export function modal(opts) {
       }
       close(fields.length ? v : true);
     }
+    // (safe) the card's buttons, in their order: Tab and Shift+Tab go round them and never leave the card
+    const buttons = () => Array.prototype.slice.call(card.querySelectorAll(".dcr-mo-ft button"));
     function onKey(e) {
       if (modalStack[modalStack.length - 1] !== entry) return;
       if (e.key === "Escape") { e.preventDefault(); close(null); }
       else if (e.key === "Enter" && !e.shiftKey) {
         if (e.target && e.target.tagName === "TEXTAREA") return;
         e.preventDefault();
+        // (safe) Enter answers only for the button that has the focus: OK only on OK itself, the third button "alt", and
+        // anything else keeps (Cancel, the question's words after a tap or a click on them, the page behind): DCR Desktop
+        // 2's safe_default, where Enter keeps unless the other button has the focus (step 2's fix of review round 6)
+        if (o.safe) {
+          const t = e.target || null;
+          if (t && t === card.querySelector("#dcrMoYes")) submit();
+          else if (t && t === card.querySelector("#dcrMoAlt")) close("alt");
+          else close(null);
+          return;
+        }
         submit();
+      } else if (e.key === "Tab" && o.safe) {
+        const list = buttons();
+        if (!list.length) return;
+        e.preventDefault();
+        const at = list.indexOf(document.activeElement);
+        const next = at === -1 ? (e.shiftKey ? list.length - 1 : 0) : (at + (e.shiftKey ? list.length - 1 : 1)) % list.length;
+        try { list[next].focus(); } catch (err) { /* */ }
       }
     }
     function onBackdrop(e) { if (e.target === host) close(null); }
@@ -587,7 +609,7 @@ export function modal(opts) {
     const first = card.querySelector("input, textarea, select");
     setTimeout(() => {
       if (first) { first.focus(); if (first.select) first.select(); }
-      else card.querySelector("#dcrMoYes").focus();
+      else (o.safe && no ? no : card.querySelector("#dcrMoYes")).focus();
     }, 20);
   });
 }
@@ -605,7 +627,7 @@ export function confirm(message, opts) {
   const o = opts || {};
   return modal({
     title: o.title || "", message, okText: o.okText || "Yes", cancelText: o.cancelText || "Cancel",
-    danger: o.danger, fields: [],
+    danger: o.danger, safe: o.safe === true, fields: [],
   }).then((r) => r === true);
 }
 

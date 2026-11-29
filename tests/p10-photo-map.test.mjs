@@ -200,12 +200,14 @@ test("changes: the pending change of a shoot (its own, or a job-date change of t
 });
 
 test("refusals: every code the database (photo_change_* , set_photo_team) and DCR Agents 2 answer has its own words; an unknown one keeps the sentence it came with", () => {
+  // (step 2, DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.7 and 20261116000100: the request's pc_too_old (4b) and the new
+  // kinds' refusals; DCR Agents 2 2.4.0's not_in_plan, task_done (its own ask of My Tasks), not_yet and too_many_added)
   const request = ["forbidden", "bad_key", "key_reused", "no_plan", "plan_not_active", "bad_kind", "bad_args", "bad_rev", "rate", "too_many", "no_shoot",
     "changed", "pending", "no_original", "not_undoable", "past", "firm", "too_far", "no_change", "not_open", "undated", "not_anchored", "bad_milestone",
-    "unknown_shoot", "too_big", "no_request"];
+    "unknown_shoot", "too_big", "no_request", "pc_too_old", "task_done", "sending", "has_files", "not_removed", "not_yet", "too_many_added"];
   const team = ["forbidden", "bad_args", "agents", "inactive", "default_needs_photographer", "pick_default_first", "bad_email", "no_person", "changed"];
   const pc = ["changed", "past", "too_far", "not_open", "undated", "not_anchored", "no_change", "gone", "not_active", "not_undoable", "firm", "forbidden", "failed",
-    "expired", "cancelled"];
+    "expired", "cancelled", "not_removed", "not_yet", "too_many_added", "not_in_plan", "task_done"];
   const generic = "The shoot schedule cannot make that change.";
   for (const c of request) assert.notEqual(M.refusalText(c, { where: "request" }), generic, c);
   for (const c of team) assert.notEqual(M.refusalText(c, { where: "team" }), generic, "team " + c);
@@ -218,6 +220,13 @@ test("refusals: every code the database (photo_change_* , set_photo_team) and DC
   assert.equal(M.refusalText("too_far", { milestone: "delivery" }), "That job date is more than a year away or more than 60 days back.");
   assert.equal(M.refusalText("brand_new", { message: "the DCR server said no" }), "the DCR server said no.");
   assert.equal(M.refusalText("brand_new"), generic);
+  // the add's own: its pending names the shoot (never "give it another name"), its too_far 60 days back by its day
+  assert.equal(M.refusalText("pending", { kind: "add", name: "Roof sheathing" }), "An add of “Roof sheathing” on that day is already waiting for the office computer.");
+  assert.equal(M.refusalText("pending", { kind: "remove" }), "A change of that shoot is already waiting for the office computer.");
+  assert.equal(M.refusalText("too_far", { kind: "add", to: "2026-09-01", today: TODAY }), "That day is more than 60 days ago.");
+  assert.equal(M.refusalText("too_far", { kind: "add", to: "2027-12-01", today: TODAY }), "That day is more than a year away.");
+  assert.equal(M.refusalText("too_far", { kind: "bring_back", to: "2026-09-01", today: TODAY }), "That day is more than a year away.", "only an add goes back");
+  assert.equal(M.refusalText("too_far", { where: "pc", kind: "add", to: "2026-09-01", today: TODAY }), "That day is more than 60 days ago.", "the office computer's too");
 });
 
 test("the Move sheet always asks the three choices (Only this shoot preselected), and the arguments each sends", () => {

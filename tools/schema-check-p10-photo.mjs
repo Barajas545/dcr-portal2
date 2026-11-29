@@ -25,7 +25,12 @@
      card's words, both ticks off removes the row; an unsaved line's old copy after a save of another line moved the
      default (the review of P3): sent at the version it began from, refused PT409;
    * drift: the demo database's columns, RPC arguments and codes equal the migration's, and its port of the shift rule
-     answers the shared case file as app.photo_shift does.
+     answers the shared case file as app.photo_shift does;
+   * step 2 (DCR Desktop 2 20261116000100_photo_shoot_edits, the contract docs/PHOTO-SHOOT-EDITS.md, when it is there):
+     the kinds and the codes read from it too; with the lease holder on DCR Agents 2 2.4.0 the database's previews of
+     add, remove and bring_back equal the demo database's for the same plan (ids aside) and are worded with no code left
+     without words; on 2.3.1 photo_pc_status' edits is false, the previews answer pc_too_old in-band and the request
+     refuses pc_too_old before the arguments, writing nothing.
    Made-up people and jobs only. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -34,6 +39,26 @@ import { pathToFileURL } from "node:url";
 const HOST = "SCHEMA-PHOTO-PC#agents2";
 const LEDGER = "c2100000-0000-4000-8000-0000000000a1";
 const MIGRATION = "20261110000100_photo_schedule.sql";
+// step 2: it re-makes app.photo_args_clean, app.photo_preview, app.photo_undo_check, public.photo_pc_status and
+// public.photo_change_request, and adds DCR Agents 2's two narrow reads (never the phone's: the demo does not model them)
+const EDITS_MIGRATION = "20261116000100_photo_shoot_edits.sql";
+const AGENTS_READS = ["agents_photo_pictures", "agents_photo_files"];
+
+/** The statements of a migration that make functions (from `create or replace function` to the `$$;` closing it): its
+    codes are read from these - never a DO block's own guard (20261116000100's kind_check_name stops a push, it is no
+    refusal a screen hears). */
+function functionText(src) {
+  const out = [];
+  let at = src.indexOf("create or replace function");
+  while (at !== -1) {
+    const open = src.indexOf("$$", at);
+    const close = open === -1 ? -1 : src.indexOf("$$", open + 2);
+    if (close === -1) break;
+    out.push(src.slice(at, close + 2));
+    at = src.indexOf("create or replace function", close);
+  }
+  return out.join("\n");
+}
 
 export async function run(h) {
   const { check, results, section, as, client, sql, one, PEOPLE, ok, same, refused, catalog, SITE, D2 } = h;
@@ -113,7 +138,9 @@ export async function run(h) {
       same(listed(await check("photo_shoots", "photo_shoots_status_check")).sort(), M.SHOOT_STATUSES.slice().sort(), "the shoot statuses");
       same(listed(await check("photo_plans", "photo_plans_status_check")).sort(), M.PLAN_STATUSES.slice().sort(), "the plan statuses");
       same(listed(await check("photo_changes", "photo_changes_status_check")).sort(), M.CHANGE_STATUSES.slice().sort(), "the change statuses");
-      same(listed(await check("photo_changes", "photo_changes_kind_check")).sort(), M.KINDS.slice().sort(), "the kinds");
+      // (step 2's kinds once 20261116000100 is there - the database this check loads has every migration of D2)
+      const edits = existsSync(path.join(D2, "supabase", "migrations", EDITS_MIGRATION));
+      same(listed(await check("photo_changes", "photo_changes_kind_check")).sort(), M.KINDS.filter((k) => edits || M.EDIT_KINDS.indexOf(k) === -1).sort(), "the kinds");
       same(listed(await check("photo_shoots", "photo_shoots_anchor_check")).sort(), M.MILESTONES.concat(["fixed"]).sort(), "the anchors");
       same(listed(await check("photo_shoots", "photo_shoots_phase_check")).sort(), Object.keys(M.PHASE_LABEL).sort(), "the phases");
     });
@@ -274,6 +301,92 @@ export async function run(h) {
         same((await refused(() => photo.preview(plan.id, "move_one", { shoot: "delivery", to: addDays(today, 5) }), "42501", k)).reason, "forbidden", k + ": typed");
       }
     });
+
+    if (existsSync(path.join(D2, "supabase", "migrations", EDITS_MIGRATION))) {
+      await check("P10 photo, step 2 (20261116000100): with the lease holder on DCR Agents 2 2.4.0 the database's previews of add, remove and bring_back EQUAL the demo database's (ids aside), worded with no code left without words; on 2.3.1 edits is false, pc_too_old in-band, and the request refuses pc_too_old before the arguments, writing nothing", async () => {
+        const version = async (v) => { await sql("reset role"); await sql("update app.agents_hosts set version = $1 where host_id = $2", [v, HOST]); };
+        const fakeDev = fakePhoto.__dev;
+        const fakePlan = engine.rows.photo_plans.find((p) => p.project_code === "A000T8");
+        const fakeClient = H.clientAs(engine, fakeId("field"));
+        const strip = (pv) => {
+          const out = Object.assign({}, pv);
+          delete out.plan_id; delete out.rev;
+          for (const k of ["add", "remove", "bring_back"]) {
+            if (out[k] && typeof out[k] === "object") {
+              out[k] = Object.assign({}, out[k]);
+              delete out[k].id;
+              if (Array.isArray(out[k].same_day)) out[k].same_day = out[k].same_day.map((x) => { const y = Object.assign({}, x); delete y.id; return y; });
+            }
+          }
+          return canon(out);
+        };
+        // A000T8's shoots with no files in the demo (the database here has no folder at all): its missed progress-3, the
+        // seed's added-1 (open) and drone-check (removed)
+        const added = engine.rows.photo_shoots.find((s) => s.plan_id === fakePlan.id && s.key === "added-1");
+        const gone = engine.rows.photo_shoots.find((s) => s.plan_id === fakePlan.id && s.key === "drone-check");
+        const kinds = [
+          ["add", { name: "Roof sheathing", to: addDays(today, 2) }], ["add", { name: "Roof sheathing", to: addDays(today, 20) }],
+          ["add", { name: "Walk-through", to: addDays(today, -3), done: true, note: "With the client" }], ["add", { name: "Walk-through", to: addDays(today, -3) }],
+          ["add", { name: "Walk-through", to: addDays(today, 2), done: true }], ["add", { name: "Walk-through", to: addDays(today, -70), done: true }],
+          // (the shoots already on that day: an open one listed, a removed one never)
+          ["add", { name: "Second visit", to: added.planned_date }], ["add", { name: "Second visit", to: gone.planned_date }],
+          ["remove", { shoot: "added-1", reason: "wrong day - the $90 lift" }], ["remove", { shoot: "progress-3" }], ["remove", { shoot: "drone-check" }],
+          ["remove", { shoot: "nope" }],
+          ["bring_back", { shoot: "drone-check", to: addDays(today, 20) }], ["bring_back", { shoot: "drone-check", to: addDays(today, -1) }],
+          ["bring_back", { shoot: "drone-check", to: addDays(today, 400) }], ["bring_back", { shoot: "progress-3", to: addDays(today, 20) }],
+          ["bring_back", { shoot: "added-1", to: addDays(today, 20) }],
+        ];
+        await version("2.4.0");
+        fakeDev.pc.state({ pcVersion: "2.4.0" });
+        await as("photo");
+        same((await photo.pcStatus()).edits, true, "edits on 2.4.0");
+        let s = await photo.loadSchedule();
+        const plan = s.plans.find((p) => p.projectCode === "A000T8");
+        const shoots = s.shoots.filter((x) => x.planId === plan.id);
+        const seen = new Set();
+        for (const [kind, args] of kinds) {
+          const real = await photo.preview(plan.id, kind, args);
+          const fake = (await fakeClient.rpc("photo_change_preview", { p_plan: fakePlan.id, p_kind: kind, p_args: args })).data;
+          same(strip(fake), strip(real), kind + " " + JSON.stringify(args) + ": the demo answers as the database");
+          const w = M.previewWords(real, { plan, shoots, today });
+          same(w.unknown, [], kind + ": every code has words");
+          seen.add(kind + ":" + (real.refused || (real.add ? real.add.heads_up : "ok")));
+          if (real.refused) ok(w.refused.text !== "The shoot schedule cannot make that change.", kind + ": " + real.refused);
+          else ok(w.summary !== "Nothing moves" && w.summary === (w.add || w.remove || w.bringBack).line, kind + ": its own line - " + w.summary);
+        }
+        for (const k of ["add:quiet", "add:later", "add:done", "add:past", "add:not_yet", "add:too_far", "remove:ok", "remove:not_open", "remove:unknown_shoot",
+          "bring_back:ok", "bring_back:past", "bring_back:too_far", "bring_back:not_removed"]) ok(seen.has(k), "the walk covered " + k);
+        const nothing = async (fn, hint, what) => {
+          const before = (await one("select count(*)::int as n from public.photo_changes")).n;
+          same((await refused(fn, "22023", what)).hint, hint, what);
+          same((await one("select count(*)::int as n from public.photo_changes")).n, before, what + ": nothing written");
+        };
+        await nothing(() => photo.request(plan.id, "bring_back", { shoot: "progress-3", to: addDays(today, 20) }, plan.rev), "not_removed", "a bring back of a missed shoot");
+        await nothing(() => photo.request(plan.id, "add", { name: "Walk-through", to: addDays(today, 2), done: true }, plan.rev), "not_yet", "an add as done before its day");
+        // the office computer on 2.3.1
+        await version("2.3.1");
+        fakeDev.pc.state({ pcVersion: "2.3.1" });
+        same((await photo.pcStatus()).edits, false, "edits off on 2.3.1");
+        for (const [kind, args] of [kinds[0], kinds[7], kinds[11]]) {
+          const real = await photo.preview(plan.id, kind, args);
+          const fake = (await fakeClient.rpc("photo_change_preview", { p_plan: fakePlan.id, p_kind: kind, p_args: args })).data;
+          same([real.refused, strip(fake)], ["pc_too_old", strip(real)], kind + ": in-band, and the demo the same");
+          same(M.previewWords(real, { plan, shoots, today }).refused.text, M.EDITS_OFF_TEXT, kind + ": in words");
+        }
+        await nothing(() => photo.request(plan.id, "add", { name: "", to: addDays(today, 2) }, plan.rev), "pc_too_old", "a malformed add: pc_too_old first");
+        await nothing(() => photo.request(plan.id, "remove", { shoot: "added-1" }, plan.rev), "pc_too_old", "a remove");
+        const fakeBefore = engine.rows.photo_changes.length;
+        for (const [kind, args] of [["add", { name: "", to: addDays(today, 2) }], ["remove", { shoot: "added-1" }]]) {
+          const r = await fakeClient.rpc("photo_change_request", { p_plan: fakePlan.id, p_kind: kind, p_args: args, p_base_rev: fakePlan.rev, p_client_key: "schema-edits-" + kind + "-1" });
+          same(r.error && r.error.hint, "pc_too_old", kind + ": the demo refuses it the same, first");
+        }
+        same(engine.rows.photo_changes.length, fakeBefore, "the demo wrote nothing");
+        await version("2.2.0");
+        fakeDev.pc.state({ pcVersion: "2.4.0" });
+        s = await photo.loadSchedule();
+        same(s.plans.find((p) => p.projectCode === "A000T8").rev, plan.rev, "the plan unchanged");
+      });
+    }
 
     await check("P10 photo: the queue - request with base_rev and the client key (a retry after a dropped connection answers the same row, again: true), pending, key_reused, the rule's refusals as typed errors; cancel; the agents' take / done / error as the page reads them; changed {table, id, rev} once the PC re-mirrored", async () => {
       await as("photo");
@@ -520,9 +633,22 @@ export async function run(h) {
       const made = Array.from(src.matchAll(/create or replace function public\.([a-z_]+)\(/g)).map((m) => m[1]).sort();
       same(Object.keys(NS.p10PhotoSigs).sort(), made, "every RPC the migration makes, none more");
       for (const f of made) ok(catalog.functions[f], f + " is in the database");
+      // step 2's migration: its re-made RPCs are the demo's, its two new ones DCR Agents 2's own reads (the phone never
+      // calls them); its codes are read from its functions (its kind check's guard is a DO block's)
+      const editsPath = path.join(D2, "supabase", "migrations", EDITS_MIGRATION);
+      const edits = existsSync(editsPath) ? functionText(readFileSync(editsPath, "utf8")) : "";
+      if (edits) {
+        const remade = Array.from(edits.matchAll(/create or replace function public\.([a-z_]+)\(/g)).map((m) => m[1]).sort();
+        same(remade, ["agents_photo_files", "agents_photo_pictures", "photo_change_request", "photo_pc_status"], "the RPCs 20261116000100 makes");
+        for (const f of remade) ok(catalog.functions[f], f + " is in the database");
+        same(remade.filter((f) => AGENTS_READS.indexOf(f) === -1).filter((f) => !NS.p10PhotoSigs[f]), [], "its people's RPCs are the demo's");
+        same(Object.keys(NS.p10PhotoSigs).filter((f) => AGENTS_READS.indexOf(f) !== -1), [], "DCR Agents 2's reads are not the demo's");
+      }
       const codes = new Set();
-      for (const re of [/hint = '([a-z_]+)'/g, /agents_refuse\(\d+, '([a-z_]+)'/g, /photo_bad\('([a-z_]+)'/g, /'refused', '([a-z_]+)'/g, /'code', '([a-z_]+)'/g,
-        /when '([a-z_]+)' then (?:raise|'[A-Z])/g]) for (const m of src.matchAll(re)) codes.add(m[1]);
+      for (const text of [src, edits]) {
+        for (const re of [/hint = '([a-z_]+)'/g, /agents_refuse\(\d+, '([a-z_]+)'/g, /photo_bad\('([a-z_]+)'/g, /'refused', '([a-z_]+)'/g, /'code', '([a-z_]+)'/g,
+          /when '([a-z_]+)' then (?:raise|'[A-Z])/g, /when not app\.photo_pc_edits\(\) then '([a-z_]+)'/g]) for (const m of text.matchAll(re)) codes.add(m[1]);
+      }
       // the code of the helper the migration calls from DCR Agents 2's phase 6 (app.console_host: 400 bad_host)
       const phase6 = readFileSync(path.join(D2, "supabase", "migrations", "20261024000100_agents_phase6.sql"), "utf8");
       ok(/agents_refuse\(400, 'bad_host'/.test(phase6), "app.console_host refuses bad_host");

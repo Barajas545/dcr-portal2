@@ -150,7 +150,11 @@ site/                       published as is
   js/repo/photo.js, js/map/photo.js  the shoot schedule's data layer (the photographer screen program, P3; DCR Desktop 2
                             migration 20261110000100_photo_schedule, its docs/PHOTO-SCHEDULE.md): the mirror of DCR Agents
                             2's photo plans, the change queue (preview; request with the plan rev read and a client key
-                            stable per device and per attempt; cancel), the photo team through set_photo_team only, the
+                            stable per device and per attempt - the device keeps an attempt's digest, never the words
+                            typed in it, and drops anything else in that list as soon as it reads it, at each read of
+                            the schedule and at every signed-in load of Home and the shoot page, before they ask who
+                            may read it; every sign-out drops the list (sb.js SIGN_OUT_KEYS); cancel), the photo team
+                            through set_photo_team only, the
                             office computer's line, the Realtime watch; the Agenda, the Month grid, the chips, the Move
                             sheet's choices and every code in words - the shift rule is the database's, never worked out
                             here; shootForTask (a My Tasks task's shoot, photo_shoots.task_id)
@@ -180,7 +184,14 @@ site/                       published as is
                             for a problem, the counts in the text colour: SE §1.6 "The rule, final", DCR Desktop 2's
                             files_mark and list_holds word for word - a test runs both on the same rollups, list rows
                             and hand-ins, and holds the contract's examples line for line, when DCR_DESKTOP2_DIR names
-                            it)
+                            it). Adding, removing and bringing back shoots (step 2, SE §2; migration 20261116000100;
+                            cache v10): "Add a shoot" in the top bar and By job's header while the office computer runs
+                            DCR Agents 2 2.4.0 (photo_pc_status' edits, followed without a reload); the Add sheet (the
+                            job, the name, the day, "Was it already shot?" for today - Yes picked ahead only for the
+                            plan's photographer); "Remove from the schedule…" (the last action, a danger ghost) and
+                            "Bring back…" in Move…'s place for a removed shoot, each with its sheet; my adds waiting in
+                            "Waiting for the office computer" with Cancel; an add of mine applied here opens its shoot,
+                            its Files in view (tests/p10-photo-edits-pages.test.mjs, the walks' step 2)
   js/shoot-pictures.js      the jobs' pictures on the shoot schedule: never a signed link in an img - each picture's
                             bytes fetched once per file id from a fresh signed link and shown as a blob: URL for the
                             page's life (the page stays open on site for hours); only the ones the page draws (By job's,

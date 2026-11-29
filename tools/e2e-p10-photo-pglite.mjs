@@ -21,7 +21,12 @@
    to approve"; a stale base rev -> PT409 changed -> the new preview, then the change cancelled while new; Undo; Mark
    done; the office computer off; a ?shoot= link); marketing reads only; a lead on no team is told no; the admin on a
    desk with the Access tab's Photo team (a photographer added and made the default, a marketing member's Google e-mail
-   in lower case, a "changed" conflict). No console error, no page scrolling sideways at 375 px, tap targets and
+   in lower case, a "changed" conflict); step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2, migration
+   20261116000100): the lease holder on DCR Agents 2 2.4.0 (photo_pc_status' edits true) - Add a shoot previewed by the
+   real photo_change_preview, queued by the real request, the office computer's add / remove / bring back played by this
+   script (one ledger write each, mirrored, answered), the page opening the new shoot, Remove from the schedule… and
+   Bring back… - then on 2.3.1 (edits false: the buttons hidden, the request refused pc_too_old before anything is
+   written, the preview's first refusal pc_too_old). No console error, no page scrolling sideways at 375 px, tap targets and
    contrast as in tools/e2e-p10-photo.mjs. Screenshots: pglite_<what>_<light|dark>_<desktop|phone>.png into --out.
    Made-up people and jobs only. Prints a JSON summary; exit code 1 when a check failed. */
 import { spawn } from "node:child_process";
@@ -155,6 +160,45 @@ async function main() {
       await rpc(AGENTS.id, "agents_photo_change_done", { p_id: c.id, p_host: HOST, p_result: { outcome: "applied", moved: [], passed: [], added: [], cancelled: [],
         suggestion: null, differs_from_preview: false, words: s.name + " marked done", rev: r.rev } });
       return { c, outcome: "applied" };
+    }
+    // step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.3 - §2.5; DCR Agents 2 2.4.0's add_extra, remove and bring_back,
+    // as this script keeps its ledger): one write each, mirrored with a new rev, answered with the added / removed / moved
+    const by = c.requester.first_name;
+    if (c.kind === "add") {
+      const a = c.args;
+      const n = L.shoots.filter((s) => /^added-\d+$/.test(s.key)).reduce((m, s) => Math.max(m, Number(s.key.slice(6))), 0) + 1;
+      const done = a.done === true;
+      const s = { local_id: L.shoots.reduce((m, x) => Math.max(m, x.local_id), 0) + 1, key: "added-" + n, seq: 50000 + n, phase: "special", name: a.name, anchor: "fixed",
+        offset_days: 0, fixed_date: a.to, planned_date: a.to, window_days: 1, status: done ? "done" : "planned", auto_skipped: false, pin_day: a.to, series: null, n: 0,
+        announced_for: null, done_at: done ? at : null, done_source: done ? "shoot page" : null, done_note: done ? "Added as done by " + by : null, task_id: null,
+        brief: a.note ? { purpose: a.note } : {}, history: [{ at, from: null, to: a.to, reason: done ? "added as done" : "added", source: "shoot page", manual: true, by, change: c.id }] };
+      L.shoots.push(s);
+      const r = await mirror(c.plan.local_id);
+      await rpc(AGENTS.id, "agents_photo_change_done", { p_id: c.id, p_host: HOST, p_result: { outcome: "applied", moved: [], passed: [],
+        added: [{ key: s.key, local_id: s.local_id, name: s.name, to: a.to, status: s.status }], removed: [], cancelled: [], milestone_before: null, suggestion: null,
+        differs_from_preview: false, words: "Added “" + a.name + "” on " + a.to, rev: r.rev } });
+      return { c, outcome: "applied", added: s };
+    }
+    if (c.kind === "remove" || c.kind === "bring_back") {
+      const s = byKey(c.args.shoot);
+      const why = c.args.reason || "";
+      const from = s.planned_date;
+      if (c.kind === "remove") {
+        Object.assign(s, { status: "skipped", done_at: at, done_source: "removed", done_note: ("Removed by " + by + (why ? ": " + why : "")).slice(0, 300), auto_skipped: false,
+          history: (s.history || []).concat([{ at, from, to: null, reason: why ? "removed: " + why : "removed", source: "shoot page", manual: false, by, change: c.id }]).slice(-10) });
+      } else {
+        Object.assign(s, { status: s.announced_for ? "announced" : "planned", planned_date: c.args.to, pin_day: c.args.to, done_at: null, done_source: null, done_note: null,
+          auto_skipped: false, history: (s.history || []).concat([{ at, from, to: c.args.to, reason: why ? "brought back: " + why : "brought back", source: "shoot page",
+            manual: true, by, change: c.id }]).slice(-10) });
+        if (/^added-\d+$/.test(s.key)) s.fixed_date = c.args.to;
+      }
+      const r = await mirror(c.plan.local_id);
+      const item = { key: s.key, local_id: s.local_id, name: s.name, from };
+      await rpc(AGENTS.id, "agents_photo_change_done", { p_id: c.id, p_host: HOST, p_result: { outcome: "applied",
+        moved: c.kind === "bring_back" ? [Object.assign(item, { to: c.args.to })] : [], passed: [], added: [], removed: c.kind === "remove" ? [item] : [], cancelled: [],
+        milestone_before: null, suggestion: null, differs_from_preview: false,
+        words: (c.kind === "remove" ? "Removed “" + s.name + "” from " + from : "Brought back “" + s.name + "” on " + c.args.to), rev: r.rev } });
+      return { c, outcome: "applied", shoot: s };
     }
     const pv = c.preview || { moved: [], passed: [] };
     let before = null;
@@ -405,6 +449,95 @@ async function main() {
       const dc = await shootRow("drone-check");
       await open(ph, "/shoots.html?shoot=" + dc.id, "!!document.getElementById('shDTitle')");
       check("PGlite: ?shoot= opens that shoot full screen", (await text(ph, "#shDTitle")) === "Drone airspace check" && (await ph.eval("document.getElementById('shDetail').classList.contains('open')")));
+    }, ph);
+
+    /* ── step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2, migration 20261116000100): add, remove, bring back ──── */
+    const EDIT_PREVIEWED = "(() => { const b = document.getElementById('mvApply'); const t = document.getElementById('mvPreview').textContent; " +
+      "return !!b && !b.disabled && !/Checking|checking again/.test(t) && /^(Added|“)/.test(t); })()";
+    const changes = async () => Number((await sql("select count(*)::int as n from public.photo_changes"))[0].n);
+    const addDays0 = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    let addedId = 0;
+    await attempt("PGlite step 2: DCR Agents 2 2.4.0 holds the lease - edits true; Add a shoot previewed by the real photo_change_preview, queued, applied by the office computer, opened", async () => {
+      await sql("update app.agents_hosts set version = '2.4.0', at = now() where host_id = $1", [HOST]);
+      const st = await rpc(P.field.id, "photo_pc_status", {});
+      check("PGlite step 2: photo_pc_status answers edits true for a lease holder on 2.4.0", st.edits === true, st);
+      await open(ph, "/shoots.html", LIST + " && !document.getElementById('shAdd').hidden");
+      await clickSel(ph, "#shAdd");
+      await ph.until(SHEET_OPEN + " && !!document.getElementById('adJob')", 8000);
+      await ph.eval("(() => { const s = document.getElementById('adJob'); const o = Array.from(s.options).find((x) => x.textContent === 'A000T9 Sample house'); " +
+        "s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      const day = await ph.eval("import('/js/pages/shoots.js').then((m) => new Date(Date.parse(m._test.state.today + 'T12:00:00Z') + 8 * 86400000).toISOString().slice(0, 10))");
+      await clickSel(ph, "#mvDay [data-act=pick][data-day=\"" + day + "\"]");
+      await ph.eval("(() => { const n = document.getElementById('adName'); n.value = 'Test pglite add'; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+      await ph.until(EDIT_PREVIEWED, 15000);
+      const sp = await sheetPreview(ph);
+      const real = await rpc(P.field.id, "photo_change_preview", { p_plan: sp.planId, p_kind: sp.want.kind, p_args: sp.want.args });
+      check("PGlite step 2 Add: the sheet's line is the database's preview (its heads_up, the shoots already on that day)", real.refused === null &&
+        JSON.stringify(sp.pv.add) === JSON.stringify(real.add) && real.add.heads_up === "later" &&
+        (await text(ph, "#mvPreview")).indexOf(" - the heads-up goes 3 days before, like every shoot") !== -1, { real: real.add, text: await text(ph, "#mvPreview") });
+      await audit(ph, "PGlite photographer phone the Add sheet", "#shMo", true);
+      await shot(ph, "step2_add", "phone", false);
+      const n0 = await changes();
+      await clickSel(ph, "#mvApply");
+      await ph.until("!(" + SHEET_OPEN + ") && !!document.querySelector('#shList > .sh-wait')", 15000);
+      const c = await lastChange();
+      check("PGlite step 2 Add: queued by the real photo_change_request (no shoot named, the plan's rev)", (await changes()) === n0 + 1 && c.kind === "add" && c.status === "new" &&
+        c.args.name === "Test pglite add" && c.args.to === day && c.args.done === false && Object.keys(c.args).length === 3, c);
+      const r = await pcStep();
+      check("PGlite step 2 Add: taken, applied and mirrored by the office computer (added-N)", r && r.c.kind === "add" && r.outcome === "applied" && /^added-\d+$/.test(r.added.key));
+      await ph.until("!!document.getElementById('shDTitle') && document.getElementById('shDTitle').textContent === 'Test pglite add' && document.getElementById('shDetail').classList.contains('open')", 35000);
+      addedId = Number((await sql("select id from public.photo_shoots where plan_id = $1 and key = $2", [T9.id, r.added.key]))[0].id);
+      check("PGlite step 2 Add: heard by the page's poll - the new shoot's sheet opened by itself, the box gone", (await ph.eval("import('/js/pages/shoots.js').then((m) => m._test.state.sel)")) === addedId &&
+        !(await ph.eval("!!document.querySelector('#shList > .sh-wait')")));
+      await shot(ph, "step2_added", "phone", false);
+    }, ph);
+
+    await attempt("PGlite step 2: Remove from the schedule… and Bring back… through the real preview and request, applied by the office computer", async () => {
+      await ph.until("!!document.querySelector('#shDScroll [data-act=remove]')", 10000);
+      await clickSel(ph, "#shDScroll [data-act=remove]");
+      await ph.until(SHEET_OPEN + " && " + EDIT_PREVIEWED, 15000);
+      check("PGlite step 2 Remove: the database's preview in the sheet's words", /^“Test pglite add” comes off /.test(await text(ph, "#mvPreview")), await text(ph, "#mvPreview"));
+      await audit(ph, "PGlite photographer phone the Remove sheet", "#shMo", true);
+      await ph.eval("document.getElementById('mvReason').value = 'wrong day'; true");
+      await clickSel(ph, "#mvApply");
+      await ph.until("!(" + SHEET_OPEN + ")", 10000);
+      const c = await lastChange();
+      check("PGlite step 2 Remove: queued (its why)", c.kind === "remove" && c.status === "new" && c.args.reason === "wrong day", c);
+      const r = await pcStep();
+      check("PGlite step 2 Remove: applied - kept as Removed in the mirror", r && r.outcome === "applied" &&
+        JSON.stringify(await sql("select status, done_source from public.photo_shoots where id = $1", [addedId])) === JSON.stringify([{ status: "skipped", done_source: "removed" }]));
+      await ph.until("!!document.querySelector('#shDScroll [data-act=bring-back]')", 35000);
+      check("PGlite step 2 Remove: the page says Removed and offers Bring back…", (await text(ph, "#shDScroll .sh-dtop .sh-chip")) === "Removed" &&
+        !(await ph.eval("!!document.querySelector('#shDScroll .sh-ro')")));
+      await clickSel(ph, "#shDScroll [data-act=bring-back]");
+      await ph.until(SHEET_OPEN + " && " + EDIT_PREVIEWED, 15000);
+      check("PGlite step 2 Bring back: the database's preview in the sheet's words", /^“Test pglite add” comes back on /.test(await text(ph, "#mvPreview")), await text(ph, "#mvPreview"));
+      await audit(ph, "PGlite photographer phone the Bring back sheet", "#shMo", true);
+      await clickSel(ph, "#mvApply");
+      await ph.until("!(" + SHEET_OPEN + ")", 10000);
+      const b = await pcStep();
+      check("PGlite step 2 Bring back: applied - open again in the mirror", b && b.c.kind === "bring_back" && b.outcome === "applied" &&
+        (await sql("select status from public.photo_shoots where id = $1", [addedId]))[0].status === "planned");
+      await ph.until("!!document.querySelector('#shDScroll [data-act=remove]') && !!document.querySelector('#shDScroll [data-act=move]')", 35000);
+      check("PGlite step 2 Bring back: the page offers Move… and Remove from the schedule… again", /Brought back for /.test(await text(ph, "#shDScroll")));
+    }, ph);
+
+    await attempt("PGlite step 2: DCR Agents 2 2.3.1 holds the lease - edits false, the buttons hidden, the request refused pc_too_old before anything is written", async () => {
+      await sql("update app.agents_hosts set version = '2.3.1', at = now() where host_id = $1", [HOST]);
+      check("PGlite step 2 at 2.3.1: photo_pc_status answers edits false", (await rpc(P.field.id, "photo_pc_status", {})).edits === false);
+      await open(ph, "/shoots.html?shoot=" + addedId, "!!document.getElementById('shDTitle') && !!document.querySelector('#shDScroll [data-act=move]')");
+      check("PGlite step 2 at 2.3.1: no Add a shoot, no Remove from the schedule…", (await ph.eval("document.getElementById('shAdd').hidden")) &&
+        !(await ph.eval("!!document.querySelector('#shDScroll [data-act=remove]')")));
+      const n0 = await changes();
+      let code = "";
+      try {
+        await rpc(P.field.id, "photo_change_request", { p_plan: T9.id, p_kind: "add", p_args: { name: "Test old pc", to: addDays0(9), done: false },
+          p_base_rev: (await sql("select rev from public.photo_plans where id = $1", [T9.id]))[0].rev, p_client_key: "e2e-old-pc-add-0001" });
+      } catch (e) { code = String(e && (e.message || e)); }
+      check("PGlite step 2 at 2.3.1: photo_change_request refuses an add pc_too_old, nothing written", /pc_too_old|next update/.test(code) && (await changes()) === n0, code);
+      const pv = await rpc(P.field.id, "photo_change_preview", { p_plan: T9.id, p_kind: "add", p_args: { name: "Test old pc", to: addDays0(9) } });
+      check("PGlite step 2 at 2.3.1: the preview's first refusal is pc_too_old (in-band)", pv.refused === "pc_too_old", pv.refused);
+      await shot(ph, "step2_old_pc", "phone", false);
     }, ph);
 
     /* ── marketing, a lead on no team ─────────────────────────────────────────────────────────────────── */

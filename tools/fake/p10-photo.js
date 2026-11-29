@@ -22,6 +22,13 @@
    not_active, forbidden, changed, not_open, past), applies it (the moves pinned with a history entry, a Firm job date
    moved by a non-admin answered "suggested", passed shoots skipped by the schedule), mirrors the plan again with a new
    rev and answers (taken -> applied | refused). Its dev hook: engine.exts.find((x) => x.name === "p10-photo").__dev.
+   Step 2 (DCR Desktop 2 migration 20261116000100_photo_shoot_edits; the contract docs/PHOTO-SHOOT-EDITS.md, SE, §2, §3):
+   the kinds add, remove and bring_back - their args, previews (heads_up, same_day; added_done, task_done, sending,
+   has_files, not_removed), the request's step 4b (pc_too_old until the demo's DCR Agents 2 runs 2.4.0: dev.pcVersion,
+   read as numbers), the add's own pending and expect -, photo_pc_status' edits, the undo check ended by a later remove
+   or bring back, and the demo's DCR server applying the three as DCR Agents 2 2.4.0 does (an added row added-N, a
+   remove kept as Removed, a told shoot brought back told). tests/p10-photo-edits.test.mjs holds it to the shared case
+   file photo_edit_cases.json.
    Made-up people (the seed's demo accounts), jobs (A000T6..A000T9) and shoots only; no amount anywhere. */
 (function (root) {
   "use strict";
@@ -29,7 +36,9 @@
 
   const MS = ["framing_start", "delivery", "framing_complete", "house_complete"];
   const MS_LABEL = { framing_start: "Framing start", delivery: "Delivery", framing_complete: "Framing complete", house_complete: "House complete" };
-  const KINDS = ["move_one", "move_later", "milestone", "done", "undo"];
+  const KINDS = ["move_one", "move_later", "milestone", "done", "undo", "add", "remove", "bring_back"];
+  const EDIT_KINDS = ["add", "remove", "bring_back"];
+  const ADDED = /^added-([0-9]+)$/;
   const OPEN = ["planned", "announced"];
   const HOST = "DCR-OFFICE-PC#agents2";
   const LEDGER = "d10a0000-0000-4000-8000-0000000000a1";
@@ -60,7 +69,9 @@
     "bad_result", "bad_rev", "bad_shoot", "cancelled", "changed", "default_needs_photographer", "expired", "firm", "foreign_ledger",
     "forbidden", "gone", "inactive", "key_reused", "no_change", "no_original", "no_person", "no_plan", "no_request", "no_shoot",
     "not_anchored", "not_open", "not_server", "not_undoable", "not_yours", "past", "pending", "pick_default_first", "plan_not_active",
-    "rate", "stale_rev", "taken", "too_big", "too_far", "too_many", "undated", "unknown_shoot"];
+    "rate", "stale_rev", "taken", "too_big", "too_far", "too_many", "undated", "unknown_shoot",
+    // step 2 (20261116000100): the request's 4b and the new kinds' refusals
+    "has_files", "not_removed", "not_yet", "pc_too_old", "sending", "task_done", "too_many_added"];
   NS.p10PhotoSigs = SIGS;
   NS.p10PhotoCodes = CODES;
 
@@ -116,6 +127,18 @@
   }
   const diff = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
   const weekday = (d) => (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7;      // extract(isodow) - 1: Mon = 0 ... Sun = 6
+  // "Thu Nov 19" (", 2027" in another year than today's) - DCR Agents 2's day in its answer's words
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dayWords = (d, t) => (d ? WD[new Date(d + "T00:00:00Z").getUTCDay()] + " " + MON[+d.slice(5, 7) - 1] + " " + Number(d.slice(8, 10)) +
+    (t && t.slice(0, 4) !== d.slice(0, 4) ? ", " + d.slice(0, 4) : "") : "");
+  // 12:00 of a company day (America/Los_Angeles) as a moment: a shoot added as done on a passed day is done at noon of
+  // that day (SE §2.3), so its folder's name and its Ready card carry the day it was shot
+  const HOUR = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" });
+  const noonOf = (d) => {
+    for (const h of [19, 20]) { const t = new Date(d + "T" + h + ":00:00Z"); if (Number(HOUR.format(t)) === 12) return t.toISOString(); }
+    return new Date(d + "T20:00:00Z").toISOString();
+  };
   const lt = (a, b) => a !== null && b !== null && a < b;
   const gt = (a, b) => a !== null && b !== null && a > b;
   const same = (a, b) => a !== null && b !== null && a === b;
@@ -285,17 +308,17 @@
     if (KINDS.indexOf(kind) === -1) throw bad("bad_kind", "That is not a change the shoot schedule knows.");
     if (!isObj(args)) throw bad("bad_args", "The change's details are missing.");
     const allowed = { move_one: ["shoot", "to", "reason"], move_later: ["shoot", "to", "reason"], milestone: ["milestone", "date", "shoot", "to", "reason", "firm"],
-      done: ["shoot", "note"], undo: ["change"] }[kind];
+      done: ["shoot", "note"], undo: ["change"], add: ["name", "to", "done", "note"], remove: ["shoot", "reason"], bring_back: ["shoot", "to", "reason"] }[kind];
     if (Object.keys(args).some((k) => allowed.indexOf(k) === -1)) throw bad("bad_args", "The change has a detail the shoot schedule does not know.");
     let out = {};
     let wrong = false;
     const byShoot = has(args, "shoot");
-    if (["move_one", "move_later", "done"].indexOf(kind) !== -1 || (kind === "milestone" && byShoot)) {
+    if (["move_one", "move_later", "done", "remove", "bring_back"].indexOf(kind) !== -1 || (kind === "milestone" && byShoot)) {
       const t = jtext(args.shoot);
       wrong = wrong || t === null || t.length < 1 || t.length > 60;
       out.shoot = t;
     }
-    if (kind === "move_one" || kind === "move_later" || (kind === "milestone" && byShoot)) {
+    if (["move_one", "move_later", "bring_back", "add"].indexOf(kind) !== -1 || (kind === "milestone" && byShoot)) {
       wrong = wrong || jday(args.to) === null;
       out.to = jday(args.to);
     }
@@ -318,11 +341,33 @@
       t = scrub(t).slice(0, 200);
       if (t !== "") out.reason = t;
     }
+    // step 2 (SE §3.2): the why of a remove or a bring back - one line, money-scrubbed, at most 180
+    if ((kind === "remove" || kind === "bring_back") && jgiven(args.reason)) {
+      let t = cleanLine(jtext(args.reason));
+      wrong = wrong || typeof args.reason !== "string" || t.length > 180;
+      t = scrub(t).slice(0, 180);
+      if (t !== "") out.reason = t;
+    }
     if (kind === "done" && jgiven(args.note)) {
       let t = cleanLine(jtext(args.note));
       wrong = wrong || typeof args.note !== "string" || t.length > 500;
       t = scrub(t).slice(0, 500);
       if (t !== "") out.note = t;
+    }
+    // an add's name (required, cut at 80 after the scrub, never only amounts: the scrub turns an amount into [amount],
+    // never into nothing), done (always stored, false when not given) and note (as done's, at most 400)
+    if (kind === "add") {
+      const name = scrub(cleanLine(jtext(args.name))).slice(0, 80);
+      wrong = wrong || typeof args.name !== "string" || name.split("[amount]").join("").replace(/^ +| +$/g, "") === "";
+      out.name = name;
+      wrong = wrong || (jgiven(args.done) && jbool(args.done) === null);
+      out.done = jbool(args.done) === true;
+      if (jgiven(args.note)) {
+        let t = cleanLine(jtext(args.note));
+        wrong = wrong || typeof args.note !== "string" || t.length > 400;
+        t = scrub(t).slice(0, 400);
+        if (t !== "") out.note = t;
+      }
     }
     if (kind === "undo") {
       const c = jint(args.change);
@@ -358,11 +403,34 @@
     }
     const beats = [];
     // pcVersion: the demo's DCR Agents 2 - "2.3.0" brings a skipped / missed shoot with files back as done (§6.8); "2.2.0"
-    // (the LIVE one before P5b) refuses it not_open, which photo_drive_status then answers closed_old_pc
-    const dev = { offline: false, offlineMinutes: 120, paused: false, auto: true, pcVersion: "2.3.0" };
+    // (the LIVE one before P5b) refuses it not_open, which photo_drive_status then answers closed_old_pc; "2.4.0" (step 2,
+    // the default) also adds, removes and brings back shoots - before it photo_pc_status' edits is false and the request
+    // refuses the three kinds pc_too_old (SE §3.6)
+    const dev = { offline: false, offlineMinutes: 120, paused: false, auto: true, pcVersion: "2.4.0" };
     // P5b: the demo's photo files part (tools/fake/p10-photo-files.js, installed after this one into the same engine)
     const files = () => E.photoFiles || null;
     const hasFiles = (shootId) => { const f = files(); return !!(f && f.hasFiles(shootId)); };
+    // step 2: a hand-in of the shoot's live folder still open (sending), and the remove's has_files - a photo, raw or
+    // video row of it not removed, counted or not (SE §2.4)
+    const sending = (shootId) => { const f = files(); return !!(f && f.sending && f.sending(shootId)); };
+    const removeHasFiles = (shootId) => { const f = files(); return !!(f && f.removeHasFiles && f.removeHasFiles(shootId)); };
+    /** app.photo_pc_edits (SE §3.6): the lease holder's version reads as 2.4.0 or later - its three parts read as
+        numbers (BigInt: a long part never overflows); false with no lease holder or a version that does not read */
+    function pcEdits() {
+      if (!E.server()) return false;
+      const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(dev.pcVersion === null || dev.pcVersion === undefined ? "" : dev.pcVersion));
+      if (!m) return false;
+      const want = [2n, 4n, 0n];
+      for (let i = 0; i < 3; i++) {
+        const v = BigInt(m[i + 1]);
+        if (v !== want[i]) return v > want[i];
+      }
+      return true;
+    }
+    /** an added shoot done by its add (SE §2.4 added_done, the migration's v_added_done) */
+    const addedDone = (s) => !!s && s.status === "done" && ADDED.test(String(s.key || "")) && (s.done_source === "shoot page" || s.done_source === "admin") &&
+      String(s.done_note || "").indexOf("Added as done by ") === 0;
+    const taskDone = (s) => !!s && s.task_id !== null && s.task_id !== undefined && (rows.tasks || []).some((t) => t.id === s.task_id && t.status === "done");
     const iso = (v) => (v ? new Date(v).toISOString() : null);
     const nowMs = () => Date.parse(nowIso());
 
@@ -434,6 +502,10 @@
         if (!moved.length) return { code: "not_undoable" };
         const badOne = moved.find((m) => !m.ok);
         if (badOne) return { code: "changed", detail: { table: "photo_shoots", id: badOne.id, rev: badOne.id ? (rows.photo_shoots.find((s) => s.id === badOne.id) || {}).rev : null } };
+        // step 2 (SE §2.8): a move ended by a later applied remove or bring back of one of the shoots it moved
+        const ended = moved.find((m) => rows.photo_changes.some((x) => x.plan_id === pid && (x.kind === "remove" || x.kind === "bring_back") &&
+          x.status === "applied" && !!x.done_at && Date.parse(x.done_at) > Date.parse(o.done_at) && x.target_key === m.key));
+        if (ended) return { code: "changed", detail: { table: "photo_shoots", id: ended.id, rev: ended.id ? (rows.photo_shoots.find((s) => s.id === ended.id) || {}).rev : null } };
         if (moved.some((m) => m.from === null)) return { code: "not_undoable" };
         if (moved.some((m) => m.from < today())) return { code: "past" };
         return { code: null, moved: moved.map((m) => { const c = Object.assign({}, m); delete c.ok; return c; }) };
@@ -487,6 +559,36 @@
         const refused = s.status === "done" || (closed && !hasFiles(s.id)) ? "not_open" : null;
         return Object.assign({}, head, empty, { refused, done: { key: s.key, id: s.id, name: s.name,
           was: s.status === "skipped" || s.status === "missed" ? s.status : null } });
+      }
+      // step 2 (SE §3.3; 20261116000100's app.photo_preview): add, remove and bring_back, before the unguarded undo code -
+      // pc_too_old first while the demo's DCR Agents 2 is older than 2.4.0
+      const t = today();
+      if (kind === "add") {
+        const to = jday(args.to);
+        const done = args.done === true;
+        const added = shootsOf(plan.id).filter((s) => ADDED.test(String(s.key || ""))).length;
+        const refused = !pcEdits() ? "pc_too_old" : to > addDays(t, 365) || to < addDays(t, -60) ? "too_far" : to < t && !done ? "past"
+          : done && to > t ? "not_yet" : added >= 50 ? "too_many_added" : null;
+        const headsUp = done ? "done" : plan.status === "paused" ? "paused" : plan.photographer_source === "none" || plan.photographer_name === "" ? "none"
+          : to <= addDays(t, Number(plan.lead_days) || 0) ? (plan.photographer_profile_id === me ? "quiet" : "now") : "later";
+        const sameDay = shootsOf(plan.id).filter((s) => s.planned_date === to && ["planned", "announced", "done"].indexOf(s.status) !== -1)
+          .sort((x, y) => x.seq - y.seq || x.id - y.id).slice(0, 10).map((s) => ({ id: s.id, key: s.key, name: s.name, status: s.status }));
+        return Object.assign({}, head, empty, { refused, add: { name: args.name, to, done, heads_up: headsUp, same_day: sameDay } });
+      }
+      if (kind === "remove" || kind === "bring_back") {
+        const s = shootOf(plan.id, args.shoot);
+        if (!s) return Object.assign({}, head, empty, { refused: !pcEdits() ? "pc_too_old" : "unknown_shoot", [kind]: null });
+        if (kind === "remove") {
+          const open = OPEN.indexOf(s.status) !== -1;
+          const refused = !pcEdits() ? "pc_too_old" : !open && !addedDone(s) ? "not_open" : open && taskDone(s) ? "task_done"
+            : sending(s.id) ? "sending" : removeHasFiles(s.id) ? "has_files" : null;
+          return Object.assign({}, head, empty, { refused, remove: { key: s.key, id: s.id, name: s.name, from: s.planned_date, status: s.status,
+            task: s.task_id !== null && s.task_id !== undefined } });
+        }
+        const to = jday(args.to);
+        const refused = !pcEdits() ? "pc_too_old" : !(s.status === "skipped" && s.done_source === "removed") ? "not_removed" : hasFiles(s.id) ? "has_files"
+          : to < t ? "past" : to > addDays(t, 365) ? "too_far" : null;
+        return Object.assign({}, head, empty, { refused, bring_back: { key: s.key, id: s.id, name: s.name, from: s.planned_date, to } });
       }
       const u = undoCheck(plan.id, args.change, admin, me);
       if (u.code === "forbidden") throw err("42501", "forbidden", "Only the person who made a change, or an admin, can undo it.");
@@ -705,16 +807,17 @@
     function pcStatus(w) {
       if (!canPhotoRead(w)) throw err("42501", "forbidden", "Only an admin or the photo team reads the shoot schedule.");
       const s = E.server();
-      if (!s) return { lastSeen: null, minutesAgo: null, online: false, paused: false, mirroredAt: iso(mirrorRow().last_at) };
+      // (edits, SE §3.6: in both answers - false with no lease holder; off or on, the holder's version says it)
+      if (!s) return { lastSeen: null, minutesAgo: null, online: false, paused: false, mirroredAt: iso(mirrorRow().last_at), edits: false };
       if (dev.offline || pcOff()) {
         const at = new Date(nowMs() - dev.offlineMinutes * 60000).toISOString();
-        return { lastSeen: at, minutesAgo: dev.offlineMinutes, online: false, paused: !!dev.paused, mirroredAt: iso(mirrorRow().last_at) };
+        return { lastSeen: at, minutesAgo: dev.offlineMinutes, online: false, paused: !!dev.paused, mirroredAt: iso(mirrorRow().last_at), edits: pcEdits() };
       }
       E.beat();                                    // the demo's DCR server is "seen just now" while it is on
       const minutes = Math.round((nowMs() - Date.parse(s.at)) / 60000);
       return { lastSeen: iso(s.at), minutesAgo: minutes, online: minutes <= 3 && !s.standby,
         paused: !!dev.paused || ["true", "t", "1"].indexOf(String((s.payload && s.payload.paused) === undefined ? "" : s.payload.paused).toLowerCase()) !== -1,
-        mirroredAt: iso(mirrorRow().last_at) };
+        mirroredAt: iso(mirrorRow().last_at), edits: pcEdits() };
     }
 
     function request(w, a) {
@@ -733,6 +836,11 @@
       const plan = planOf(a.p_plan);
       if (!plan) throw err("PT404", "no_plan", "That plan is not on the shoot schedule.", { table: "photo_plans", id: a.p_plan });
       if (["active", "paused"].indexOf(plan.status) === -1) throw err("22023", "plan_not_active", "Only an active or paused plan's shoots can change.");
+      // step 4b (SE §3.4): add, remove and bring_back wait for the lease holder's DCR Agents 2 2.4.0 - before the kind and
+      // its arguments, so with an old PC a malformed add is refused pc_too_old
+      if (EDIT_KINDS.indexOf(a.p_kind) !== -1 && !pcEdits()) {
+        throw err("22023", "pc_too_old", "Adding and removing shoots comes with the office computer's next update - ask the office.");
+      }
       const clean = argsClean(a.p_kind, a.p_args, admin, PgErr);
       const base = a.p_base_rev === null || a.p_base_rev === undefined ? null : Number(a.p_base_rev);
       if (base === null || base < 1 || base > Number(plan.rev)) throw err("22023", "bad_rev", "The schedule this change was made on is not known.");
@@ -759,6 +867,12 @@
       if (!open && a.p_kind === "milestone" && msKey) {
         open = rows.photo_changes.filter((c) => c.plan_id === plan.id && c.kind === "milestone" && c.args && c.args.milestone === msKey && isOpen(c)).sort((x, y) => x.id - y.id)[0];
       }
+      // step 10 (SE §3.4): an add of the same name on the same day already waiting - its own raise
+      if (a.p_kind === "add") {
+        const same = rows.photo_changes.filter((c) => c.plan_id === plan.id && c.kind === "add" && c.args && c.args.to === clean.to &&
+          String(c.args.name || "").toLowerCase() === String(clean.name || "").toLowerCase() && isOpen(c)).sort((x, y) => x.id - y.id)[0];
+        if (same) throw err("PT409", "pending", "An add of that name on that day is already waiting.", { id: same.id });
+      }
       if (open) throw err("PT409", "pending", "A change of that shoot is already waiting for the DCR server.", { id: open.id });
       let u = null;
       if (a.p_kind === "undo") {
@@ -774,13 +888,22 @@
         const words = { past: "That day has passed.", too_far: "That day is too far away.", no_change: "It is already on that day.",
           not_open: "That shoot is done, skipped or missed.", undated: "That shoot has no date to move from yet.",
           not_anchored: "That shoot has a day of its own - it follows no job date.", bad_milestone: "That is not one of the job dates.",
-          unknown_shoot: "That shoot is not in the plan." };
+          unknown_shoot: "That shoot is not in the plan.",
+          // step 2 (SE §3.4 step 11): one sentence each - an add's too_far before today is the 60 days back
+          task_done: "It was checked off on My Tasks - it shows as done once the office computer reads it.",
+          sending: "Its files are still being sent - wait for them, then mark it done.", has_files: "It has files handed in - mark it done instead.",
+          not_removed: "That shoot was not removed from the schedule.", not_yet: "A shoot can't be done before its day.",
+          too_many_added: "This job already has 50 added shoots." };
+        if (pv.refused === "too_far" && a.p_kind === "add" && clean.to < today()) words.too_far = "That day is more than 60 days ago.";
         throw err("22023", pv.refused, words[pv.refused] || "The shoot schedule cannot make that change.");
       }
       if (JSON.stringify(pv).length > 20000) throw err("PT413", "too_big", "That change moves too many shoots at once.");
       const shootExpect = shoot ? { key: shoot.key, local_id: shoot.local_id, planned_date: shoot.planned_date, status: shoot.status } : null;
       let expect;
-      if (["move_one", "move_later", "done"].indexOf(a.p_kind) !== -1) expect = { shoot: shootExpect };
+      // (step 12, SE §3.4: a remove and a bring back name their shoot as a move does; an add names none - undo's else
+      // stays undo's)
+      if (["move_one", "move_later", "done", "remove", "bring_back"].indexOf(a.p_kind) !== -1) expect = { shoot: shootExpect };
+      else if (a.p_kind === "add") expect = {};
       else if (a.p_kind === "milestone") {
         const m = plan.milestones[msKey] || {};
         expect = Object.assign({ milestone: { key: msKey, date: jday(m.date), firm: m.firm === true } }, shoot ? { shoot: shootExpect } : {});
@@ -841,6 +964,78 @@
       return rev;
     }
     function historyOf(s, entry) { return (Array.isArray(s.history) ? s.history : []).concat([entry]).slice(-10); }
+    /** DCR Agents 2's _day_fields (a move, a bring back): what keeps a shoot on a hand-picked day at the next re-layout -
+        its fixed date (a one-off, an added shoot, or a job date with no date to measure from), else its job date's new
+        offset (step 2's review round 2: a bring back took only an added shoot's fixed day). */
+    function dayFields(plan, s, to) {
+      const ms = MS.indexOf(s.anchor) !== -1 ? plan.milestones[s.anchor] : null;
+      const from = ms ? jday(ms.date) : null;
+      if (s.fixed_date || MS.indexOf(s.anchor) === -1 || from === null) return { fixed_date: to };
+      return { offset_days: diff(from, to) };
+    }
+    const editResult = (o, rev) => Object.assign({ outcome: "applied", moved: [], passed: [], added: [], removed: [], cancelled: [], milestone_before: null,
+      suggestion: null, differs_from_preview: false }, o, { rev });
+
+    /** DCR Agents 2's add_extra (SE §2.3): one new row - the people's key added-N (N past every added key of the plan,
+        never reused), seq 50000 + N, a one-off on its own day (its pin), done when its day passed or it was already shot
+        (a passed day done at 12:00 company time), announced quietly when the plan's photographer adds it within the
+        heads-up days of an active plan, else planned; its history entry names the change. The mirror cannot be written by
+        remirror (it patches rows), so the row is added here with the new rev. */
+    function applyAdd(c, plan, a, own, by, at) {
+      const t = today();
+      const fail = (code, message) => ({ error: { code, message } });
+      const done = a.done === true;
+      // (DCR Agents 2's add_refusal: too_far first, then past and not_yet - SE §3.3's order, §3.5; step 2's review round 2)
+      if (a.to > addDays(t, 365)) return fail("too_far", "That day is more than a year away");
+      if (a.to < addDays(t, -60)) return fail("too_far", "That day is more than 60 days ago");
+      if (a.to < t && !done) return fail("past", "That day has passed");
+      if (done && a.to > t) return fail("not_yet", "A shoot can't be done before its day");
+      const list = shootsOf(plan.id);
+      const added = list.filter((s) => ADDED.test(String(s.key || "")));
+      if (added.length >= 50) return fail("too_many_added", "This job already has 50 added shoots");
+      const n = added.reduce((m, s) => Math.max(m, Number(ADDED.exec(s.key)[1])), 0) + 1;
+      const quiet = !done && own && plan.status === "active" && a.to >= t && a.to <= addDays(t, Number(plan.lead_days) || 0);
+      const status = done ? "done" : quiet ? "announced" : "planned";
+      const rev = remirror(plan, []);
+      const row = add(W(), "photo_shoots", Object.assign(clone(COLS.photo_shoots), {
+        id: nextId("photo_shoots"), plan_id: plan.id, local_id: list.reduce((m, s) => Math.max(m, Number(s.local_id) || 0), 0) + 1, key: "added-" + n,
+        seq: 50000 + n, phase: "special", name: a.name, anchor: "fixed", offset_days: 0, fixed_date: a.to, planned_date: a.to, window_days: 1, status,
+        pin_day: a.to, announced_for: quiet ? a.to : null, done_at: done ? (a.to === t ? at : noonOf(a.to)) : null, done_source: done ? "shoot page" : null,
+        done_note: done ? "Added as done by " + by : null, brief: a.note ? { purpose: a.note } : {},
+        history: [{ at, from: null, to: a.to, reason: done ? "added as done" : "added", source: "shoot page", manual: true, by, change: c.id }], rev }));
+      return { result: editResult({ added: [{ key: row.key, local_id: row.local_id, name: row.name, to: a.to, status }],
+        words: "Added “" + a.name + "”" + (done ? " as done" : "") + " on " + dayWords(a.to, t) }, rev) };
+    }
+
+    /** DCR Agents 2's remove (SE §2.4): one write - skipped, done_source removed, "Removed by <first name>" and the why,
+        its history entry - announced_for kept (the day the photographer was last told; a bring back reads it). The demo's
+        PC made no My Tasks task, so it closes none. */
+    function applyRemove(c, plan, s, a, by, at) {
+      const why = a.reason ? String(a.reason) : "";
+      const rev = remirror(plan, [[s, { status: "skipped", done_at: at, done_source: "removed", done_note: ("Removed by " + by + (why ? ": " + why : "")).slice(0, 300),
+        auto_skipped: false, history: historyOf(s, { at, from: s.planned_date, to: null, reason: why ? "removed: " + why : "removed", source: "shoot page",
+          manual: false, by, change: c.id }) }]]);
+      if (files()) files().statusChanged(s.id, null);
+      return { result: editResult({ removed: [{ key: s.key, local_id: s.local_id, name: s.name, from: s.planned_date }],
+        words: "Removed “" + s.name + "” from " + (s.planned_date ? dayWords(s.planned_date, today()) : "the schedule") }, rev) };
+    }
+
+    /** DCR Agents 2's bring back (SE §2.5): open again on the day picked, pinned there with its day fields as a move's
+        (dayFields: an added shoot's or a one-off's own day, else the new offset from the job date it follows); a shoot
+        that was told (announced_for set) comes back told - announced_for kept, or the day for the plan photographer's
+        own -, a never-told one planned; its history entry names the change. */
+    function applyBringBack(c, plan, s, a, own, by, at) {
+      const why = a.reason ? String(a.reason) : "";
+      const told = s.announced_for !== null && s.announced_for !== undefined;
+      const patch = Object.assign({ status: told ? "announced" : "planned", announced_for: told && own ? a.to : s.announced_for, planned_date: a.to, pin_day: a.to,
+        done_at: null, done_source: null, done_note: null, auto_skipped: false,
+        history: historyOf(s, { at, from: s.planned_date, to: a.to, reason: why ? "brought back: " + why : "brought back", source: "shoot page", manual: true, by,
+          change: c.id }) }, dayFields(plan, s, a.to));
+      const from = s.planned_date;
+      const rev = remirror(plan, [[s, patch]]);
+      return { result: editResult({ moved: [{ key: s.key, local_id: s.local_id, name: s.name, from, to: a.to }],
+        words: "Brought back “" + s.name + "” on " + dayWords(a.to, today()) }, rev) };
+    }
 
     function applyChange(c) {
       const plan = planOf(c.plan_id);
@@ -855,6 +1050,37 @@
       const a = c.args || {};
       const exp = c.expect || {};
       const at = nowIso();
+      // step 2 (SE §2.3 - §2.5, §3.5): DCR Agents 2 2.4.0's add, remove and bring back - before the move's guard, which
+      // refuses every closed shoot (a remove takes an added shoot done by its add; a bring back a removed one). An older
+      // demo PC answers them failed, as 2.3.x does (changes.py apply's else).
+      if (EDIT_KINDS.indexOf(c.kind) !== -1 && !pcEdits()) return fail("failed", "The DCR server could not make that change");
+      if (c.kind === "add") return applyAdd(c, plan, a, own, by, at);
+      if (c.kind === "remove" || c.kind === "bring_back") {
+        const s = exp.shoot ? shootOf(plan.id, exp.shoot.key) : null;
+        if (!s) return fail("gone", "That shoot or plan is no longer in the plan");
+        const differs = s.planned_date !== exp.shoot.planned_date || s.status !== exp.shoot.status;
+        if (c.kind === "remove") {
+          // as the screen saw it, open either way (DCR Agents 2 2.4.0's changes.py _check: a heads-up that went meanwhile -
+          // planned to announced - changes nothing; step 2's review round 1), then open or done by its add, then its day
+          const open = OPEN.indexOf(s.status) !== -1;
+          if (s.status !== exp.shoot.status && !(open && OPEN.indexOf(exp.shoot.status) !== -1)) return fail("changed", "The shoot changed meanwhile - look again");
+          if (!open && !addedDone(s)) return fail("not_open", "That shoot is done, skipped or missed");
+          if (s.planned_date !== exp.shoot.planned_date) return fail("changed", "The shoot changed meanwhile - look again");
+          // the task asked first (SE §2.4 part 1): checked off on My Tasks meanwhile - the shoot is marked done, the remove
+          // refused task_done
+          if (open && taskDone(s)) {
+            remirror(plan, [[s, { status: "done", done_at: at, done_source: "my tasks", done_note: "closed on My Tasks", auto_skipped: false }]]);
+            return fail("task_done", "It was checked off on My Tasks - it shows as done once the office computer reads it");
+          }
+          return applyRemove(c, plan, s, a, by, at);
+        }
+        if (!(s.status === "skipped" && s.done_source === "removed")) {
+          return fail(differs ? "changed" : "not_removed", differs ? "The shoot changed meanwhile - look again" : "That shoot was not removed from the schedule");
+        }
+        if (a.to < today()) return fail("past", "That day has passed");
+        if (a.to > addDays(today(), 365)) return fail("too_far", "That day is more than a year away");
+        return applyBringBack(c, plan, s, a, own, by, at);
+      }
       if (exp.shoot) {
         const s = shootOf(plan.id, exp.shoot.key);
         if (!s) return fail("gone", "That shoot or plan is no longer in the plan");
@@ -878,14 +1104,9 @@
         const target = shootOf(plan.id, a.shoot);
         const patches = sh.moved.map((m) => {
           const s = shootOf(plan.id, m.key);
-          const ms = plan.milestones[s.anchor];
-          const patch = { planned_date: m.to, pin_day: m.to,
+          const patch = Object.assign({ planned_date: m.to, pin_day: m.to,
             history: historyOf(s, { at, from: m.from, to: m.to, reason: m.key === a.shoot ? a.reason || null : "moved with " + target.name, source: "shoot page",
-              manual: true, by, change: c.id }) };
-          if (MS.indexOf(s.anchor) !== -1 && s.fixed_date === null) {
-            if (ms && ms.date) patch.offset_days = diff(ms.date, m.to);
-            else patch.fixed_date = m.to;
-          } else if (s.fixed_date !== null || s.anchor === "fixed") patch.fixed_date = m.to;
+              manual: true, by, change: c.id }) }, dayFields(plan, s, m.to));
           if (s.status === "announced" && own) patch.announced_for = m.to;
           return [s, patch];
         });
@@ -1265,6 +1486,32 @@
         house_complete: ms(null, "estimate", false) } });
     shoot(d, 1, { key: "delivery", phase: "delivery", name: "Delivery day", anchor: "delivery", window_days: 0 });
     shoot(d, 2, { key: "framing-complete", phase: "framing_complete", name: "Framing complete", anchor: "framing_complete", offset_days: 1 });
+
+    // step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.3, §2.4): on A000T8, a shoot Jordan added (the people's key
+    // added-1, a one-off on its own day - its pin) and one Jordan took off the schedule (kept as Removed, never erased; no
+    // files, so it can be brought back), each with its applied change. Made after every other shoot, so their ids stay.
+    const why = "the crane blocks the airspace that week";
+    const ad = shoot(b, 7, { key: "added-1", seq: 50001, phase: "special", name: "Roof sheathing", anchor: "fixed", fixed_date: day(9), pin_day: day(9),
+      window_days: 1, brief: { purpose: "The sheathing going on over the trusses" },
+      history: [{ at: at(1, 4), from: null, to: day(9), reason: "added", source: "shoot page", manual: true, by: "Jordan", change: 4 }] });
+    const rm = shoot(b, 8, { key: "drone-check", seq: 7000, phase: "special", name: "Drone airspace check", anchor: "fixed", fixed_date: day(14), window_days: 0,
+      status: "skipped", done_at: at(1, 5), done_source: "removed", done_note: "Removed by Jordan: " + why,
+      history: [{ at: at(1, 5), from: day(14), to: null, reason: "removed: " + why, source: "shoot page", manual: false, by: "Jordan", change: 5 }] });
+    chg(4, { kind: "add", args: { name: ad.name, to: ad.planned_date, done: false }, target_key: null, target_local_id: null, base_rev: b.rev, expect: {},
+      preview: { plan_id: b.id, rev: b.rev, today: day(-1), kind: "add", args: { name: ad.name, to: ad.planned_date, done: false }, moved: [], stays: [], passed: [],
+        replan: [], needs_office: false, refused: null, add: { name: ad.name, to: ad.planned_date, done: false, heads_up: "later", same_day: [] } },
+      status: "applied", requested_at: at(1, 4), taken_at: at(1, 4), done_at: at(1, 4),
+      result: { outcome: "applied", moved: [], passed: [], added: [{ key: ad.key, local_id: ad.local_id, name: ad.name, to: ad.planned_date, status: "planned" }],
+        removed: [], cancelled: [], milestone_before: null, suggestion: null, differs_from_preview: false,
+        words: "Added “" + ad.name + "” on " + dayWords(ad.planned_date, T), rev: b.rev } });
+    chg(5, { kind: "remove", args: { shoot: rm.key, reason: why }, target_key: rm.key, target_local_id: rm.local_id, base_rev: b.rev,
+      expect: { shoot: { key: rm.key, local_id: rm.local_id, planned_date: rm.planned_date, status: "planned" } },
+      preview: { plan_id: b.id, rev: b.rev, today: day(-1), kind: "remove", args: { shoot: rm.key, reason: why }, moved: [], stays: [], passed: [], replan: [],
+        needs_office: false, refused: null, remove: { key: rm.key, id: rm.id, name: rm.name, from: rm.planned_date, status: "planned", task: false } },
+      status: "applied", requested_at: at(1, 5), taken_at: at(1, 5), done_at: at(1, 5),
+      result: { outcome: "applied", moved: [], passed: [], added: [], removed: [{ key: rm.key, local_id: rm.local_id, name: rm.name, from: rm.planned_date }],
+        cancelled: [], milestone_before: null, suggestion: null, differs_from_preview: false,
+        words: "Removed “" + rm.name + "” from " + dayWords(rm.planned_date, T), rev: b.rev } });
 
     // P6 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §1.4): the plans' jobs - made-up projects with made-up places, each
     // street a "0000 ..." one put together here (never written as one piece). The schedule reads them live, as it reads

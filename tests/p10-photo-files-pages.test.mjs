@@ -37,9 +37,9 @@ test("shoots.html's connect-src (OD §3.3 step 10): exactly the OneDrive host th
   assert.equal(R.uploadUrlOk("https://example-my.sharepoint.com/personal/x/uploadSession?guid=1"), false, "another host: never used");
 });
 
-test("the service worker v8 (and v9 after it): the Files section's and the Ready view's modules are kept, so ?ready=<id> opens from a cold start", () => {
+test("the service worker v8 (and v9 and v10 after it): the Files section's and the Ready view's modules are kept, so ?ready=<id> opens from a cold start", () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v9";$/m);          // v9: the job's place and the files icon keep them
+  assert.match(sw, /^const CACHE = "dcr-portal2-v10";$/m);         // v9: the job's place and the files icon, v10: adding and removing shoots keep them
   assert.match(sw, /v8 \(the photo files in the Office OneDrive/);
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["js/pages/shoots-files.js", "js/repo/photo-files.js", "js/map/photo-files.js", "js/map/photo-words.js", "js/scrub-money.js", "js/money-mask.js",

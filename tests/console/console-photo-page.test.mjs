@@ -8,11 +8,17 @@
    footer) and break pages where a person would. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import vm from "node:vm";
 
 const SRC = readFileSync(new URL("../../site/js/console/console-photo.js", import.meta.url), "utf8");
 const CSS = readFileSync(new URL("../../site/css/console-print.css", import.meta.url), "utf8");
+// DCR Desktop 2's tree (the shared case file and SE), as tests/p10-photo-edits.test.mjs reads it
+const D2 = path.resolve(process.env.DCR_DESKTOP2_DIR || fileURLToPath(new URL("../../../DCR Desktop 2/", import.meta.url)));
+const EDIT_CASES = path.join(D2, "tools", "pglite_check", "photo_edit_cases.json");
+const SE_PAGE = path.join(D2, "docs", "PHOTO-SHOOT-EDITS.md");
 const EVIL = "<img src=x onerror=alert(1)>";
 const E = escHtml(EVIL);
 const UPDATE = "Update DCR Agents on the server computer to use this";
@@ -497,6 +503,74 @@ test("the Calendar: a 6-week month from Monday, pills, +N more, a day's shoots, 
   assert.ok(p.el("cphDay").innerHTML.includes(escHtml(`Framing ${EVIL}`)));
   assert.match(p.el("cphDay").innerHTML, /href="#\/photo\/plan\/12\/shoot\/40"/);
   assert.equal(p.calls_of("photo.calendar").length, 1, "a day's list is drawn from what was read");
+});
+
+/* Step 2's tail of review round 10 (SE §2.9, §18 "(round 10 tail; Agents 2 fix incomplete)"): DCR Agents 2's Calendar
+   legend got "No heads-up" and its grace box "1 day"; the web console's copies are the same words. */
+const STEP2_CHIPS = [["Planned", "blue"], ["Heads-up sent", "purple"], ["No heads-up", "purple"], ["Done", "green"], ["Late", "red"], ["Skipped", "grey"]];
+const CHIP_CLASS = { blue: "c-chip info", green: "c-chip good", red: "c-chip bad", grey: "c-chip", purple: "c-chip cph-purple" };
+function legendOf(html) {
+  const m = /<span class="cph-legend">(.*?)<\/span><\/div>/.exec(html);
+  assert.ok(m, "the Calendar's bar has its legend");
+  return [...m[1].matchAll(/<span class="([^"]*)">([^<]*)<\/span>/g)].map((x) => [unesc(x[2]), x[1]]);
+}
+
+test("the Calendar's legend names every tone its grid paints for a step 2 shoot: the quiet add's purple reads \"No heads-up\" too", async () => {
+  // DCR Agents 2's photo.calendar: the photographer's quiet add (add_extra own=True) on 2026-10-06 is ('No heads-up', 'purple')
+  const rows = STEP2_CHIPS.map(([w, tone], i) => shootRow({ id: 60 + i, chip: [w, tone] }));
+  const cal = (args) => ({ ...calendar(args), days: { "2026-10-06": rows.slice(0, 3), "2026-10-07": rows.slice(3) } });
+  const p = await open({ hash: "#/photo/calendar?month=2026-10", over: { "photo.calendar": cal } });
+  const legend = legendOf(p.html());
+  for (const [w, tone] of STEP2_CHIPS) {
+    assert.ok(legend.some(([lw, cls]) => lw === w && cls === CHIP_CLASS[tone]), `the legend has ${w} (${tone})`);
+    const pill = `cph-pill t-${tone}`;
+    assert.ok(p.el("cphGrid").innerHTML.includes(pill), `the grid paints ${tone}`);
+  }
+  const purple = legend.filter(([, cls]) => cls === CHIP_CLASS.purple).map(([w]) => w);
+  assert.deepEqual(purple, ["Heads-up sent", "No heads-up"], "No heads-up beside Heads-up sent");
+  for (const [w, cls] of legend) assert.ok(STEP2_CHIPS.some(([cw, tone]) => cw === w && CHIP_CLASS[tone] === cls), `${w}: a tone the grid paints`);
+});
+
+test("the Calendar's legend has every chip word the shared case file gives a shoot on a Calendar day (DCR_DESKTOP2_DIR)", { skip: !existsSync(EDIT_CASES) && "the shared case file is not on this PC (DCR_DESKTOP2_DIR)" }, async () => {
+  const chips = JSON.parse(readFileSync(EDIT_CASES, "utf8")).words.chips;
+  const p = await open({ hash: "#/photo/calendar?month=2026-10" });
+  const words = legendOf(p.html()).map(([w]) => w);
+  const onDays = chips.filter((c) => c.shoot.done_source !== "removed");   // a removed shoot is on no Calendar day (SE §2.4)
+  assert.ok(onDays.some((c) => c.agents === "No heads-up"), "the case file has the quiet add's chip");
+  for (const c of onDays) assert.ok(words.includes(c.agents), `${c.name}: "${c.agents}" is in the legend`);
+});
+
+test("the shoot form's grace box says \"1 day after the date\" for a window of 1 (every added shoot), and follows its number", async () => {
+  // DCR Agents 2's photo.shoot of an office add (add_extra on 2026-10-28): window_days 1
+  const p = await open({ hash: "#/photo/plan/12/shoot/40", over: { "photo.shoot": shoot({ window_days: 1 }) } });
+  assert.equal(p.el("cphWinWords").innerHTML, "day after the date", "drawn: 1 day");
+  assert.ok(!/1 days|>days after the date</.test(p.el("cphDetail").innerHTML.replace(/id="cphWinWords">day after/, "")), "never \"1 days\"");
+  await p.edit("shoot:window_days", "3", "input");
+  assert.equal(p.el("cphWinWords").innerHTML, "days after the date", "typed 3: days");
+  await p.edit("shoot:window_days", "1");
+  assert.equal(p.el("cphWinWords").innerHTML, "day after the date", "back to 1: day");
+  await p.edit("shoot:window_days", "0");
+  assert.equal(p.el("cphWinWords").innerHTML, "days after the date", "0: days");
+  await p.edit("shoot:window_days", "");
+  assert.equal(p.el("cphWinWords").innerHTML, "days after the date", "empty: days");
+  await p.click("shoot-undo");
+  assert.equal(p.el("cphWinWords").innerHTML, "day after the date", "Undo: back to its 1");
+  await p.edit("shoot:window_days", "2");
+  await p.click("shoot-save");
+  assert.equal(p.last("photo.shoot.save").args.window_days, 2);
+  assert.equal(p.el("cphWinWords").innerHTML, "days after the date", "saved 2: days");
+  const q = await open({ hash: "#/photo/plan/12/shoot/40", over: { "photo.shoot": shoot({ window_days: 2 }) } });
+  assert.equal(q.el("cphWinWords").innerHTML, "days after the date", "a planned shoot's 2: days");
+});
+
+test("SE §2.9 names the web console's Calendar legend and grace box beside the desktop's (DCR_DESKTOP2_DIR)", { skip: !(existsSync(EDIT_CASES) && existsSync(SE_PAGE)) && "step 2's SE is not on this PC (DCR_DESKTOP2_DIR)" }, () => {
+  const se = readFileSync(SE_PAGE, "utf8").replace(/\s+/g, " ");
+  const i = se.indexOf("The Calendar's legend names every tone its grid paints for a step 2 shoot");
+  assert.ok(i > 0, "§2.9's legend sentence");
+  const part = se.slice(i, i + 900);
+  assert.match(part, /DCR Agents 2's Calendar and the web console's \(Portal 2's console-photo\.js\) alike/);
+  assert.match(part, /grace box says "1 day after the date" for a window of 1 .*the desktop's shoot pane and the web console's shoot form alike/);
+  assert.match(se, /\| \(round 10 tail; Agents 2 fix incomplete\) the web console's Calendar legend and grace box/);
 });
 
 test("Suggestions: Apply, Dismiss and Apply all safe send the ids; the list is read again", async () => {

@@ -36,9 +36,13 @@ test("shoots.html: My Tasks' policy word for word, its module and styles, the to
   assert.deepEqual(Array.from(h.matchAll(/data-view="([a-z]+)"/g)).map((m) => m[1]), ["agenda", "job", "month", "ready"]);
   assert.match(h, /data-view="ready" aria-pressed="false" hidden>Ready for marketing</);
   assert.match(h, /data-view="agenda" aria-pressed="true">Agenda</);
-  for (const id of ["shList", "shDetail", "shDScroll", "shSheet", "shPc", "shLead", "shMine", "shArchived", "shBack", "shClose"]) assert.ok(h.includes('id="' + id + '"'), id);
+  for (const id of ["shList", "shDetail", "shDScroll", "shSheet", "shPc", "shLead", "shMine", "shArchived", "shBack", "shClose", "shAdd"]) assert.ok(h.includes('id="' + id + '"'), id);
+  // P6 step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.1): the top bar's Add a shoot, beside the views, hidden until the
+  // page knows the person may add (the office computer on DCR Agents 2 2.4.0, a job they may change)
+  assert.match(h, /<\/div>\s*<button type="button" class="sh-btn sh-add" id="shAdd" data-act="add" hidden>Add a shoot<\/button>\s*<div class="sh-filters">/);
   const css = read("css/shoots.css");
-  for (const rule of ["@media (min-width:1024px)", ".sh-layout.month", '@media (prefers-color-scheme: dark)', ':root[data-theme="dark"] .sh', ".sh-detail.open", ".mv-d.off"]) {
+  for (const rule of ["@media (min-width:1024px)", ".sh-layout.month", '@media (prefers-color-scheme: dark)', ':root[data-theme="dark"] .sh', ".sh-detail.open", ".mv-d.off",
+    ".sh-btn.danger { border-color:var(--need); background:transparent; color:var(--need); }", ".sh-add[hidden] { display:none; }", ".sh-wait {"]) {
     assert.ok(css.includes(rule), rule);
   }
 });
@@ -69,13 +73,14 @@ test("shoots.js: reads only through repo/photo.js (never a table write), the gat
   assert.match(s, /T = \(v\) => esc\(safeText\(v\)\)/, "free text through the money masks, then escaped");
 });
 
-test("the service worker (v6 brought the shoot schedule; v7 and v8 the photo files; v9 the job's place and the files icon): the page, its styles and rules are kept for a cold start", () => {
+test("the service worker (v6 brought the shoot schedule; v7 and v8 the photo files; v9 the job's place and the files icon; v10 adding, removing and bringing back shoots): the page, its styles and rules are kept for a cold start", () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v9";$/m);
+  assert.match(sw, /^const CACHE = "dcr-portal2-v10";$/m);
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["shoots.html", "css/shoots.css", "js/pages/shoots.js", "js/repo/photo.js", "js/map/photo.js", "js/map/shoots.js", "js/shoot-pictures.js"]) assert.ok(shell.includes(f), f);
   assert.match(sw, /v6 \(the shoot schedule/);
   assert.match(sw, /v9 \(the job's place and the files icon on the shoot schedule/);
+  assert.match(sw, /v10 \(adding, removing and bringing back shoots/);
 });
 
 test("the top bar: Shoot schedule for admins (until the database said no) and the photo team (once it said yes); never the agents account", () => {
@@ -110,7 +115,8 @@ test("Home: the 📷 Shoot schedule card for admins and the photo team (photo_my
   const dash = code(read("js/shell/dashboard.js"));
   assert.match(dash, /\{ href: "shoots\.html", ic: "📷", tt: "Shoot schedule", id: "hmShoots", show: !!\(opts && opts\.photo\),/);
   assert.ok(!/^import [^\n]*(repo|map)\/(photo|shoots)\.js/m.test(dash), "no static import of the photo code on Home");
-  assert.match(dash, /repo = await import\("\.\.\/repo\/photo\.js"\);\s*a = await repo\.myAccess\(\);/);
+  // (step 2's fix of review round 6) this device's attempts cleaned for every signed-in person, before the access read
+  assert.match(dash, /repo = await import\("\.\.\/repo\/photo\.js"\);\s*repo\.cleanAttempts\(\);\s*a = await repo\.myAccess\(\);/);
   assert.match(dash, /if \(rememberPhotoAccess\(p, a\)\)/);
   assert.match(dash, /if \(!a\.ready \|\| !a\.canRead\) return;\s*homeOpts\.photo = true;/);
   assert.match(dash, /photoCard\(p, homeOpts\);/);

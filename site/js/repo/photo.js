@@ -26,7 +26,11 @@
    * request(planId, kind, args, baseRev, o)    rpc photo_change_request with the plan rev the page read and a client key
                                                 that is stable per device and per attempt: the same change asked again
                                                 after a dropped connection carries the same key, so the database answers
-                                                the row it already has (again: true) instead of a second change;
+                                                the row it already has (again: true) instead of a second change (the
+                                                device keeps each unsettled attempt as a digest, its key and its time -
+                                                never the words typed in it: attemptDigest; anything else in that
+                                                list goes when it is read, loadSchedule's every read first:
+                                                cleanAttempts);
    * cancel(id)                                 rpc photo_change_cancel -> {ok, status};
    * setTeam(profileId, next, version)          rpc set_photo_team at the row's version (null: no row yet); a "changed"
                                                 refusal (PT409) is thrown as it is - never written over.
@@ -161,6 +165,9 @@ async function shootsOf(planIds) {
     gives nothing to someone who is not an admin or on the photo team (map toAccess.canRead says so first). */
 export async function loadSchedule(o) {
   const opt = o || {};
+  // (cleanup 2) this device's unsettled attempts are read - and so cleaned - with every read of the schedule, the page's
+  // load first: an old or day-old entry never waits for a change to be sent
+  cleanAttempts();
   try {
     const plans = await read(() => pageAll((c) => {
       let q = c.from("photo_plans").select(PLAN_COLS);
@@ -239,7 +246,8 @@ export async function team() {
 /* ── the client key: stable per device and per attempt ────────────────── */
 
 const DEVICE_KEY = "dcr2-photo-device";
-const ATTEMPTS_KEY = "dcr2-photo-attempts";
+/** (sb.js SIGN_OUT_KEYS names it too: every sign-out drops the list - step 2's fix of review round 6) */
+export const ATTEMPTS_KEY = "dcr2-photo-attempts";
 const ATTEMPT_HOURS = 24;            // an attempt nobody settled is forgotten after a day (its base rev is old by then)
 const ATTEMPTS_MAX = 30;
 const memory = new Map();
@@ -253,12 +261,18 @@ function store() {
   try { if (typeof localStorage !== "undefined" && localStorage) return localStorage; } catch (e) { /* blocked */ }
   return null;
 }
-function getJson(k) {
+function rawOf(k) {
   let v = null;
   try { const s = store(); v = s ? s.getItem(k) : null; } catch (e) { v = null; }
   if (v === null || v === undefined) v = memory.has(k) ? memory.get(k) : null;
+  return v;
+}
+function getJson(k) {
+  const v = rawOf(k);
   try { return v ? JSON.parse(v) : null; } catch (e) { return null; }
 }
+/** Whether anything is kept under k (a text that is not JSON too). */
+function stored(k) { const v = rawOf(k); return v !== null && v !== undefined && v !== ""; }
 function putJson(k, value) {
   const t = JSON.stringify(value);
   memory.set(k, t);
@@ -298,17 +312,54 @@ export function fingerprint(planId, kind, args, baseRev) {
   return JSON.stringify([String(idOf(planId)), String(kind || ""), canon(args || {}), baseRev === null || baseRev === undefined ? null : Number(baseRev)]);
 }
 
+/** One 53-bit hash of a text (cyrb53, by seed), as 14 hex digits. */
+function cyrb53(text, seed) {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+}
+/** What the attempts list keeps of a fingerprint: a digest (two seeds, 28 hex digits), never its text - step 2's kinds put
+    typed words in the arguments (an add's name and note, a remove's or a bring back's why), which can hold a client's,
+    and a compare needs no more (the cleanup after review round 4; DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §18). */
+export function attemptDigest(fp) {
+  const t = String(fp || "");
+  return cyrb53(t, 1) + cyrb53(t, 2);
+}
+const DIGEST = /^[0-9a-f]{28}$/;
+
+/** The attempts still unsettled on this device: {fp (a digest), key, at} within ATTEMPT_HOURS. Whatever else the list
+    holds - an entry from before the digest (its fingerprint's text, with the words typed in it), one over a day old, one
+    that is not an attempt, a value that is no list - goes from the store as soon as the list is read, never only at the
+    next change sent (cleanup 2, review round 5; DCR Desktop 2's use_key_store does it at its start): loadSchedule reads
+    it, so a page that sends no change cleans it too - and (step 2's fix of review round 6) the home page and the shoot
+    page clean it at every load, before they ask whether this person may read the schedule at all (cleanAttempts: the
+    next person on a handed-down phone, or one taken off the photo team, never reads the schedule), and every sign-out
+    drops it (sb.js SIGN_OUT_KEYS). */
 function attempts(now) {
   const list = getJson(ATTEMPTS_KEY);
   const t = now || Date.now();
-  return (Array.isArray(list) ? list : []).filter((a) => a && typeof a.fp === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(String(a.key || "")) &&
-    Number(a.at) > t - ATTEMPT_HOURS * 3600000);
+  const live = (Array.isArray(list) ? list : []).filter((a) => a && typeof a.fp === "string" && DIGEST.test(a.fp) &&
+    /^[A-Za-z0-9_-]{8,64}$/.test(String(a.key || "")) && Number(a.at) > t - ATTEMPT_HOURS * 3600000);
+  if (Array.isArray(list) ? live.length !== list.length : stored(ATTEMPTS_KEY)) putJson(ATTEMPTS_KEY, live);
+  return live;
+}
+
+/** Clean this device's attempts list (attempts: what is not a live attempt goes); a store that cannot be read or
+    written changes nothing. */
+export function cleanAttempts() {
+  try { attempts(); } catch (e) { /* the list is cleaned at the next read */ }
 }
 
 /** The client key of an attempt: the key of the same change still unsettled on this device (a retry), else a new one.
     "p2" + the device id + "-" + 10 random letters and digits (^[A-Za-z0-9_-]{8,64}$, the database's rule). */
 export function attemptKey(planId, kind, args, baseRev) {
-  const fp = fingerprint(planId, kind, args, baseRev);
+  const fp = attemptDigest(fingerprint(planId, kind, args, baseRev));
   const list = attempts();
   const hit = list.find((a) => a.fp === fp);
   if (hit) return hit.key;
@@ -320,7 +371,7 @@ export function attemptKey(planId, kind, args, baseRev) {
 
 /** The attempt has its answer (or a definite refusal): the next press is a new attempt with a new key. */
 export function settleAttempt(planId, kind, args, baseRev) {
-  const fp = fingerprint(planId, kind, args, baseRev);
+  const fp = attemptDigest(fingerprint(planId, kind, args, baseRev));
   putJson(ATTEMPTS_KEY, attempts().filter((a) => a.fp !== fp));
 }
 

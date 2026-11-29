@@ -33,6 +33,16 @@
       Access tab's Photo team: a second photographer, the default moved to him, a marketing member's Google e-mail in
       lower case, and a "changed" conflict (another admin saved the same line meanwhile: nothing written over, the list
       read again and said so).
+   1b. Step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2: adding, removing and bringing back shoots), the photographer on
+      the phone: Add a shoot from the top bar (the job picker focused, a later day's preview line, today's "Was it
+      already shot?" with Yes picked ahead), the Add sheet's audits and keys; with the office computer off, the add
+      waiting in "Waiting for the office computer" at the top of the Agenda and of By job's job header, By job's own Add
+      a shoot, Cancel from the box; an add applied opening its shoot with its Files in view; an add as done on a passed
+      day opening with Add photos and videos in view; Remove from the schedule… with a 180-character why (the sheet's
+      audits, the toast naming the job, Removed, no sideways scroll at 360 px, never on the Month); Bring back… (its
+      audits); a shoot with files in (Remove's words under the actions) and the database's has_files for an abandoned
+      copy's recorded files; a pass with the office computer on 2.3.0 - Add a shoot, Remove and Bring back hidden - and
+      back on 2.4.0 without a reload.
    4. No Content-Security-Policy violation and no console error on any page.
    Screenshots: shoots_<who>_<what>_<light|dark>_<desktop|phone>.png into --out (default: the system temp folder; --shots
    some: light only). Made-up data only. Prints a JSON summary; exit code 1 when a check failed. */
@@ -349,6 +359,262 @@ async function main() {
       check(label + ": the job date itself moved to the day picked", ms1 === day && ms1 !== ms0, ms0 + " -> " + ms1 + " (picked " + day + ")");
     }
     return { day, pv };
+  }
+
+  /* ── step 2's helpers (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2) ── */
+  // an Add, Remove or Bring back sheet's preview has its own line (or a refusal), never "Checking…"
+  const EDIT_PREVIEWED = "(() => { const b = document.getElementById('mvApply'); const t = document.getElementById('mvPreview').textContent; " +
+    "return !!b && !/Checking|checking again/.test(t) && (/^(Added|“)/.test(t) || !!document.querySelector('#mvPreview .no')); })()";
+  const APPLY_READY = "(() => { const b = document.getElementById('mvApply'); return !!b && !b.disabled; })()";
+  const state = (p, expr) => p.eval("import('/js/pages/shoots.js').then((m) => { const S = m._test.state; return " + expr + "; })");
+  /** A toast with these words was shown (they stay a few seconds). */
+  const toastSeen = (p, re, ms) => p.until("Array.from(document.querySelectorAll('#dcr2Toasts .dcr2-toast')).some((t) => " + re.toString() + ".test(t.textContent))", ms || 20000);
+  /** The Add sheet filled: the job by its label, the name typed, the day picked in the strip (days from today). */
+  async function fillAdd(p, job, name, days) {
+    await p.until("!!document.getElementById('adJob')", 5000);
+    await p.eval("(() => { const s = document.getElementById('adJob'); const o = Array.from(s.options).find((x) => x.textContent === " + JSON.stringify(job) + "); " +
+      "s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    // (the company day the page reads, and `days` from it)
+    const day = await state(p, "new Date(Date.parse(S.today + 'T12:00:00Z') + " + Number(days) + " * 86400000).toISOString().slice(0, 10)");
+    await clickSel(p, "#mvDay [data-act=pick][data-day=\"" + day + "\"]");
+    await p.eval("(() => { const n = document.getElementById('adName'); n.value = " + JSON.stringify(name) + "; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await p.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+    return day;
+  }
+  /** The open shoot's sheet in view: the Files section's first button inside the phone's screen. */
+  const filesInView = (p, sel) => p.eval("(() => { const b = document.querySelector(" + JSON.stringify(sel) + "); if (!b) return null; const r = b.getBoundingClientRect(); " +
+    "return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight, inView: r.top >= 0 && r.bottom <= innerHeight }; })()");
+  const WHY_180 = "The client asked for this one to come off because the crane was booked for another site that week and the walls were not ready yet; " +
+    "it comes again once the roof is dry - all is ok.";
+
+  /** Step 2 on the photographer's phone (the demo's office computer applies each change a moment after it is asked). */
+  async function stepTwo(ph) {
+    let laterId = 0;
+    await attempt("step 2: Add a shoot from the top bar - the job picker, the name, a later day, the preview line; the sheet's audits; Escape back on Add a shoot", async () => {
+      await ph.eval("localStorage.setItem('dcr2-demo-photo-phone', 'on'); true");      // the phone's hand-in on (Add photos and videos)
+      await open(ph, "/shoots.html", LIST + " && !document.getElementById('shAdd').hidden");
+      check("step 2: Add a shoot in the top bar (the office computer on DCR Agents 2 2.4.0)", (await text(ph, "#shAdd")) === "Add a shoot");
+      await focusSel(ph, "#shAdd");
+      await key(ph, "Enter");
+      await ph.until(SHEET_OPEN + " && !!document.getElementById('adJob')", 5000);
+      check("step 2 Add: opened from the keyboard, the focus on the job picker (two jobs: nothing picked for me)",
+        await ph.eval("document.activeElement && document.activeElement.id === 'adJob' && document.getElementById('adJob').value === ''"), await ph.eval("__describe(document.activeElement)"));
+      const day = await fillAdd(ph, "A000T9 Sample house", "Test later", 6);
+      // the kind's own line exactly; under it "Already on that day: …" (SE §2.3, the add's same-day line) when the plan
+      // already has a shoot on today + 6, which depends on the day the walk runs (on 2026-11-22: "Before framing")
+      const addPv = await ph.eval("(() => { const n = document.getElementById('mvPreview'); const s = n && n.querySelector('.sum'); const m = n && n.querySelector('.mv-same'); " +
+        "return { sum: s ? s.textContent : '', same: m ? m.textContent : null, all: n ? n.textContent : '' }; })()");
+      check("step 2 Add: the preview line from the database's heads_up", /^Added on [A-Z][a-z]{2} [A-Z][a-z]{2} \d+(, \d{4})? - the heads-up goes 3 days before, like every shoot$/.test(addPv.sum) &&
+        (addPv.same === null || /^Already on that day: \S/.test(addPv.same)) && addPv.all === addPv.sum + (addPv.same || ""), addPv);
+      await audit(ph, "photographer phone the Add sheet", "#shMo", true);
+      await shots2(ph, "step2_add", "phone");
+      await focusSel(ph, "#adName");
+      await sheetKeys(ph, "photographer phone the Add sheet", "#shAdd");
+      // today, by the plan's photographer: "Was it already shot?" with Yes picked ahead
+      await clickSel(ph, "#shAdd");
+      await fillAdd(ph, "A000T9 Sample house", "Test today", 0);
+      check("step 2 Add: today's question, Yes picked ahead for the plan's photographer", await ph.eval("(() => { const r = Array.from(document.querySelectorAll('input[name=adShot]')); " +
+        "return r.length === 2 && r[0].checked && !r[1].checked; })()") && /^Added as done on /.test(await text(ph, "#mvPreview")), await text(ph, "#mvPreview"));
+      await audit(ph, "photographer phone the Add sheet, today", "#shMo", true);
+      await key(ph, "Escape");
+      await ph.until("!(" + SHEET_OPEN + ")", 4000);
+      return day;
+    }, ph);
+
+    await attempt("step 2: the waiting box (the office computer off) - at the top of the Agenda and of By job's job header, Cancel from it", async () => {
+      await ph.eval("sessionStorage.setItem('dcr2-demo-pc-off', '1'); true");
+      try { await waitingBox(); } finally { await ph.eval("sessionStorage.removeItem('dcr2-demo-pc-off'); true"); }
+    }, ph);
+    async function waitingBox() {
+      await open(ph, "/shoots.html", LIST + " && !document.getElementById('shAdd').hidden");
+      await clickSel(ph, "#shAdd");
+      await fillAdd(ph, "A000T9 Sample house", "Test later", 6);
+      await clickSel(ph, "#mvApply");
+      await ph.until("!!document.querySelector('#shList > .sh-wait')", 8000);
+      const box = await ph.eval("(() => { const b = document.querySelector('#shList > .sh-wait'); return { first: b === document.getElementById('shList').firstElementChild, " +
+        "title: b.querySelector('.sh-wait-t').textContent, item: b.querySelector('.sh-wait-n b').textContent, job: (b.querySelector('.sh-wait-n span') || {}).textContent, " +
+        "cancel: !!b.querySelector('[data-act=cancel-change]') }; })()");
+      check("step 2: Waiting for the office computer at the top of the Agenda, the add's title, its job, Cancel", box.first && box.title === "Waiting for the office computer" &&
+        /^Add “Test later” on /.test(box.item) && box.job === "A000T9 Sample house" && box.cancel, box);
+      check("step 2: the keyboard back on Add a shoot after Apply", await ph.eval("document.activeElement && document.activeElement.id === 'shAdd'"), await ph.eval("__describe(document.activeElement)"));
+      await audit(ph, "photographer phone the waiting box", "#shList > .sh-wait, #shBar", true);
+      await shot(ph, "step2_waiting", "phone", false);
+      await clickSel(ph, "#shViews [data-view=job]");
+      await ph.until("document.querySelectorAll('#shList .sh-plan').length >= 2", 5000);
+      check("step 2: By job - in that job's header, at its top", await ph.eval("(() => { const p = Array.from(document.querySelectorAll('#shList .sh-plan')).find((x) => " +
+        "x.querySelector('.sh-plan-t b').textContent === 'A000T9 Sample house'); const o = Array.from(document.querySelectorAll('#shList .sh-plan')).find((x) => " +
+        "x.querySelector('.sh-plan-t b').textContent === 'A000T8 Made-up garage'); const hd = p.querySelector('.sh-plan-hd'); " +
+        "return hd.firstElementChild.classList.contains('sh-wait') && !o.querySelector('.sh-wait') && !!p.querySelector('.sh-addjob'); })()"));
+      await audit(ph, "photographer phone By job with an add waiting", "#shList", true);
+      await shot(ph, "step2_by_job", "phone", false);
+      // By job's own Add a shoot: its job picked; Escape gives the keyboard back to it
+      await focusSel(ph, "#shList .sh-plan .sh-addjob");
+      await key(ph, "Enter");
+      await ph.until(SHEET_OPEN + " && !!document.getElementById('adName')", 5000);
+      check("step 2: By job's Add a shoot - its job picked, the focus on the name", await ph.eval("document.activeElement && document.activeElement.id === 'adName' && document.getElementById('adJob').value !== ''"));
+      await sheetKeys(ph, "photographer phone By job's Add sheet", ".sh-addjob");
+      await clickSel(ph, "#shViews [data-view=agenda]");
+      await ph.until("!!document.querySelector('#shList > .sh-wait [data-act=cancel-change]')", 5000);
+      await clickSel(ph, "#shList > .sh-wait [data-act=cancel-change]");
+      await ph.until("!!document.querySelector('.dcr-mo.open #dcrMoYes')", 5000);
+      await ph.eval("document.querySelector('.dcr-mo.open #dcrMoYes').click(); true");
+      await ph.until("!document.querySelector('#shList > .sh-wait')", 8000);
+      check("step 2: cancelled from the box - gone, nothing added", (await db(ph, "R.photo_changes.filter((c) => c.kind === 'add').slice(-1)[0].status")) === "cancelled" &&
+        (await db(ph, "R.photo_shoots.filter((s) => s.name === 'Test later').length")) === 0);
+    }
+
+    await attempt("step 2: an add applied while I am here - its shoot opens once the mirror brings it, its Files in view", async () => {
+      await open(ph, "/shoots.html", LIST + " && !document.getElementById('shAdd').hidden");
+      await clickSel(ph, "#shAdd");
+      await fillAdd(ph, "A000T9 Sample house", "Test later", 6);
+      await clickSel(ph, "#mvApply");
+      await ph.until("document.getElementById('shDetail').classList.contains('open') && document.getElementById('shDTitle') && document.getElementById('shDTitle').textContent === 'Test later'", 25000);
+      laterId = await state(ph, "S.sel");
+      await toastSeen(ph, /^Applied - Add “Test later” on .* \(A000T9 Sample house\)$/);
+      check("step 2: applied - the toast names the add and its job; the new shoot's sheet opened by itself (the people's key added-N)", laterId > 0 &&
+        /^added-\d+$/.test(await db(ph, "R.photo_shoots.find((s) => s.id === " + laterId + ").key")));
+      await ph.until("!!document.querySelector('#shDScroll .sh-files .sh-fl')", 8000);
+      await sleep(300);
+      const v = await filesInView(ph, "#shDScroll .sh-files h3");
+      check("step 2: its Files section brought into view", v && v.inView, v);
+      await audit(ph, "photographer phone the added shoot", "#shDetail", true);
+      await shot(ph, "step2_added_open", "phone", false);
+    }, ph);
+
+    await attempt("step 2: added as done on a passed day - its shoot opens with Add photos and videos in view", async () => {
+      await ph.eval("document.getElementById('shBack').click(); true");
+      await ph.until("!document.getElementById('shDetail').classList.contains('open')", 5000);
+      await clickSel(ph, "#shAdd");
+      await fillAdd(ph, "A000T8 Made-up garage", "Test done", -2);
+      // (cleanup 2, SE §2.10) where its files go is said once: the done line says it, so the note has gone
+      check("step 2: a passed day is added as done - the preview's done line says where its files go, once (no note beside it), no question",
+        (await text(ph, "#mvNote")) === "" && (await text(ph, "#adShot")) === "" &&
+        /^Added as done on .* - hand in its files from the shoot's Files$/.test(await text(ph, "#mvPreview")), [await text(ph, "#mvNote"), await text(ph, "#mvPreview")]);
+      // the name taken away: no line says it, so the note does
+      await ph.eval("(() => { const n = document.getElementById('adName'); n.value = ''; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+      await ph.until("document.getElementById('mvPreview').textContent === 'Type its name to see what will happen.'", 5000);
+      check("step 2: before the name the note says it instead", (await text(ph, "#mvNote")) === "A day that has passed is added as done - hand in its files from the shoot's Files", await text(ph, "#mvNote"));
+      await ph.eval("(() => { const n = document.getElementById('adName'); n.value = 'Test done'; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+      await ph.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+      await clickSel(ph, "#mvApply");
+      await ph.until("document.getElementById('shDetail').classList.contains('open') && document.getElementById('shDTitle') && document.getElementById('shDTitle').textContent === 'Test done' && " +
+        "!!document.querySelector('#shDScroll [data-act=files-add-phone]')", 25000);
+      await sleep(300);
+      const v = await filesInView(ph, "#shDScroll [data-act=files-add-phone]");
+      check("step 2: added as done - Add photos and videos in view, one tap away", v && v.inView, v);
+      check("step 2: done on the day it was shot", (await db(ph, "R.photo_shoots.filter((s) => s.name === 'Test done').map((s) => s.status + ' ' + s.done_source).join()")) === "done shoot page");
+      await shots2(ph, "step2_added_done", "phone");
+    }, ph);
+
+    await attempt("step 2: Remove from the schedule… with a 180-character why - its sheet, applied; the toast names the job; Removed; no sideways scroll at 360 px", async () => {
+      await open(ph, "/shoots.html?shoot=" + laterId, "!!document.querySelector('#shDScroll [data-act=remove]')");
+      check("step 2: Remove from the schedule… is the last action", await ph.eval("(() => { const a = Array.from(document.querySelectorAll('#shDScroll .sh-acts > *')); " +
+        "return a[a.length - 1].getAttribute('data-act') === 'remove' && a[a.length - 1].classList.contains('danger'); })()"));
+      await focusSel(ph, "#shDScroll [data-act=remove]");
+      await key(ph, "Enter");
+      await ph.until(SHEET_OPEN + " && !!document.getElementById('mvReason')", 5000);
+      await ph.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+      check("step 2 Remove: its intro, Why (optional), the preview line", /^Take “Test later” off the schedule\? No more reminders go for it/.test(await text(ph, "#shMo [data-intro=remove]")) &&
+        /^“Test later” comes off /.test(await text(ph, "#mvPreview")) && (await text(ph, "#mvApply")) === "Remove", await text(ph, "#mvPreview"));
+      await audit(ph, "photographer phone the Remove sheet", "#shMo", true);
+      await shots2(ph, "step2_remove", "phone");
+      await focusSel(ph, "#mvReason");
+      await sheetKeys(ph, "photographer phone the Remove sheet", "[data-act=remove]");
+      await clickSel(ph, "#shDScroll [data-act=remove]");
+      await ph.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+      await ph.eval("document.getElementById('mvReason').value = " + JSON.stringify(WHY_180) + "; true");
+      await clickSel(ph, "#mvApply");
+      await toastSeen(ph, /^Removed “Test later” from .* \(A000T9 Sample house\)$/);
+      await ph.until("!!document.querySelector('#shDScroll [data-act=bring-back]')", 15000);
+      check("step 2: removed - the sheet offers Bring back…, no Move note; the chip says Removed, its tooltip the closed line with the why",
+        await ph.eval("(() => { const c = document.querySelector('#shDScroll .sh-dtop .sh-chip'); return c.textContent === 'Removed' && c.title.indexOf(" + JSON.stringify(WHY_180) + ") !== -1 && " +
+          "!document.querySelector('#shDScroll .sh-ro') && !document.querySelector('#shDScroll [data-act=move]'); })()"));
+      check("step 2: a removed shoot's facts - the day it was on (\"Was …\"), no grace, no Follows (step 2's review round 3)",
+        await ph.eval("(() => { const dt = Array.from(document.querySelectorAll('#shDScroll .sh-facts dt')).map((d) => d.textContent); " +
+          "const dd = Array.from(document.querySelectorAll('#shDScroll .sh-facts dd')).map((d) => d.textContent); const i = dt.indexOf('Day'); " +
+          "return i !== -1 && /^Was [A-Z][a-z]{2} [A-Z][a-z]{2} [0-9]{1,2}(, [0-9]{4})?$/.test(dd[i]) && dt.indexOf('Follows') === -1; })()"),
+        await text(ph, "#shDScroll .sh-facts"));
+      await audit(ph, "photographer phone a removed shoot", "#shDetail", true);
+      await ph.size(360, 780, true);
+      await sleep(300);
+      check("step 2: a removed shoot with a 180-character why - nothing scrolls sideways at 360 px", await ph.eval("document.documentElement.scrollWidth <= innerWidth + 1 && " +
+        "document.getElementById('shDScroll').scrollWidth <= document.getElementById('shDScroll').clientWidth + 1"),
+        await ph.eval("document.documentElement.scrollWidth + ' / ' + document.getElementById('shDScroll').scrollWidth + ' > ' + innerWidth"));
+      await shot(ph, "step2_removed_360", "phone", false);
+      await ph.eval("document.getElementById('shBack').click(); true");
+      await ph.until("!document.getElementById('shDetail').classList.contains('open')", 5000);
+      await ph.eval("(() => { const d = document.querySelector('#shList details.sh-grp.closed'); if (d) d.open = true; return true; })()");
+      await sleep(200);
+      check("step 2: listed with the closed shoots - nothing scrolls sideways at 360 px", await noSideways(ph) && await ph.eval("!!document.querySelector('#shList details.sh-grp.closed [data-shoot=\"" + laterId + "\"]')"));
+      await clickSel(ph, "#shViews [data-view=month]");
+      await ph.until("document.querySelectorAll('#shList .sh-cell').length >= 28", 5000);
+      check("step 2: never on the Month", !(await ph.eval("!!document.querySelector('#shList [data-shoot=\"" + laterId + "\"]')")));
+      await ph.size(375, 812, true);
+      await clickSel(ph, "#shViews [data-view=agenda]");
+    }, ph);
+
+    await attempt("step 2: Bring back… - its sheet (the day prefilled), applied open again; the audits", async () => {
+      await open(ph, "/shoots.html?shoot=" + laterId, "!!document.querySelector('#shDScroll [data-act=bring-back]')");
+      await focusSel(ph, "#shDScroll [data-act=bring-back]");
+      await key(ph, "Enter");
+      await ph.until(SHEET_OPEN + " && !!document.getElementById('mvDay')", 5000);
+      await ph.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+      check("step 2 Bring back: its intro, its old day picked, the preview line", /^Put “Test later” back on the schedule on the day you pick\. Its heads-up goes as for any shoot\.$/.test(await text(ph, "#shMo [data-intro=bring_back]")) &&
+        /^“Test later” comes back on /.test(await text(ph, "#mvPreview")) && (await text(ph, "#mvApply")) === "Bring back" &&
+        (await ph.eval("document.activeElement && document.activeElement.getAttribute('aria-pressed') === 'true'")), await text(ph, "#mvPreview"));
+      await audit(ph, "photographer phone the Bring back sheet", "#shMo", true);
+      await shots2(ph, "step2_bring_back", "phone");
+      await sheetKeys(ph, "photographer phone the Bring back sheet", "[data-act=bring-back]");
+      await clickSel(ph, "#shDScroll [data-act=bring-back]");
+      await ph.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+      await pickLater(ph, 1);
+      await ph.until(EDIT_PREVIEWED + " && " + APPLY_READY, 8000);
+      await clickSel(ph, "#mvApply");
+      await ph.until("!!document.querySelector('#shDScroll [data-act=move]') && !!document.querySelector('#shDScroll [data-act=remove]')", 20000);
+      check("step 2: brought back - open again, Move… and Remove from the schedule… offered", (await db(ph, "R.photo_shoots.find((s) => s.id === " + laterId + ").status")) === "planned" &&
+        /Brought back for /.test(await text(ph, "#shDScroll")));
+    }, ph);
+
+    await attempt("step 2: has_files - Remove's words under the actions of a shoot with files in; the database refuses an abandoned copy's", async () => {
+      await open(ph, "/shoots.html", LIST);
+      await row(ph, "Framing progress #1", "A000T9");
+      await ph.until("!!document.querySelector('#shDScroll .sh-files .sh-fl') && !!document.querySelector('#shDScroll .sh-ro')", 8000);
+      check("step 2: a shoot with files in - no Remove from the schedule…, its words under the actions naming it", (await text(ph, "#shDScroll .sh-ro")) ===
+        "Remove from the schedule… is off: it has files handed in - mark it done instead." &&
+        !(await ph.eval("!!document.querySelector('#shDScroll [data-act=remove]')")), await text(ph, "#shDScroll .sh-ro"));
+      await audit(ph, "photographer phone a shoot with files in", "#shDetail", true);
+      await ph.eval("document.getElementById('shBack').click(); true");
+      await ph.until("!document.getElementById('shDetail').classList.contains('open')", 5000);
+      // a copy given up on a computer recorded its files (no photo counted yet): the phone offers Remove…, the database says no
+      await row(ph, "Framing progress #2", "A000T9");
+      await ph.until("!!document.querySelector('#shDScroll .sh-files .sh-fl') && !!document.querySelector('#shDScroll [data-act=remove]')", 8000);
+      await clickSel(ph, "#shDScroll [data-act=remove]");
+      await ph.until(EDIT_PREVIEWED, 8000);
+      check("step 2: the database's has_files, in the sheet's preview (Remove stays off)", (await text(ph, "#mvPreview .no")) === "It has files handed in - mark it done instead." &&
+        (await ph.eval("document.getElementById('mvApply').disabled")), await text(ph, "#mvPreview"));
+      await key(ph, "Escape");
+      await ph.until("!(" + SHEET_OPEN + ")", 4000);
+    }, ph);
+
+    await attempt("step 2: the office computer on 2.3.0 - Add a shoot, Remove and Bring back hidden; back on 2.4.0 without a reload", async () => {
+      await open(ph, "/shoots.html?shoot=" + laterId, "!!document.querySelector('#shDScroll [data-act=remove]')");
+      await ph.eval("DCR2Demo.engine.exts.find((x) => x.name === 'p10-photo').__dev.pc.state({ pcVersion: '2.3.0' }); true");
+      await ph.eval("import('/js/pages/shoots.js').then((m) => m._test.pcPoll()).then(() => true)");
+      check("step 2 at 2.3.0: no Add a shoot, no Remove from the schedule… (Move… stays)", (await ph.eval("document.getElementById('shAdd').hidden")) &&
+        !(await ph.eval("!!document.querySelector('#shDScroll [data-act=remove]')")) && (await ph.eval("!!document.querySelector('#shDScroll [data-act=move]')")));
+      await ph.eval("document.getElementById('shBack').click(); true");
+      await ph.until("!document.getElementById('shDetail').classList.contains('open')", 5000);
+      await clickSel(ph, "#shViews [data-view=job]");
+      await ph.until("document.querySelectorAll('#shList .sh-plan').length >= 2", 5000);
+      check("step 2 at 2.3.0: By job has no Add a shoot", await ph.eval("document.querySelectorAll('#shList .sh-addjob').length === 0"));
+      await audit(ph, "photographer phone By job at 2.3.0", "#shList", true);
+      await ph.eval("DCR2Demo.engine.exts.find((x) => x.name === 'p10-photo').__dev.pc.state({ pcVersion: '2.4.0' }); true");
+      await ph.eval("import('/js/pages/shoots.js').then((m) => m._test.pcPoll()).then(() => true)");
+      check("step 2 back at 2.4.0: Add a shoot again, without a reload", !(await ph.eval("document.getElementById('shAdd').hidden")) &&
+        (await ph.eval("document.querySelectorAll('#shList .sh-addjob').length === 2")));
+      await clickSel(ph, "#shViews [data-view=agenda]");
+      await ph.eval("localStorage.removeItem('dcr2-demo-photo-phone'); true");
+    }, ph);
   }
 
   try {
@@ -668,6 +934,37 @@ async function main() {
       await ph.until("!document.querySelector('.dcr-mo.open')", 4000);
       check("Cancel this change…: Escape keeps it, the focus back on its button", (await ph.eval("document.activeElement && document.activeElement.getAttribute('data-act')")) === "cancel-change" &&
         (await db(ph, "R.photo_changes.filter(c => c.target_key === 'house-complete').slice(-1)[0].status")) === "new");
+      // (cleanup 2, SE §2.10) Keep it has the focus, so Enter keeps the change, as the Files section's own asks
+      await focusSel(ph, "#shDScroll [data-act=cancel-change]");
+      await key(ph, "Enter");
+      await ph.until("!!document.querySelector('.dcr-mo.open #dcrMoNo') && document.activeElement === document.getElementById('dcrMoNo')", 5000);
+      check("Cancel this change…: Keep it has the focus", (await text(ph, "#dcrMoNo")) === "Keep it" && (await text(ph, "#dcrMoYes")) === "Cancel the change");
+      await key(ph, "Enter");
+      await ph.until("!document.querySelector('.dcr-mo.open')", 4000);
+      check("Cancel this change…: Enter keeps it", (await db(ph, "R.photo_changes.filter(c => c.target_key === 'house-complete').slice(-1)[0].status")) === "new");
+      // (step 2's fix of review round 6) Enter keeps whatever has the focus but Cancel the change: a real click on the
+      // question's words (the focus leaves the buttons), then Enter; Tab goes round the two buttons, never the page behind
+      await clickSel(ph, "#shDScroll [data-act=cancel-change]");
+      await ph.until("!!document.querySelector('.dcr-mo.open #dcrMoNo') && document.activeElement === document.getElementById('dcrMoNo')", 5000);
+      const words = await ph.eval("(() => { const r = document.querySelector('.dcr-mo.open .dcr-mo-m').getBoundingClientRect(); return { x: r.left + 8, y: r.top + r.height / 2 }; })()");
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+        await ph.call("Input.dispatchMouseEvent", Object.assign({ type, x: words.x, y: words.y }, type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }));
+      }
+      await sleep(60);
+      const offButtons = await ph.eval("!!document.querySelector('.dcr-mo.open') && document.activeElement !== document.getElementById('dcrMoNo') && document.activeElement !== document.getElementById('dcrMoYes')");
+      await key(ph, "Enter");
+      await ph.until("!document.querySelector('.dcr-mo.open')", 4000);
+      check("Cancel this change…: a click on its words, then Enter, keeps it", offButtons &&
+        (await db(ph, "R.photo_changes.filter(c => c.target_key === 'house-complete').slice(-1)[0].status")) === "new", offButtons);
+      await clickSel(ph, "#shDScroll [data-act=cancel-change]");
+      await ph.until("!!document.querySelector('.dcr-mo.open #dcrMoNo') && document.activeElement === document.getElementById('dcrMoNo')", 5000);
+      const round = [];
+      for (const shift of [false, false, true]) { await key(ph, "Tab", shift); round.push(await ph.eval("document.activeElement ? document.activeElement.id : ''")); }
+      await key(ph, "Tab", true);
+      await key(ph, "Enter");
+      await ph.until("!document.querySelector('.dcr-mo.open')", 4000);
+      check("Cancel this change…: Tab goes round its two buttons, Enter back on Keep it keeps it", round.join() === "dcrMoYes,dcrMoNo,dcrMoYes" &&
+        (await db(ph, "R.photo_changes.filter(c => c.target_key === 'house-complete').slice(-1)[0].status")) === "new", round);
       await clickSel(ph, "#shDScroll [data-act=cancel-change]");
       await ph.until("!!document.querySelector('.dcr-mo.open #dcrMoYes')", 5000);
       await ph.eval("document.querySelector('.dcr-mo.open #dcrMoYes').click(); true");
@@ -693,6 +990,9 @@ async function main() {
       check("a link to a shoot that is gone says so, the list under it", /That shoot is not on the shoot schedule any more\./.test(await text(ph, "#shList")) &&
         !(await ph.eval("document.getElementById('shDetail').classList.contains('open')")));
     }, ph);
+
+    /* ── 1b. step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2): adding, removing and bringing back shoots ──────── */
+    await stepTwo(ph);
 
     /* ── 2. marketing and someone not on the team ───────────────────────── */
     await attempt("marketing reads only; a manager is told no", async () => {

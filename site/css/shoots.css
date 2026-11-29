@@ -375,6 +375,34 @@ html.sh-locked, html.sh-locked body { overflow:hidden; }
 .rs-tick input { width:18px; height:18px; }
 .mv-reason + .mv-lab { margin-top:14px; }                  /* a label under a one-line field (Posted…'s note under its link) */
 
+/* ── P6 step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2): adding, removing and bringing back shoots ── */
+/* the top bar's Add a shoot (every view but Ready) and By job's own, beside its job dates */
+.sh-bar .sh-add { min-height:44px; padding:8px 14px; font-size:14px; color:var(--acc-text); }
+.sh-add[hidden] { display:none; }
+.sh-addjob { align-self:flex-start; min-height:44px; padding:8px 14px; font-size:14px; color:var(--acc-text); }
+/* Remove from the schedule… and the Remove sheet's Remove: a ghost in the danger colour (the late red a shade darker,
+   AA on the page and on the sheet in both themes), never a twin of Mark done… */
+.sh-btn.danger { border-color:var(--need); background:transparent; color:var(--need); }
+.sh-btn.danger:hover { background:var(--late-bg); }
+/* my adds still waiting for the office computer (an add names no shoot until it is applied): the Agenda's top, and the
+   top of By job's job header */
+.sh-wait { margin:12px 0 0; padding:10px 12px; border-radius:12px; background:var(--surface); border:1px solid var(--border); border-left:4px solid var(--gold); }
+.sh-plan-hd .sh-wait { margin:0; }
+.sh-wait-t { margin:0 0 4px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--gold); }
+.sh-wait-i { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding:6px 0 0; }
+.sh-wait-i + .sh-wait-i { margin-top:6px; border-top:1px solid var(--border); }
+.sh-wait-n { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 180px; font-size:14px; line-height:1.35; overflow-wrap:anywhere; }
+.sh-wait-n span { font-size:13px; color:var(--text-muted); }
+.sh-wait .sh-btn { min-height:44px; padding:8px 14px; font-size:14px; }
+/* the Add sheet: the day under the name, "Was it already shot?" as two choices side by side, the shoots on that day */
+.mv-addday { margin-top:14px; }
+#adShot:not(:empty) { margin-top:4px; }
+.mv-two { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
+.mv-two .mv-choice { margin:0; align-items:center; }
+#adNoteLab { margin-top:4px; }
+.mv-same { margin:6px 0 0; color:var(--text-muted); overflow-wrap:anywhere; }
+select.mv-reason { appearance:auto; color-scheme:light dark; }
+
 @media (min-width:681px) {
   .sh-mo { align-items:center; padding:20px 20px 76px; }
   .sh-mo-msg { flex:1 1 200px; }

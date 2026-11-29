@@ -31,7 +31,7 @@
 import { WORDS } from "./photo-words.js";
 import { scrubMoney } from "../scrub-money.js";
 import { maskAmounts } from "../money-mask.js";
-import { dayText as dayOf } from "./photo.js";
+import { dayText as dayOf, refusalText } from "./photo.js";
 import { pacificParts } from "./pacific.js";
 
 export { WORDS };
@@ -545,19 +545,31 @@ export function lineValues(code, status, o) {
     for the Mark done just pressed. */
 export const DONE_SENT_FOR = Object.freeze(["not_done", "closed_files", "closed_old_pc"]);
 
+/** The words of a line that would ask for a Mark done while another change of the shoot waits for the office computer
+    (a bring back of a removed shoot, a move): that change's words, as its Mark done… is refused for it on every path
+    (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.10's row "The Files section while a change of its shoot waits", step 2's
+    fix of review round 8; DCR Desktop 2's CHANGE_SENT, the database's "pending"). */
+export const CHANGE_SENT = refusalText("pending");
+
 /** The completion line's fillers (photo_drive_status.completion and .marketing - its mode already applied, OD §10.6).
     o.doneSent: a done change of the shoot waits for the office computer (Portal 2's own, sent by Mark done…) - a
     not_done, closed_files or closed_old_pc line then reads completion.done_sent, never "mark the shoot done" beside the
-    Mark done just pressed. */
+    Mark done just pressed. o.changeSent (step 2's fix of review round 8): another change of the shoot waits (a bring
+    back of a removed shoot, a move) - such a line reads that change's words (CHANGE_SENT, code change_sent), never "mark
+    it done to bring it back" while Mark done… is refused for it. o.removed: the shoot was taken off the schedule -
+    {skipped_or_missed} reads "removed". */
 export function completionLine(status, o) {
   const st = status || {};
   const code = st.completion;
   if (!code || typeof WORDS.completion[code] !== "string") return null;
   if (o && o.doneSent && DONE_SENT_FOR.indexOf(code) !== -1) return { code: "done_sent", text: WORDS.completion.done_sent };
+  if (o && o.changeSent && DONE_SENT_FOR.indexOf(code) !== -1) return { code: "change_sent", text: CHANGE_SENT };
   const today = (o && o.today) || "";
   const m = st.marketing || {};
   const v = {};
-  if (code === "closed_files" || code === "closed_plan") v.skipped_or_missed = st.closed || st.shoot_status || "";
+  // a removed shoot reads "removed" (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.5: the database's status still says
+  // skipped; o.removed - map/photo.js isRemoved - comes from the shoot's done_source)
+  if (code === "closed_files" || code === "closed_plan") v.skipped_or_missed = o && o.removed ? "removed" : st.closed || st.shoot_status || "";
   if (code === "ready") v.when = momentText(m.ready_at, today);
   if (code === "claimed") v.name = someone(m.by);
   if (code === "posted") { v.day = dayText(dayOfMoment(m.at), today); v.name = someone(m.by); }
@@ -584,7 +596,9 @@ export function available(status) {
 export const GONE_LINES = Object.freeze(["not_available", "not_connected", "root_lost", "moved_out", "job_moved_out"]);
 
 /** What the shoot sheet's Files section draws from one photo_drive_status answer (Portal 2's viewer). o: {today, now,
-    doneSent (a done change of the shoot waits for the office computer: completion.done_sent, no bring-back), admin (the
+    doneSent (a done change of the shoot waits for the office computer: completion.done_sent, no bring-back), changeSent
+    (another change of the shoot waits - step 2's fix of review round 8: the change's words, CHANGE_SENT, no "Bring the
+    shoot back?" chip and no bring-back), admin (the
     viewer is an admin: photo_my_access), viewer: {device_id (this phone's device row), running_here (this page sends
     now), phone_found (Hand in what's there's find)}, sending: {sent, total} (this page's own counts)}.
     -> {available, lines: [{code, text, tone}], help: [titles], completion: {code, text} | null, told: text | null
@@ -600,8 +614,10 @@ export function filesView(status, o) {
   if (!available(st)) {
     return { available: false, lines, help: [], completion: null, told: null, open: null, check: false, addPhone: false, bringBack: false };
   }
-  // (a Mark done waiting: no "Bring the shoot back?" chip beside done_sent - it was just pressed)
-  const help = (Array.isArray(st.help) ? st.help : []).filter((h) => !(opt.doneSent && h === "closed_files"))
+  // (a Mark done waiting: no "Bring the shoot back?" chip beside done_sent - it was just pressed; step 2's fix of review
+  // round 8: nor while any other change of the shoot waits - its Mark done… is refused for that change)
+  const waits = !!(opt.doneSent || opt.changeSent);
+  const help = (Array.isArray(st.help) ? st.help : []).filter((h) => !(waits && h === "closed_files"))
     .map((h) => WORDS.help[h]).filter((t) => typeof t === "string");
   const can = st.can || {};
   const folder = st.folder || null;
@@ -619,7 +635,7 @@ export function filesView(status, o) {
     // [Add photos and videos] (OD §3.3 step 1): the database's can.add_from_phone (the mode on for the job, phone
     // uploads on, the root found and the folders there), never while another hand-in of the shoot is open
     addPhone: !!(can.add_from_phone && !alone && !openUpload(uploads)),
-    bringBack: bringBack(st) && !opt.doneSent,
+    bringBack: bringBack(st) && !waits,
   };
 }
 

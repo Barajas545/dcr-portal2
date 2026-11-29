@@ -281,6 +281,9 @@ async function photoCard(p, homeOpts) {
   let a = null, repo = null;
   try {
     repo = await import("../repo/photo.js");
+    // (step 2's fix of review round 6) this device's shoot schedule attempts are cleaned for every signed-in person, before
+    // the access read and its canRead return: someone who may not read the schedule never reads them otherwise
+    repo.cleanAttempts();
     a = await repo.myAccess();
   } catch (e) { return; }
   if (rememberPhotoAccess(p, a)) {

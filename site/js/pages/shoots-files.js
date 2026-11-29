@@ -65,7 +65,7 @@ export function phoneButtons(st, v, ph) {
 }
 
 /** The Files section of a shoot. fs: {st (photo_drive_status | null | undefined while reading), err, busy (a check
-    running)}; o: {today, now, offline, doneSent, admin, phone: {view, other, knows, viewer, sending, planning, lines (the
+    running)}; o: {today, now, offline, doneSent, changeSent, admin, phone: {view, other, knows, viewer, sending, planning, lines (the
     pick's own: big_phone; a refusal of the pick's read)}}. "" when the database has no photo files, or not the OneDrive
     edition (fs.st null). */
 export function filesHtml(fs, o) {

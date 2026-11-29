@@ -86,7 +86,30 @@
      culls; round 4: so does a hold a second card lifted, for the first card's culls), at most every 2 s
      (repo/photo-files.js folderStates: the counts and states only, under the tables' RLS - a reader without it sees no
      icon); the newest read wins whatever order the answers land in, and the open sheet's icon is drawn again with the
-     rows (step 1's review, round 1). */
+     rows (step 1's review, round 1).
+
+   P6, step 2 - adding, removing and bringing back shoots (SE §2; DCR Desktop 2 migration 20261116000100_photo_shoot_edits;
+   each a change the office computer applies, as a move is - nothing needs the office's approval):
+   * "Add a shoot" in the top bar (every view but Ready; only while the office computer runs DCR Agents 2 2.4.0 -
+     photo_pc_status' edits - and the person may change a job that is active or paused: map/photo.js addAllowed) with a
+     job picker (my jobs first; "Only my jobs" on: mine only), and By job's header's own "Add a shoot" for that job. The
+     Add sheet: the name ("What is it? e.g. Roof sheathing"), the day (60 days back to a year ahead), "Was it already
+     shot?" for today only - Yes picked ahead only for the plan's photographer, else nothing and Apply waits (a passed
+     day is added as done, a later day never is) -, "What's in it" / "What to shoot", and the database's preview line.
+   * A shoot's sheet: "Remove from the schedule…" last of its actions (a ghost button in the danger colour; refused
+     buttons are hidden and the note under the actions says why: Move's refusal, or Remove's when its files are in or
+     still sending, naming the hidden Remove: "Remove from the schedule… is off: …"); a removed shoot (kept, never
+     erased) offers "Bring back…" in Move…'s place - or only Mark done… when its files are in ("This shoot was marked
+     removed, but…") - and no Move note; its facts give the day it was on ("Was Thu Nov 19") and no Follows. The Remove
+     sheet (its intro by the shoot, "Why (optional)", the danger Remove) and the Bring back sheet (its intro by whether
+     the shoot was told, the day, "Why (optional)") are Move…'s: Apply's second preview, the client key, the PT409
+     re-read. The toast of my applied remove ends "- bring it back from Done & closed" when the shoot's sheet is not
+     open (the phone's toasts take no action).
+   * My adds still waiting are listed in "Waiting for the office computer" at the top of the Agenda (every job) and of
+     By job's job header (that job's), with Cancel while new. An add of mine applied while I am here opens the new shoot
+     once the mirror brings it, its Files section in view (an add as done is one tap from Add photos and videos) - never
+     over an open sheet: the toast then ends "- open it from By job".
+   * The lists and the open shoot follow the office computer's edits flag without a reload (the 60-second status read). */
 
 import { boot, esc, toast, confirmBox, errorText, D } from "./shell.js";
 import { companyToday, rememberPhotoAccess } from "../common2.js";
@@ -95,6 +118,7 @@ import {
   agenda, monthGrid, planShoots, plansInOrder, visiblePlans, shootChips, milestoneChips, anchorText, moveChoices, moveArgs, previewWords,
   shootActions, canCancel, pendingFor, pendingTarget, isOpen, isLate, followsMilestone, dayText, isDay, safeText, movedNotTold, refusalText, lateDays,
   MILESTONES, MILESTONE_LABEL, PHASE_LABEL, NOT_READY_TEXT, EMPTY_TEXT, NOTE_MAX, REASON_MAX, isOpenChange,
+  addAllowed, alreadyShotAsk, filesFacts, isRemoved, noteLine, NAME_MAX, ADD_NOTE_MAX, WHY_MAX,
 } from "../map/photo.js";
 import * as V from "../map/shoots.js";
 import * as files from "../repo/photo-files.js";
@@ -131,6 +155,9 @@ function freshState() {
     // settled - tests wait on it; drawn: the page was drawn once - before that, init draws them; rollRead: the last rollups
     // read an event began, settled - tests wait on it)
     placeAsk: 0, placeMark: 0, side: null, drawn: false, rollRead: null,
+    // P6 step 2 (SE §2.3): an add of mine applied on this visit whose shoot the mirror has not brought yet - {planId, key
+    // (result.added's), at} - and the shoot whose Files section is brought into view once its status is read
+    pendingOpen: null, revealFiles: null,
   };
 }
 // the tasks' readers beside the task's own people (20261020000100: the office reads all; field and view-only their own)
@@ -197,6 +224,7 @@ async function load(o) {
   if (opt.hold) return;                       // init: drawn once the address is followed
   render();
   if (ok) sheetReread(!!opt.forceSheet);
+  if (ok) openPending();
 }
 
 /* ── P6: the job's place, its picture and the files icon (SE §1.4, §1.6) ── */
@@ -434,6 +462,8 @@ function writeSeen(me) {
 function noticeFinished() {
   const me = meId();
   if (!me) return;
+  // (the first read of this visit tells what was answered while the page was closed; the later ones, what is heard here)
+  const here = state.seenReady;
   if (!state.seenReady) {
     const kept = readSeen(me);
     Object.keys(kept).forEach((id) => { if (state.seen[id] === undefined) state.seen[id] = kept[id]; });
@@ -446,6 +476,18 @@ function noticeFinished() {
     if ((before === "new" || before === "taken") && c.state !== before) {
       const plan = planOf(c.planId);
       const f = V.finishedText(c, { pc: state.pc, plan, shoots: plan ? planShoots(plan, state.shoots) : [], today: state.today });
+      // an add of mine applied while I am here (SE §2.3): its shoot opens once the mirror brings it (openPending) -
+      // never over an open sheet (or the Ready view): the toast then says where it is, and nothing opens by itself
+      const added = here && c.kind === "add" && c.state === "applied" ? addedKey(c) : null;
+      const busy = !!state.mv || state.view === "ready";
+      if (added && busy && f) f.text += " - open it from By job";
+      else if (added) state.pendingOpen = { planId: c.planId, key: added, at: Date.now() };
+      // an applied remove of mine (SE §2.4, §2.10): the phone's toasts take no action and only an open sheet of the shoot
+      // offers Bring back…, so with its sheet not open the toast says where it is now - off the Month, in the Agenda's
+      // folded Done & closed (step 2's review round 3: a mistake undone without knowing where removed shoots go)
+      if (f && c.kind === "remove" && c.state === "applied" && !sheetShows(c.planId, c.targetKey || (c.args && c.args.shoot))) {
+        f.text += " - bring it back from Done & closed";
+      }
       // a sheet open: said when it closes (a toast would sit over the sheet's preview and its buttons)
       if (f && state.mv) state.held.push(f);
       else if (f) say(f);
@@ -453,6 +495,39 @@ function noticeFinished() {
   }
   state.seenReady = true;
   writeSeen(me);
+}
+
+/** Whether the shoot of this plan and key is the one whose sheet shows now (the sheet open on a phone, the side pane on a
+    wide screen; never in the Ready view). */
+function sheetShows(planId, key) {
+  const s = key ? state.shoots.find((x) => x.planId === planId && x.key === key) : null;
+  return !!s && state.view !== "ready" && state.sel === s.id && (state.open || wide());
+}
+
+/** The key of the shoot an applied add made (its result.added; the people's key added-N, never reused), or null. */
+function addedKey(c) {
+  const list = c && c.result && Array.isArray(c.result.added) ? c.result.added : [];
+  const it = list.find((a) => a && typeof a.key === "string" && a.key);
+  return it ? it.key : null;
+}
+
+// how long an applied add's shoot is looked for in the reads (the mirror brings it a few seconds after the answer)
+const PENDING_OPEN_MS = 10 * 60000;
+
+/** The shoot of my add applied on this visit, once a read has it (SE §2.3; the repository reads no ledger id, so it is
+    found by its plan and its key - added-N, unique in its plan and never reused): its sheet opens, its Files section
+    brought into view once its status is read (renderDetail) - only when no sheet is open; one opened meanwhile, or
+    the Ready view, keeps the page where it is. A shoot not mirrored within 10 minutes is not looked for any more. */
+function openPending() {
+  const p = state.pendingOpen;
+  if (!p) return;
+  if (Date.now() - p.at > PENDING_OPEN_MS) { state.pendingOpen = null; return; }
+  const s = state.shoots.find((x) => x.planId === p.planId && x.key === p.key);
+  if (!s) return;
+  state.pendingOpen = null;
+  if (state.mv || state.view === "ready") return;
+  state.revealFiles = s.id;
+  openShoot(s.id, { push: true });
 }
 
 function say(f) {
@@ -490,6 +565,11 @@ function renderHead() {
   if (readyBtn && readyBtn.hidden !== !readyMay()) readyBtn.hidden = !readyMay();
   const filters = document.querySelector("#shBar .sh-filters");
   if (filters && filters.hidden !== (state.view === "ready")) filters.hidden = state.view === "ready";
+  // "Add a shoot" (SE §2.1): every view but Ready, while the office computer adds shoots and a job I may change is
+  // active or paused (with "Only my jobs" on: one of mine)
+  const add = $("shAdd");
+  const adds = ok && state.loaded && !state.failed && state.view !== "ready" && addJobs().length > 0;
+  if (add && add.hidden !== !adds) add.hidden = !adds;
   document.querySelectorAll("#shViews [data-view]").forEach((b) => b.setAttribute("aria-pressed", b.getAttribute("data-view") === state.view ? "true" : "false"));
   const mineBox = $("shMineBox");
   if (mineBox) mineBox.hidden = !state.plans.some((p) => p.photographerProfileId && p.photographerProfileId === meId());
@@ -525,7 +605,35 @@ function renderHead() {
 /* ── drawing: the lists ───────────────────────────────────────────────── */
 
 function chipHtml(c) {
-  return '<span class="sh-chip ' + esc(c.cls || "") + '">' + esc(c.text) + "</span>";
+  // (a removed shoot's chip says "Removed"; its closed line, with the why, is its tooltip - SE §2.10: a chip never
+  // shortens, so the why is never in it)
+  return '<span class="sh-chip ' + esc(c.cls || "") + '"' + (c.title ? ' title="' + T(c.title) + '"' : "") + ">" + esc(c.text) + "</span>";
+}
+
+/** The jobs I may add a shoot to now (SE §2.1: the move gate - an admin or a photographer, an active or paused plan - and
+    the office computer on DCR Agents 2 2.4.0: map/photo.js addAllowed), my jobs first (the plan's photographer is me),
+    then by their label; with "Only my jobs" on, mine only. */
+function addJobs() {
+  const me = meId();
+  const mine = (p) => (!!me && p.photographerProfileId === me ? 1 : 0);
+  return state.plans.filter((p) => addAllowed(p, state.access, state.pc).ok && (!state.mine || mine(p)))
+    .sort((a, b) => mine(b) - mine(a) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+}
+
+/** "Waiting for the office computer" (SE §2.7): my adds still waiting - an add names no shoot until it is applied, so no
+    shoot's change box shows it - each by its title, with Cancel while it is new; gone once answered (its toast tells
+    a refusal). withJob: the Agenda's box lists every job's, each with its job. "" with none. */
+function waitingHtml(list, withJob) {
+  if (!list.length) return "";
+  return '<section class="sh-wait"><h3 class="sh-wait-t">' + esc(V.WAITING_TITLE) + "</h3>" + list.map((c) => {
+    const plan = planOf(c.planId);
+    const title = V.changeLine(c, { shoots: plan ? planShoots(plan, state.shoots) : [], plan, today: state.today }).title;
+    const can = canCancel(c, meId(), state.access);
+    return '<div class="sh-wait-i" data-change="' + esc(c.id) + '"><div class="sh-wait-n"><b>' + T(title) + "</b>" +
+      (withJob && plan ? "<span>" + T(plan.label) + "</span>" : "") + "</div>" +
+      (can.ok ? '<button type="button" class="sh-btn" data-act="cancel-change" data-change="' + esc(c.id) + '">' + esc(V.WAITING_CANCEL) + "</button>" : "") +
+      "</div>";
+  }).join("") + "</section>";
 }
 
 function dateHtml(s) {
@@ -561,8 +669,10 @@ function emptyHtml(title, text, retry) {
 
 function agendaHtml() {
   const a = agenda(state.plans, state.shoots, state.today, { weekStart: 0, mine: mineOpt(), archived: state.archived, changes: state.changes });
-  if (a.empty) return emptyHtml(state.mine ? "No shoot on your jobs" : "No shoots", state.mine ? "Untick “Only my jobs” to see every job's." : "");
-  return a.groups.filter((g) => g.count).map((g) => {
+  // my adds waiting, every job's, at the top (SE §2.7)
+  const waiting = waitingHtml(V.waitingAdds(state.changes, meId()), true);
+  if (a.empty) return waiting + emptyHtml(state.mine ? "No shoot on your jobs" : "No shoots", state.mine ? "Untick “Only my jobs” to see every job's." : "");
+  return waiting + a.groups.filter((g) => g.count).map((g) => {
     const rows = g.entries.map((e) => rowHtml(e.shoot, e.plan)).join("");
     if (g.folded) {
       return '<details class="sh-grp closed"' + (state.openClosed ? " open" : "") + '><summary data-act="fold">' + esc(g.label) +
@@ -580,15 +690,19 @@ function planHtml(p) {
   // it - the line names the town, so the town is not said twice
   const place = placeOf(p);
   const line = V.placeLine(place);
+  // step 2 (SE §2.1, §2.7): my adds of this job still waiting, at the top of its header, and its own "Add a shoot"
+  const waiting = waitingHtml(V.waitingAdds(state.changes, meId(), p.id), false);
+  const add = addAllowed(p, state.access, state.pc).ok ? '<button type="button" class="sh-btn sh-addjob" data-act="add" data-plan="' + esc(p.id) + '">' +
+    esc(V.ADD_TITLE) + "</button>" : "";
   return '<section class="sh-plan' + (state.planFocus === p.id ? " focus" : "") + '" id="shPlan' + esc(p.id) + '" data-plan="' + esc(p.id) + '">' +
-    '<header class="sh-plan-hd"><div class="sh-plan-top">' + picHtml(place, 48) + '<div class="sh-plan-id"><div class="sh-plan-t"><b>' + T(f.label) + "</b>" +
+    '<header class="sh-plan-hd">' + waiting + '<div class="sh-plan-top">' + picHtml(place, 48) + '<div class="sh-plan-id"><div class="sh-plan-t"><b>' + T(f.label) + "</b>" +
     (f.city && !townSaid(place) ? "<span>" + T(f.city) + "</span>" : "") +
     (f.title && f.title !== f.label ? "<span>" + T(f.title) + "</span>" : "") +
     (f.statusText ? '<span class="sh-chip dim">' + esc(f.statusText) + "</span>" : "") + "</div>" +
     (line ? '<div class="sh-plan-addr">' + esc(line) + "</div>" : "") + "</div></div>" +
     '<div class="sh-plan-meta">' + T(meta) + "</div>" +
     '<div class="sh-ms" aria-label="Job dates">' + milestoneChips(p, state.today).map((m) => '<span class="sh-chip' + (m.firm ? " firm" : m.date ? "" : " dim") + '">' +
-      esc(m.text) + "</span>").join("") + "</div></header>" +
+      esc(m.text) + "</span>").join("") + "</div>" + add + "</header>" +
     '<div class="sh-plan-rows">' + (shoots.length ? shoots.map((s) => rowHtml(s, p, { noJob: true })).join("")
       : '<div class="sh-empty" style="margin:0 0 8px">No shoots in this plan yet.</div>') + "</div></section>";
 }
@@ -688,7 +802,11 @@ function factsHtml(s, plan) {
   let day = "<b>" + esc(d.day) + "</b>" + (d.window ? " · " + esc(d.window) : "");
   if (d.late) day += '<div class="late">' + esc("Late - " + plural(lateDays(s, today), "day") + " past its grace") + "</div>";
   rows.push(["Day", day]);
-  rows.push(["Follows", esc(anchorText(s, plan)) + (m && m.date ? " (" + esc(dayText(m.date, today) + (m.firm ? " · Firm" : " · estimate")) + ")" : "")]);
+  // a removed shoot sits on no day (its Day says the one it was on, V.dayLine): nothing it would follow gives it one, so no
+  // Follows row (step 2's review round 3, SE §2.10)
+  if (!isRemoved(s)) {
+    rows.push(["Follows", esc(anchorText(s, plan)) + (m && m.date ? " (" + esc(dayText(m.date, today) + (m.firm ? " · Firm" : " · estimate")) + ")" : "")]);
+  }
   rows.push(["Phase", esc((PHASE_LABEL[s.phase] || s.phase || "") + (s.series && s.n ? " · visit " + s.n : ""))]);
   if (s.status === "announced") {
     rows.push(["Heads-up", movedNotTold(s) ? esc("Sent for " + dayText(s.announcedFor, today) + " - the shoot moved since; the photographer hears of it on the next reminder")
@@ -705,22 +823,42 @@ function factsHtml(s, plan) {
 function actionsHtml(s, plan) {
   const parts = [];
   let why = "";
+  let remove = "";
   if (editor()) {
     // only a change that holds this very shoot stops its Move… and Mark done… (the database's "pending" rule, §6.1 step
-    // 10); a job-date change waiting shows as a chip and a box, and leaves both
+    // 10); a job-date change waiting shows as a chip and a box, and leaves both. Step 2 (SE §2.4, §2.5): Remove and Bring
+    // back follow the office computer's edits flag and what the shoot's files read says (a hand-in still open, its
+    // photos, raw files and videos handed in, those still on their way too: filesFacts) - the database refuses either way
     const pending = pendingTarget(state.changes, s);
-    const act = shootActions(s, plan, state.access, { pending, files: (state.files[s.id] || {}).st || null });
+    const fs = state.files[s.id] || null;
+    const st = (fs || {}).st || null;
+    const ff = filesFacts(st);
+    const act = shootActions(s, plan, state.access, { pending, files: st, pc: state.pc, sending: ff.sending, media: ff.media });
+    // (cleanup 2, review round 5) Remove… and Bring back… wait for the first answer of the shoot's files read: before it
+    // nothing is known of its files, and a shoot with files would be offered one the database refuses has_files, taken
+    // away a moment later (DCR Desktop 2 reads its folder's rollup then, never "no files"). A read that failed, or a
+    // database without the photo files, leaves them to the sheet's preview, as before
+    const filesKnown = state.p5 === false || !!(fs && (fs.st !== undefined || fs.err));
+    if (!filesKnown) { act.remove = { ok: false, why: "" }; act.bringBack = { ok: false, why: "" }; }
     const shoots = planShoots(plan, state.shoots);
     const undo = V.undoFor(state.changes, s, meId(), state.access, new Date(), { shoots, plan });
-    if (act.move.ok) parts.push('<button type="button" class="sh-btn primary" data-act="move" data-shoot="' + esc(s.id) + '">Move…</button>');
+    // a removed shoot: Bring back… in Move…'s place
+    if (act.bringBack.ok) parts.push('<button type="button" class="sh-btn primary" data-act="bring-back" data-shoot="' + esc(s.id) + '">Bring back…</button>');
+    else if (act.move.ok) parts.push('<button type="button" class="sh-btn primary" data-act="move" data-shoot="' + esc(s.id) + '">Move…</button>');
     if (act.done.ok) parts.push('<button type="button" class="sh-btn ok" data-act="done" data-shoot="' + esc(s.id) + '">Mark done…</button>');
     if (undo) parts.push('<button type="button" class="sh-btn warn" data-act="undo" data-shoot="' + esc(s.id) + '" data-change="' + esc(undo.id) + '" title="' +
       T(V.changeLine(undo, { shoots, plan, today: state.today }).title) + '">' + esc(V.undoLabel(undo, meId())) + "</button>");
-    if (!act.move.ok && !pending) why = act.move.why;
+    // the last of the actions, a ghost in the danger colour - never beside Mark done… as its twin
+    if (act.remove.ok) remove = '<button type="button" class="sh-btn danger" data-act="remove" data-shoot="' + esc(s.id) + '">Remove from the schedule…</button>';
+    // the line under the actions: Move's refusal (none for a removed shoot, or while a change of it waits - its box says
+    // so), else Remove's when its files are in or still sending - naming the Remove that is hidden ("Remove from the
+    // schedule… is off: it has files handed in - mark it done instead."; step 2's review round 3)
+    why = noteLine(act);
   }
   // the task is read by the office roles and by the people it is assigned to (the plan's photographer gets the heads-up)
   const readsTask = !!(state.me && TASK_READERS.indexOf(state.me.role) !== -1) || (!!plan.photographerProfileId && plan.photographerProfileId === meId());
   if (s.taskId && editor() && readsTask) parts.push('<a class="sh-btn" href="my-tasks.html?task=' + esc(s.taskId) + '">Open its task in My Tasks</a>');
+  if (remove) parts.push(remove);
   return (parts.length ? '<div class="sh-acts">' + parts.join("") + "</div>" : "") + (why ? '<div class="sh-ro">' + esc(why) + "</div>" : "");
 }
 
@@ -771,11 +909,15 @@ function filesBlock(s) {
   if (state.p5 === false) return "";
   // a Mark done of this very shoot waiting for the office computer (the change Mark done… sent): its completion line says
   // so (completion.done_sent), never "mark the shoot done" beside it - v14, §13.1 "A Mark done waiting", §37; who was
-  // told and how is an admin's line (photo_my_access), as on the Ready card - P5b review round 8, §41
+  // told and how is an admin's line (photo_my_access), as on the Ready card - P5b review round 8, §41. Any other change
+  // of it waiting (a bring back of a removed shoot, a move - the same pendingTarget that keeps Mark done… off its
+  // actions): a line that would ask for a Mark done says that change's words, and no "Bring the shoot back?" chip shows
+  // (step 2's fix of review round 8, SE §2.10; DCR Desktop 2's FilesSection pending_change)
   const p = pendingTarget(state.changes, s);
   const fs = state.files[s.id] || { st: undefined };
-  return filesHtml(fs, { today: state.today, now: Date.now(), doneSent: !!(p && p.kind === "done"),
-    admin: !!(state.access && state.access.admin), phone: phoneParts(s.id, fs.st) });
+  // (a removed shoot's completion line says "removed", never the database's "skipped": SE §2.5)
+  return filesHtml(fs, { today: state.today, now: Date.now(), doneSent: !!(p && p.kind === "done"), changeSent: !!(p && p.kind !== "done"),
+    admin: !!(state.access && state.access.admin), phone: phoneParts(s.id, fs.st), removed: isRemoved(s) });
 }
 
 /* ── the phone's hand-in (OD §3.3; js/photo-send.js) ──────────────────── */
@@ -990,7 +1132,25 @@ function renderDetail() {
   else sc.innerHTML = detailHtml(s, plan);
   sc.scrollTop = keep;
   state.lastDetail = s.id;
+  revealFiles(s, sc);
   lock((state.open && !wide()) || !!state.mv);
+}
+
+/** The shoot my add just made, opened by openPending: once its files' status is read (the Files section drawn with its
+    buttons - Add photos and videos for a shoot added as done), the sheet is scrolled so that section starts at its top
+    (SE §2.3). Only the sheet's own scroller moves; a database without the photo files has none to show (nothing moves:
+    the shoot is opened, its status never read). */
+function revealFiles(s, sc) {
+  if (state.revealFiles !== s.id) return;
+  const fs = state.files[s.id];
+  if (!fs || (fs.st === undefined && !fs.err)) return;              // still reading: the next drawing does it
+  state.revealFiles = null;
+  try {
+    const n = sc.querySelector(".sh-files");
+    if (n && n.getBoundingClientRect && sc.getBoundingClientRect) {
+      sc.scrollTop = Math.max(0, sc.scrollTop + n.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8);
+    }
+  } catch (e) { /* */ }
 }
 
 /** The Ready card open (the detail column; a phone: full screen). */
@@ -1038,6 +1198,7 @@ function openShoot(id, o) {
   const s = shootOf(id);
   if (!s) return;
   const push = !!(o && o.push) && !wide() && !state.open;
+  if (state.revealFiles !== s.id) state.revealFiles = null;     // (another shoot opened first: never scrolled later)
   state.sel = s.id;
   state.open = true;
   state.lastDetail = null;
@@ -1171,7 +1332,12 @@ function setMsg(text, kind) {
   liftToasts();
 }
 
+/** The sheet's line under its title: the job, the shoot's day now and the job date it follows - a removed shoot's the job
+    alone (SE §2.10's Bring back row: it sits on no day and follows nothing, so never "· now Fri Dec 4"; its Mark done…
+    sheet, and drawNow after a re-read, as its Bring back sheet and DCR Desktop 2's DoneSheet; step 2's fix of review
+    round 6). */
 function nowInner(s, plan) {
+  if (isRemoved(s)) return T(plan.label);
   return T(plan.label) + " · now <b>" + esc(isDay(s.plannedDate) ? dayText(s.plannedDate, state.today) : "no date yet") + "</b>" +
     (followsMilestone(s) ? " · " + esc(anchorText(s, plan)) : "");
 }
@@ -1193,6 +1359,7 @@ function drawNow() {
 function sheetReread(force) {
   const mv = state.mv;
   if (!mv || (mv.busy && !force) || READY_SHEETS.indexOf(mv.type) !== -1) return;
+  if (mv.type === "add") { addReread(force); return; }
   const s = mvShoot(), plan = mvPlan();
   if (!s || !plan) { setMsg(V.GONE_TEXT, "error"); mv.words = null; fillApply(); return; }
   if (!force && plan.rev === mv.baseRev) return;
@@ -1292,14 +1459,20 @@ function fillMilestones(s, plan) {
 
 function pickedDay() { const mv = state.mv; return mv.kind === "milestone" ? mv.msDay : mv.day; }
 
+/** The bounds a sheet's day strip and its "Another day" take: an add's (60 days back to a year ahead), a bring back's
+    (today to a year ahead), else the Move choice's. */
+function dayKind(mv) { return mv.type === "add" || mv.type === "bring_back" ? mv.type : mv.kind; }
+
 function fillDay(s, plan) {
   const mv = state.mv;
-  const ms = mv.kind === "milestone" ? plan.milestones[mv.milestone] : null;
-  const current = mv.kind === "milestone" ? (ms && ms.date) || null : s.plannedDate;
+  const kind = dayKind(mv);
+  const ms = kind === "milestone" ? plan.milestones[mv.milestone] : null;
+  // (an add has no day yet, and a removed shoot's old day is not where it is now: no "now" day in their strips)
+  const current = kind === "milestone" ? (ms && ms.date) || null : kind === "add" || kind === "bring_back" ? null : s.plannedDate;
   const picked = pickedDay();
-  const b = V.bounds(mv.kind, state.today);
-  const days = V.dayStrip(picked || current || state.today, { today: state.today, kind: mv.kind, shootDays: plan.shootDays, current, picked, start: mv.start });
-  const label = mv.kind === "milestone" ? "New day for " + MILESTONE_LABEL[mv.milestone] : "New day";
+  const b = V.bounds(kind, state.today);
+  const days = V.dayStrip(picked || current || state.today, { today: state.today, kind, shootDays: plan ? plan.shootDays : null, current, picked, start: mv.start });
+  const label = kind === "milestone" ? "New day for " + MILESTONE_LABEL[mv.milestone] : kind === "add" || kind === "bring_back" ? "Day" : "New day";
   $("mvDay").innerHTML = '<span class="mv-lab" id="mvDayLab">' + esc(label) + "</span>" +
     '<div class="mv-strip" role="group" aria-labelledby="mvDayLab"><button type="button" class="mv-nav" data-act="strip-prev" aria-label="Earlier days">‹</button>' +
     '<div class="mv-days">' + days.map((d) => '<button type="button" class="mv-d' + (d.shootDay ? "" : " off") + (d.isToday ? " today" : "") + (d.current ? " cur" : "") +
@@ -1313,13 +1486,18 @@ function fillDay(s, plan) {
 
 function fillNote(s, plan) {
   const mv = state.mv;
+  const kind = dayKind(mv);
   const day = pickedDay();
   let note = "";
-  const b = V.bounds(mv.kind, state.today);
-  if (day && !V.inBounds(mv.kind, day, state.today)) note = "Pick a day from " + dayText(b.min, state.today) + " to " + dayText(b.max, state.today) + ".";
-  else if (mv.kind === "milestone" && V.needsOffice(plan, mv.milestone, state.access)) note = V.officeLine(mv.milestone);
-  else if (day) note = V.nonShootNote(mv.kind, day, plan);
-  $("mvNote").textContent = note;
+  const b = V.bounds(kind, state.today);
+  if (day && !V.inBounds(kind, day, state.today)) note = "Pick a day from " + dayText(b.min, state.today) + " to " + dayText(b.max, state.today) + ".";
+  else if (kind === "milestone" && V.needsOffice(plan, mv.milestone, state.access)) note = V.officeLine(mv.milestone);
+  // SE §2.3: a passed day is added as done - said once (cleanup 2): the note only while the preview has no line that says
+  // where its files go (map/shoots.js addPassedNoteShown); fillPreview draws it again with every preview
+  else if (kind === "add" && day && day < state.today) note = V.addPassedNoteShown(day, state.today, mv.words, mv.pvError) ? V.ADD_PASSED : "";
+  else if (day) note = V.nonShootNote(kind, day, plan);
+  const n = $("mvNote");
+  if (n && n.textContent !== note) n.textContent = note;        // (a live region: only a new note is said)
 }
 
 function fillFirm(plan) {
@@ -1348,12 +1526,16 @@ function fillMove() {
 /** {kind, args} for what the sheet holds now (null while a piece is missing); withReason: the typed reason too. */
 function argsNow(withReason) {
   const mv = state.mv;
+  if (mv && mv.type === "add") return addArgs(withReason);
   const s = mvShoot();
   if (!mv || !s) return null;
   const reasonBox = $("mvReason");
   const reason = withReason && reasonBox ? reasonBox.value : "";
   if (mv.type === "done") return moveArgs({ kind: "done", shoot: s.key, note: $("dnNote") ? $("dnNote").value : "" });
   if (mv.type === "undo") return moveArgs({ kind: "undo", change: mv.change });
+  // step 2 (SE §3.2): the why is sent only with Apply (the preview never depends on it), as a move's reason
+  if (mv.type === "remove") return moveArgs({ kind: "remove", shoot: s.key, reason });
+  if (mv.type === "bring_back") return V.inBounds("bring_back", mv.day, state.today) ? moveArgs({ kind: "bring_back", shoot: s.key, to: mv.day, reason }) : null;
   if (mv.kind === "milestone") {
     if (!V.inBounds("milestone", mv.msDay, state.today)) return null;
     const pick = { kind: "milestone", milestone: mv.milestone, date: mv.msDay, reason };
@@ -1397,7 +1579,7 @@ async function runPreview(o) {
     if (state.mv !== mv || seq !== mv.seq) return;
     mv.pv = null;
     mv.words = null;
-    mv.pvError = e && e.retryable ? "No connection - the preview could not be made." : V.requestProblem(e, { milestone: want.args.milestone });
+    mv.pvError = e && e.retryable ? "No connection - the preview could not be made." : V.requestProblem(e, wordsCtx(want));
   }
   mv.pending = false;
   fillPreview();
@@ -1407,9 +1589,21 @@ async function runPreview(o) {
 function setPreview(mv, pv, plan) {
   const p = mvPlan() || plan;
   mv.pv = pv;
-  mv.words = previewWords(pv, { plan: p, shoots: planShoots(p, state.shoots), today: (pv && pv.today) || state.today });
+  mv.words = previewWords(pv, { plan: p, shoots: p ? planShoots(p, state.shoots) : [], today: (pv && pv.today) || state.today });
   mv.pvError = "";
-  mv.reveal = mv.type === "move";
+  // (an add's and a bring back's preview comes into view after a day or an answer picked - never while the name is
+  // typed, which would scroll the field away under the finger)
+  mv.reveal = mv.type === "move" || !!mv.wantReveal;
+  mv.wantReveal = false;
+}
+
+/** What a refusal's words need of the change (map/photo.js refusalText): the job date, and an add's kind, name and day
+    (its own pending, its 60 days back), a remove's shoot's status (one done by its add stays done: step 2's review
+    round 2). */
+function wordsCtx(want) {
+  const a = (want && want.args) || {};
+  const s = want && want.kind === "remove" ? mvShoot() : null;
+  return { milestone: a.milestone, kind: want && want.kind, name: a.name, to: a.to, today: state.today, status: s ? s.status : null };
 }
 
 function stayWhy(st) {
@@ -1420,11 +1614,18 @@ function previewHtml(mv) {
   const w = mv.words;
   if (mv.pvError) return '<div class="no">' + esc(mv.pvError) + '</div><button type="button" class="sh-btn" data-act="mv-repreview">Try again</button>';
   if (!w) {
-    if (mv.pending) return "Checking what moves…";
+    if (mv.pending) return mv.type === "move" || mv.type === "undo" ? "Checking what moves…" : "Checking…";
     if (mv.type === "move") return esc(mv.kind === "milestone" ? "Pick the job date's new day to see every shoot that moves." : "Pick the new day to see every shoot that moves.");
+    if (mv.type === "add") return esc(addHint());
     return "";
   }
   if (w.refused) return '<div class="no">' + esc(w.refused.text) + "</div>";
+  // step 2 (SE §2.3 - §2.5): the kind's own line, and for an add the shoots already on that day ("(done)" marked), so a
+  // second add of a shoot added as done is seen before it is sent
+  if (w.add || w.remove || w.bringBack) {
+    return '<div class="sum">' + T(w.summary) + (mv.pending ? " · checking again…" : "") + "</div>" +
+      (w.add && w.add.sameDayText ? '<p class="mv-same">' + T(w.add.sameDayText) + "</p>" : "");
+  }
   const out = [];
   const nothing = !w.moved.length && !w.passed.length;
   const msMove = mv.type === "move" && mv.kind === "milestone";
@@ -1469,7 +1670,8 @@ function fillApply() {
   }
   const ok = mv.type === "done" ? !!mvShoot() : !!(mv.words && mv.words.ok && !mv.pending && !mv.pvError && argsNow(false));
   b.disabled = !ok || mv.busy;
-  const label = mv.type === "done" ? "Mark done" : mv.type === "undo" ? "Undo" : V.applyLabel(mv.words);
+  const label = mv.type === "done" ? "Mark done" : mv.type === "undo" ? "Undo" : mv.type === "add" ? ADD_BUTTON
+    : mv.type === "remove" || mv.type === "bring_back" ? V.sheetWords(mv.type, mvShoot()).button : V.applyLabel(mv.words);
   b.textContent = mv.busy ? "Sending…" : label;
   // while a change is on its way, closing the sheet does not stop it - the buttons say so
   const closeWords = mv.type === "undo" ? "Keep it" : "Cancel";
@@ -1492,6 +1694,8 @@ function fillPreview() {
   if (!mv || !n) return;
   n.innerHTML = previewHtml(mv);
   n.className = "mv-pv" + (mv.pending || !mv.words ? " wait" : "");
+  // (cleanup 2) the Add sheet's passed-day note follows what the preview now says (said once, SE §2.10)
+  if (mv.type === "add") fillNote(null, mvPlan());
   fillApply();
   // a new preview: brought into view (on a phone the choices, the days and Why fill the screen above it)
   if (mv.reveal && mv.words && !mv.pending) {
@@ -1525,8 +1729,9 @@ function openDone(id) {
   // says when marketing hears of it once its files' status is known (phone_done_hint)
   const st = (state.files[s.id] || {}).st || null;
   const closed = s.status === "skipped" || s.status === "missed";
-  const tail = closed ? word("completion", "bring_back_sheet", { skipped_or_missed: s.status })
-    : "The office computer marks it done and closes its task on My Tasks. A shoot marked done is not undone here.";
+  // (a removed shoot - skipped by a remove - reads "removed": SE §2.5; step 2's fix of review round 9: the line names a
+  // task on My Tasks only when the shoot has one - V.doneSheetLine, the case file's done_sheet)
+  const tail = V.doneSheetLine(s);
   const body = nowLine(s, plan) +
     (ahead && !closed ? '<div class="mv-note">' + esc("Its day (" + dayText(s.plannedDate, state.today) + ") is still ahead - mark it done only if it was shot.") + "</div>" : "") +
     '<label class="mv-lab" for="dnNote">A note (optional)</label>' +
@@ -1566,6 +1771,187 @@ function openUndo(id, changeId) {
   runPreview();
 }
 
+/* ── step 2's sheets: Add a shoot, Remove from the schedule…, Bring back… (SE §2.3 - §2.5, §2.10) ─────── */
+
+// the Add sheet's Apply (SE §2.10 names the Remove and Bring back sheets' buttons; the add's is its verb, as theirs)
+const ADD_BUTTON = "Add";
+
+/** Add a shoot (SE §2.3): the job (planId: By job's header's, preselected; the top bar's: a picker of addJobs - one job
+    alone preselected, else "Pick a job"), the name, the day (today first; 60 days back to a year ahead), "Was it already
+    shot?" for today only, the optional text and the database's preview line. back: where the keyboard goes when the
+    sheet closes (the button that opened it). */
+function openAdd(planId, back) {
+  const jobs = addJobs();
+  if (!jobs.length || state.mv) return;
+  const want = planId ? jobs.find((p) => p.id === Number(planId)) || null : null;
+  const plan = want || (jobs.length === 1 ? jobs[0] : null);
+  state.mv = { type: "add", shootId: null, planId: plan ? plan.id : null, baseRev: plan ? plan.rev : null, day: state.today, done: null, doneTouched: false,
+    start: null, seq: 0, timer: null, pv: null, words: null, pvError: "", pending: false, busy: false, msg: "", msgKind: "", back: back || "#shAdd",
+    reveal: false, wantReveal: false };
+  addDay();
+  const options = (plan ? "" : '<option value="" selected>Pick a job</option>') + jobs.map((p) => '<option value="' + esc(p.id) + '"' +
+    (plan && plan.id === p.id ? " selected" : "") + ">" + T(p.label) + "</option>").join("");
+  const body = '<label class="mv-lab" for="adJob">Job</label><select class="mv-reason" id="adJob" data-act="ad-job">' + options + "</select>" +
+    '<label class="mv-lab" for="adName">Name</label><input class="mv-reason" id="adName" maxlength="' + NAME_MAX + '" autocomplete="off" placeholder="' +
+    esc(V.ADD_NAME_HINT) + '" />' +
+    '<div class="mv-addday" id="mvDay"></div><div class="mv-note" id="mvNote" role="status"></div><div id="adShot"></div>' +
+    '<label class="mv-lab" for="adNote" id="adNoteLab"></label>' +
+    '<textarea class="mv-text" id="adNote" maxlength="' + ADD_NOTE_MAX + '" rows="3"></textarea>' +
+    '<div class="mv-pv wait" id="mvPreview" aria-live="polite"></div>';
+  const foot = '<button type="button" class="sh-btn" data-act="mv-close">Cancel</button>' +
+    '<button type="button" class="sh-btn primary" id="mvApply" data-act="mv-apply" disabled>' + esc(ADD_BUTTON) + "</button>";
+  state.mv.closeLabel = "Close without adding";
+  $("shSheet").innerHTML = sheetShell(esc(V.ADD_TITLE), body, foot, state.mv.closeLabel);
+  fillAdd();
+  lock(true);
+  sheetOpen(true);
+  sheetPushed();
+  try { const first = $(plan ? "adName" : "adJob"); if (first && first.focus) first.focus(); } catch (e) { /* */ }
+}
+
+/** The add's done: a passed day always (no question), a later day never, today the answer to "Was it already shot?" -
+    null while none is picked (Apply waits). */
+function addDone() {
+  const mv = state.mv;
+  if (!mv || !isDay(mv.day)) return null;
+  if (mv.day < state.today) return true;
+  if (mv.day > state.today) return false;
+  return mv.done;
+}
+
+/** The day (or the job) changed: today's answer is picked ahead only for the plan's photographer (map/photo.js
+    alreadyShotAsk: the database's quiet match), and only until the person picks one themselves. */
+function addDay() {
+  const mv = state.mv;
+  if (!mv || mv.doneTouched || mv.day !== state.today) return;
+  mv.done = alreadyShotAsk(mvPlan(), meId(), mv.day, state.today).done;
+}
+
+/** {kind: add, args} for what the Add sheet holds (null while the job, the name, a day it takes or today's answer is
+    missing); withReason: its optional text too (sent with Apply only - the preview never depends on it). */
+function addArgs(withReason) {
+  const mv = state.mv;
+  const plan = mvPlan();
+  const name = $("adName") ? String($("adName").value || "") : "";
+  const done = addDone();
+  if (!plan || !name.replace(/\s+/g, " ").trim() || !V.inBounds("add", mv.day, state.today) || done === null) return null;
+  return moveArgs({ kind: "add", name, to: mv.day, done, note: withReason && $("adNote") ? $("adNote").value : "" });
+}
+
+/** The preview's place while the Add sheet lacks a piece. */
+function addHint() {
+  const mv = state.mv;
+  if (!mvPlan()) return "Pick the job to see what will happen.";
+  if (!$("adName") || !String($("adName").value || "").trim()) return "Type its name to see what will happen.";
+  if (V.inBounds("add", mv.day, state.today) && addDone() === null) return "Pick Yes or Not yet to see what will happen.";
+  return "";
+}
+
+/** The Add sheet drawn again from what it holds: the day strip (the job's shoot days), its note, today's question, the
+    optional text's label (What's in it for a shoot added as done, What to shoot for a planned one), the preview. */
+function fillAdd() {
+  const mv = state.mv;
+  if (!mv || mv.type !== "add") return;
+  const plan = mvPlan();
+  keepFocus("mvDay", () => fillDay(null, plan));
+  fillNote(null, plan);
+  keepFocus("adShot", () => fillShot());
+  const lab = $("adNoteLab");
+  if (lab) lab.textContent = V.addNoteLabel(addDone()) + " (optional)";
+  fillPreview();
+}
+
+/** "Was it already shot?" - Yes / Not yet, asked for today only (SE §2.3). */
+function fillShot() {
+  const mv = state.mv;
+  const box = $("adShot");
+  if (!box) return;
+  if (mv.day !== state.today) { box.innerHTML = ""; return; }
+  box.innerHTML = '<fieldset class="mv-fs"><legend>' + esc(V.ADD_ASK) + '</legend><div class="mv-two">' + [["yes", V.ADD_YES, true], ["not_yet", V.ADD_NOT_YET, false]].map((o) =>
+    '<label class="mv-choice' + (mv.done === o[2] ? " on" : "") + '"><input type="radio" name="adShot" value="' + o[0] + '"' + (mv.done === o[2] ? " checked" : "") +
+    ' data-act="ad-shot" /><span><b>' + esc(o[1]) + "</b></span></label>").join("") + "</div></fieldset>";
+}
+
+/** A read while the Add sheet is open: its job gone (no longer one I may add to) says so; its rev moved on (or force: a
+    PT409, a preview that no longer matched at Apply), the preview is asked again - "changed" when it differs. */
+function addReread(force) {
+  const mv = state.mv;
+  const plan = mvPlan();
+  if (mv.planId && (!plan || !addAllowed(plan, state.access, state.pc).ok)) {
+    setMsg(plan ? addAllowed(plan, state.access, state.pc).why : V.PLAN_GONE_TEXT, "error");
+    mv.words = null;
+    fillApply();
+    return;
+  }
+  if (!plan) return;
+  if (!force && plan.rev === mv.baseRev) return;
+  mv.baseRev = plan.rev;
+  if (force) setMsg(V.CHANGED_TEXT, "info");
+  runPreview({ shown: force ? null : V.previewSig(mv.pv) });
+}
+
+/** Remove from the schedule… (SE §2.4, §2.10): the shoot's intro (open, or an added shoot done by its add), "Why
+    (optional)", the danger Remove; the database's preview first (task_done, an abandoned copy's recorded files: only it
+    knows them). */
+function openRemove(id) {
+  const s = shootOf(id);
+  const plan = s ? planOf(s.planId) : null;
+  if (!s || !plan || state.mv) return;
+  const w = V.sheetWords("remove", s);
+  state.mv = { type: "remove", shootId: s.id, planId: plan.id, baseRev: plan.rev, seq: 0, timer: null, pv: null, words: null, pvError: "", pending: true,
+    busy: false, msg: "", msgKind: "", opener: "remove" };
+  const body = nowLine(s, plan) + '<p class="mv-now" data-intro="remove">' + T(w.intro) + "</p>" +
+    '<label class="mv-lab" for="mvReason">' + esc(w.field) + '</label><input class="mv-reason" id="mvReason" maxlength="' + WHY_MAX + '" autocomplete="off" />' +
+    '<div class="mv-pv wait" id="mvPreview" aria-live="polite"></div>';
+  const foot = '<button type="button" class="sh-btn" data-act="mv-close">Cancel</button>' +
+    '<button type="button" class="sh-btn danger" id="mvApply" data-act="mv-apply" disabled>' + esc(w.button) + "</button>";
+  state.mv.closeLabel = "Close without removing";
+  $("shSheet").innerHTML = sheetShell(esc(w.title), body, foot, state.mv.closeLabel);
+  fillPreview();
+  lock(true);
+  sheetOpen(true);
+  sheetPushed();
+  try { const r = $("mvReason"); if (r && r.focus) r.focus(); } catch (e) { /* */ }
+  runPreview();
+}
+
+/** Bring back… (SE §2.5, §2.10): a removed shoot put back open on the day picked - its old day when that has not passed,
+    else today -, its intro by whether it was told (its task opens again) or not (its heads-up goes as for any shoot). */
+function openBringBack(id) {
+  const s = shootOf(id);
+  const plan = s ? planOf(s.planId) : null;
+  if (!s || !plan || state.mv) return;
+  const w = V.sheetWords("bring_back", s);
+  const day = isDay(s.plannedDate) && s.plannedDate >= state.today ? s.plannedDate : state.today;
+  state.mv = { type: "bring_back", shootId: s.id, planId: plan.id, baseRev: plan.rev, day, start: null, seq: 0, timer: null, pv: null, words: null, pvError: "",
+    pending: true, busy: false, msg: "", msgKind: "", opener: "bring-back", reveal: false, wantReveal: false };
+  const body = nowLine(s, plan) + '<p class="mv-now" data-intro="bring_back">' + T(w.intro) + "</p>" +
+    '<div id="mvDay"></div><div class="mv-note" id="mvNote" role="status"></div>' +
+    '<label class="mv-lab" for="mvReason">' + esc(w.field) + '</label><input class="mv-reason" id="mvReason" maxlength="' + WHY_MAX + '" autocomplete="off" />' +
+    '<div class="mv-pv wait" id="mvPreview" aria-live="polite"></div>';
+  const foot = '<button type="button" class="sh-btn" data-act="mv-close">Cancel</button>' +
+    '<button type="button" class="sh-btn primary" id="mvApply" data-act="mv-apply" disabled>' + esc(w.button) + "</button>";
+  state.mv.closeLabel = "Close without bringing it back";
+  $("shSheet").innerHTML = sheetShell(esc(w.title), body, foot, state.mv.closeLabel);
+  fillDay(s, plan);
+  fillNote(s, plan);
+  fillPreview();
+  lock(true);
+  sheetOpen(true);
+  sheetPushed();
+  try { const d = document.querySelector('#mvDay [aria-pressed="true"]') || document.querySelector("#mvDay [data-act=pick]"); if (d && d.focus) d.focus(); } catch (e) { /* */ }
+  runPreview();
+}
+
+/** A day picked in a sheet's strip or its "Another day": the strip, its note and (an add) its question drawn again. */
+function dayPicked() {
+  const mv = state.mv;
+  if (!mv) return;
+  if (mv.type === "add") { addDay(); fillAdd(); return; }
+  const s = mvShoot(), plan = mvPlan();
+  if (s && plan) { keepFocus("mvDay", () => fillDay(s, plan)); fillNote(s, plan); }
+}
+
 /** A sheet opened on a phone has its own history entry: the phone's Back closes the sheet and leaves the shoot (and the
     page) where they were. */
 function sheetPushed() {
@@ -1591,8 +1977,9 @@ function closeSheet(fromHistory) {
     try { W.history.back(); } catch (e) { state.skipPop -= 1; }
   }
   try {
-    const back = mv && mv.opener ? document.querySelector('#shDScroll [data-act="' + mv.opener + '"]') : null;
-    const t = back || $("shDTitle");
+    // (an Add sheet goes back to the top bar's Add a shoot or to By job's; a sheet of a shoot, to its button)
+    const back = mv && mv.back ? document.querySelector(mv.back) : mv && mv.opener ? document.querySelector('#shDScroll [data-act="' + mv.opener + '"]') : null;
+    const t = (back && !back.hidden && !back.closest("[hidden]") ? back : null) || $("shDTitle") || $("shTitle");
     if (t && t.focus) t.focus();
   } catch (e) { /* */ }
   // what the office computer answered while the sheet was open
@@ -1623,7 +2010,9 @@ async function apply() {
   mv.busy = true;
   setMsg("", "");
   fillApply();
-  const problem = (e) => (e && e.retryable ? refusalText("offline") : V.requestProblem(e, { milestone: want.args && want.args.milestone, where: mv.type === "undo" ? "undo" : "request" }));
+  // (the words' context is read now: the sheet may be closed, or another one open, by the time an answer comes)
+  const ctx = Object.assign(wordsCtx(want), { where: mv.type === "undo" ? "undo" : "request" });
+  const problem = (e) => (e && e.retryable ? refusalText("offline") : V.requestProblem(e, ctx));
   const changedText = mv.type === "done" ? V.CHANGED_DONE_TEXT : V.CHANGED_TEXT;
   if (mv.type !== "done") {
     let fresh = null;
@@ -1680,12 +2069,29 @@ async function apply() {
     toast(t.text, t.kind === "ok" ? "ok" : t.kind === "error" ? "error" : "info");
   }
   await load({ quiet: true });
+  focusKept();
+}
+
+/** The sheet closed on its button, and the read after the change drew the shoot again without it (a change of it now
+    waits): the keyboard goes to the shoot's title, never left on a button no longer on the page. */
+function focusKept() {
+  try {
+    const a = document.activeElement;
+    if (a && a !== document.body && document.body && !document.body.contains(a)) {
+      const t = $("shDTitle") || $("shTitle");
+      if (t && t.focus) t.focus();
+    }
+  } catch (e) { /* */ }
 }
 
 async function cancelChange(id) {
   const c = state.changes.find((x) => x.id === Number(id));
   if (!c) return;
-  if (!(await confirmBox("It has not been applied yet: cancelled, nothing changes on the shoot.", { title: "Cancel this change?", okText: "Cancel the change", cancelText: "Keep it" }))) return;
+  // (the cleanup after review round 4) by its kind: an add names no shoot until it is applied - "no shoot is added";
+  // (cleanup 2, SE §2.10) Keep it has the focus and Enter keeps the change, as the Files section's own asks and DCR
+  // Desktop 2's question (its safe_default)
+  const q = V.cancelConfirm(c.kind);
+  if (!(await confirmBox(q.text, { title: q.title, okText: q.ok, cancelText: q.keep, safe: true }))) return;
   try {
     const r = await repo.cancel(c.id);
     state.seen[c.id] = r.status || state.seen[c.id];
@@ -1715,21 +2121,21 @@ function onClick(ev) {
     if (mv.kind === "milestone") mv.msDay = d; else mv.day = d;
     const first = document.querySelector("#mvDay [data-act=pick]");
     if (first) mv.start = first.getAttribute("data-day");       // the strip stays where it is under the finger
-    const s = mvShoot(), plan = mvPlan();
-    if (s && plan) { keepFocus("mvDay", () => fillDay(s, plan)); fillNote(s, plan); }
+    mv.wantReveal = true;
+    dayPicked();
     schedulePreview();
     return;
   }
   if ((act === "strip-prev" || act === "strip-next") && mv) {
     const s = mvShoot(), plan = mvPlan();
-    if (!s || !plan) return;
+    if (mv.type !== "add" && (!s || !plan)) return;
     const first = document.querySelector("#mvDay [data-act=pick]");
     const base = first ? first.getAttribute("data-day") : state.today;
     mv.start = addDays(base, act === "strip-prev" ? -7 : 7);
     keepFocus("mvDay", () => fillDay(s, plan));
     return;
   }
-  if (act === "mv-kind" || act === "mv-ms" || act === "mv-firm" || act === "mv-date") return;   // their change event does it
+  if (act === "mv-kind" || act === "mv-ms" || act === "mv-firm" || act === "mv-date" || act === "ad-job" || act === "ad-shot") return;   // their change event does it
   // P5b: the Files section and the Ready view
   if (act === "files-reload") { if (state.sel) readFiles(state.sel); return; }
   if (act === "files-check") { if (state.sel) checkNow(state.sel); return; }
@@ -1754,6 +2160,14 @@ function onClick(ev) {
   if (act === "r-take-over") { takeOver(Number(a.getAttribute("data-ready"))); return; }
   if (act === "move") { openMove(a.getAttribute("data-shoot")); return; }
   if (act === "done") { openDone(a.getAttribute("data-shoot")); return; }
+  // step 2: the top bar's Add a shoot (a job picker) and By job's (its job); a shoot's Remove… and Bring back…
+  if (act === "add") {
+    const pid = a.getAttribute("data-plan");
+    openAdd(pid, pid ? '#shList [data-act="add"][data-plan="' + Number(pid) + '"]' : "#shAdd");
+    return;
+  }
+  if (act === "remove") { openRemove(a.getAttribute("data-shoot")); return; }
+  if (act === "bring-back") { openBringBack(a.getAttribute("data-shoot")); return; }
   if (act === "undo") { openUndo(a.getAttribute("data-shoot"), a.getAttribute("data-change")); return; }
   if (act === "cancel-change") { cancelChange(a.getAttribute("data-change")); return; }
   if (act === "reload") {
@@ -1804,6 +2218,7 @@ function onChange(ev) {
   const act = t.getAttribute("data-act");
   if (t.id === "shMine") { state.mine = !!t.checked; render(); return; }
   if (t.id === "shArchived") { state.archived = !!t.checked; render(); return; }
+  if (mv && mv.type === "add") { onAddChange(t, act); return; }
   if (!mv || !s || !plan) return;
   if (act === "mv-kind") {
     mv.kind = t.value;
@@ -1831,6 +2246,42 @@ function onChange(ev) {
     fillNote(s, plan);
     schedulePreview();
   }
+}
+
+/** The Add sheet's job, its answer to "Was it already shot?" and its "Another day". */
+function onAddChange(t, act) {
+  const mv = state.mv;
+  if (act === "ad-job") {
+    mv.planId = Number(t.value) || null;
+    const plan = mvPlan();
+    mv.baseRev = plan ? plan.rev : null;
+    mv.start = null;
+    addDay();
+    fillAdd();
+    schedulePreview();
+  } else if (act === "ad-shot") {
+    mv.done = t.value === "yes";
+    mv.doneTouched = true;
+    mv.wantReveal = true;
+    fillAdd();
+    schedulePreview();
+  } else if (act === "mv-date") {
+    const d = String(t.value || "");
+    if (!isDay(d)) return;
+    mv.day = d;
+    mv.start = null;
+    mv.wantReveal = true;
+    addDay();
+    fillAdd();
+    schedulePreview();
+  }
+}
+
+/** Typing the Add sheet's name: the preview asked again (debounced; it needs a name - the database refuses an empty one). */
+function onInput(ev) {
+  const t = ev && ev.target;
+  const mv = state.mv;
+  if (mv && mv.type === "add" && t && t.id === "adName") schedulePreview();
 }
 
 function onKey(e) {
@@ -1872,6 +2323,7 @@ function wire() {
   const root = $("shRoot") || document;
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);
+  root.addEventListener("input", onInput);
   // an img's error does not bubble: heard on its way down (a job's picture that fails to draw shows the neutral tile)
   root.addEventListener("error", onPicError, true);
   document.addEventListener("keydown", onKey);
@@ -1890,14 +2342,27 @@ function wire() {
     (a channel that dropped never leaves it waiting on screen). */
 async function watch() {
   try { state.stopWatch = await repo.watchSchedule(onWatch); } catch (e) { /* the polls below still read */ }
-  state.timers.push(setInterval(() => {
-    repo.pcStatus().then((pc) => { state.pc = pc; renderHead(); }).catch(() => null);
-  }, 60000));
+  state.timers.push(setInterval(() => { pcPoll(); }, 60000));
   state.timers.push(setInterval(() => {
     if (state.changes.some((c) => c.requestedBy === meId() && isOpenChange(c))) load({ quiet: true });
   }, 20000));
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") onWatch({ tables: ["photo_team"], join: false }); });
   watchFilesParts();
+}
+
+/** The office computer's state (every minute): the header's line; and when its edits flag changed (DCR Agents 2 2.4.0
+    took the lease, or a 2.3.x one did), the lists - By job's Add a shoot - and the open shoot's Remove… and Bring back…
+    drawn again, without a reload (SE §2.1). A read that fails keeps the last flag. -> settled (tests wait on it) */
+function pcPoll() {
+  return repo.pcStatus().then((pc) => {
+    const was = !!(state.pc && state.pc.edits === true);
+    state.pc = pc;
+    renderHead();
+    if (!!(pc && pc.edits === true) !== was) {
+      renderList();
+      if (state.view !== "ready") renderDetail();
+    }
+  }).catch(() => null);
 }
 
 /* ── P5b: the photo files (the Files section, the Ready for marketing view) ───────────────────── */
@@ -2289,6 +2754,9 @@ export async function init(me, o) {
   state.me = me;
   state.today = companyToday();
   wire();
+  // (step 2's fix of review round 6) this device's attempts are cleaned before the gates: someone who may not read the
+  // schedule (a handed-down phone, one taken off the photo team) never reaches the schedule's read that cleans them
+  repo.cleanAttempts();
   let access = null;
   try { access = await repo.myAccess(); } catch (e) { state.accessError = errorWords(e); }
   state.access = access;
@@ -2354,5 +2822,5 @@ function reset() {
 export const _test = { state, reset, init, load, render, openShoot, closeShoot, openMove, openDone, openUndo, closeSheet, apply, runPreview, argsNow,
   readFiles, checkNow, loadReady, openCard, closeCard, readyAct, takeOver, reopen, openReadySheet, applyReady, onFilesWatch,
   pickFiles, pickStart, phoneAct, phoneAsk, phone, phoneParts, phoneDeps: (d) => { state.phoneDeps = d || null; },
-  picDeps: (d) => { state.picDeps = d || null; }, rereadRolls,
+  picDeps: (d) => { state.picDeps = d || null; }, rereadRolls, openAdd, openRemove, openBringBack, pcPoll, openPending,
   previewHtml, detailHtml: (id) => { const s = shootOf(id); return s ? detailHtml(s, planOf(s.planId)) : ""; }, follow, setView, stop, onWatch, onPop };

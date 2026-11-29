@@ -333,10 +333,37 @@
           not_checkable: f.not_checkable } : {},
       };
     }
-    /** app.photo_shoot_has_files: a sealed hand-in with counted files */
+    /** app.photo_shoot_has_files (20261111000100): a sealed hand-in of the live folder and a counted photo, raw or video row
+        of it that is not removed - documents never count (step 2's fix of review round 6: a documents-only hand-in made
+        the demo refuse a removed shoot's bring back has_files, and let its done through, where the database lets the bring
+        back through and refuses the done not_open). The seed's counts have no rows: its counted files but the documents
+        stand for counted ones, as removeHasFiles reads them. */
     function hasFiles(sid) {
       const f = liveFolder(sid);
-      return !!(f && f.counted > 0 && uploadsOf(f.id).some((u) => u.state === "sealed"));
+      if (!f || !uploadsOf(f.id).some((u) => u.state === "sealed")) return false;
+      if (filesOf(f.id).some((r) => r.counted && r.state !== "removed" && (r.kind === "photo" || r.kind === "raw" || r.kind === "video"))) return true;
+      const seed = seedOf(f);
+      return int(seed.counted) - int(seed.others) > 0;
+    }
+    /** a hand-in of the shoot's live folder still open (DCR Desktop 2 20261116000100's sending, SE §2.4): an abandoned one
+        (given up; it stays copying until someone acts) is not sending */
+    function sending(sid) {
+      const f = liveFolder(sid);
+      return !!(f && rows.photo_shoot_uploads.some((u) => u.folder_id === f.id && u.state === "open"));
+    }
+    /** the remove's has_files (20261116000100, SE §2.4; the bring back keeps hasFiles): a photo, raw or video row of the
+        live folder that is not removed, counted or not - a sealed hand-in's and those an abandoned one recorded (a cancel
+        marks its rows removed). The seed's counts have no rows: its counted files but the documents stand for sealed
+        ones, and an abandoned copy's recorded_files without a row for the photos it recorded. */
+    function removeHasFiles(sid) {
+      const f = liveFolder(sid);
+      if (!f) return false;
+      const mine = filesOf(f.id);
+      if (mine.some((r) => r.state !== "removed" && (r.kind === "photo" || r.kind === "raw" || r.kind === "video"))) return true;
+      const seed = seedOf(f);
+      if (int(seed.counted) - int(seed.others) > 0) return true;
+      return rows.photo_shoot_uploads.some((u) => u.folder_id === f.id && u.state === "abandoned" && int(u.recorded_files) > 0 &&
+        !mine.some((r) => r.last_upload_id === u.id));
     }
     /** the ready rule's folder and folder_owner_ok, as photo_drive_status_json and app.photo_shoot_ready_check build them
         (§10.1, v15 §38): no row - not_seen, or the plan's live job folder's missing / trashed when that is gone (never
@@ -1501,7 +1528,7 @@
     }
 
     const api = {
-      hasFiles,
+      hasFiles, sending, removeHasFiles,
       /** the P3 part's DCR server marked a shoot done (or the schedule changed it): the ready check runs */
       statusChanged(sid, completer) { try { return readyCheck(sid, completer); } catch (e) { return "none"; } },
       /** someone was taken off marketing (set_photo_team), turned off or is no longer an admin (admin_set_profile) */

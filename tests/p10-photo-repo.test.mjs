@@ -8,7 +8,7 @@
 // this PC. tools/schema-check-p10-photo.mjs runs the same module against the REAL migration in PGlite. Made-up people only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { available, loadFake, freshEngine, clientAs } from "./pages-engine.mjs";
@@ -82,7 +82,10 @@ test("who reads: admins and the photo team read the mirror (archived plans only 
     assert.equal((await photo.loadSchedule({ archived: true })).plans.length, 4, k + ": archived on request");
     assert.equal((await photo.team()).length, 2, k + ": the team");
     const pc = await photo.pcStatus();
-    assert.deepEqual([pc.online, pc.paused, Object.keys(pc).sort()], [true, false, ["lastSeen", "minutesAgo", "mirroredAt", "online", "paused"]], k + ": no host name");
+    // (edits, DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §3.6: the demo's DCR Agents 2 runs 2.4.0, so adding and removing
+    // shoots are offered)
+    assert.deepEqual([pc.online, pc.paused, pc.edits, Object.keys(pc).sort()], [true, false, true, ["edits", "lastSeen", "minutesAgo", "mirroredAt", "online", "paused"]],
+      k + ": no host name");
   }
   assert.equal((await photo.myAccess()).defaultPhotographer, false);
   as("field");
@@ -205,6 +208,123 @@ test("the client key: the same change asked again after a dropped connection is 
   const k2 = photo.attemptKey(a.id, "done", { shoot: "y" }, 5);
   assert.match(k2, /^[A-Za-z0-9_-]{8,64}$/);
   assert.equal(photo.attemptKey(a.id, "done", { shoot: "y" }, 5), k2);
+});
+
+test("the attempts list keeps no typed words (the cleanup after review round 4): an add's name and note and a remove's why sent over a dropped connection are on this device only as a digest, and the retry still carries the same key", { skip }, async () => {
+  await setup();
+  const m = new Map();
+  photo.useKeyStore({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } });
+  const stored = () => m.get("dcr2-photo-attempts") || "";
+  // an entry kept before the digest (its fingerprint's text) is dropped by the next write
+  m.set("dcr2-photo-attempts", JSON.stringify([{ fp: JSON.stringify(["1", "remove", { reason: "Old words kept here" }, 1]), key: "p2oldoldoldold-aaaaaaaaaa", at: Date.now() }]));
+  as("field", { drop: ["photo_change_request"] });
+  const s = await photo.loadSchedule();
+  const a = planNamed(s, "A000T9");
+  const add = { name: "Ladder shots at the back gate", to: addDays(today(), 5), done: false, note: "The client says the side gate code works" };
+  const lost = await refused(() => photo.request(a.id, "add", add, a.rev), "");
+  assert.equal(lost.retryable, true, "no answer: send it again");
+  as("field", { drop: ["photo_change_request"] });
+  const b = planNamed(s, "A000T8");
+  const rm = { shoot: "added-1", reason: "The owner is moving out that week" };
+  const lost2 = await refused(() => photo.request(b.id, "remove", rm, b.rev), "");
+  assert.equal(lost2.retryable, true);
+  assert.deepEqual(E.rows.photo_changes.filter((c) => c.client_key === lost.key || c.client_key === lost2.key).map((c) => [c.kind, c.status]),
+    [["add", "new"], ["remove", "new"]], "the database took both");
+  const kept = JSON.parse(stored());
+  assert.equal(kept.length, 2, "the two attempts wait on this device (the old entry is gone)");
+  for (const x of kept) assert.deepEqual([Object.keys(x).sort(), /^[0-9a-f]{28}$/.test(x.fp)], [["at", "fp", "key"], true], "a digest, its key and its time");
+  for (const w of ["Ladder", "back gate", "side gate", "client", "owner", "moving out", "Old words", "added-1", "add", "remove"]) {
+    assert.equal(stored().indexOf(w), -1, "never kept: " + w);
+  }
+  assert.equal(photo.attemptDigest("x"), photo.attemptDigest("x"));
+  assert.notEqual(photo.attemptDigest("x"), photo.attemptDigest("y"));
+  // the retry: the same key, the row the database already has
+  as("field");
+  const again = await photo.request(a.id, "add", { note: add.note, done: false, to: add.to, name: add.name }, a.rev);
+  assert.deepEqual([again.again, again.key], [true, lost.key]);
+  const again2 = await photo.request(b.id, "remove", rm, b.rev);
+  assert.deepEqual([again2.again, again2.key], [true, lost2.key]);
+  assert.deepEqual(JSON.parse(stored()), [], "both settled");
+});
+
+test("the attempts list is cleaned when it is read (cleanup 2, review round 5): an entry kept in step 1's shape with a move's typed reason, a day-old digest, a broken entry or a list that is no list goes from the store at the schedule's read, with no change sent - a live attempt stays", { skip }, async () => {
+  await setup();
+  const m = new Map();
+  photo.useKeyStore({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } });
+  const KEY = "dcr2-photo-attempts";
+  const now = Date.now();
+  const live = { fp: "0123456789abcdef0123456789ab", key: "p2abcdefabcdef-cccccccccc", at: now - 3600000 };
+  m.set(KEY, JSON.stringify([
+    // step 1's shape (the live phones at dafff28): the fingerprint's text, the reason typed in the Move sheet with it
+    { fp: JSON.stringify(["7", "move_one", { reason: "Typed words of a move", shoot: "s1", to: "2026-12-01" }, 3]), key: "p2abcdefabcdef-aaaaaaaaaa", at: now - 3600000 },
+    { fp: "fedcba9876543210fedcba987654", key: "p2abcdefabcdef-bbbbbbbbbb", at: now - 3 * 24 * 3600000 },          // a day old and more
+    { fp: "00112233445566778899aabbccdd", key: "no", at: now },                                                    // not a key
+    "Typed words alone",
+    live,
+  ]));
+  as("field");
+  await photo.loadSchedule();                               // the page's load: no change is sent
+  assert.deepEqual(JSON.parse(m.get(KEY)), [live], "only the live attempt is left in the store");
+  assert.equal(m.get(KEY).indexOf("Typed words"), -1, "the typed words are gone from the device");
+  assert.deepEqual(photo.openAttempts(), [{ key: live.key, at: live.at }]);
+  // a value that is no list, or no JSON at all: an empty list is left
+  for (const bad of ['{"fp":"Typed words of a move"}', "Typed words of a move", "null"]) {
+    m.set(KEY, bad);
+    await photo.loadSchedule();
+    assert.equal(m.get(KEY), "[]", bad);
+  }
+  // nothing kept: nothing written; a clean list is not written again
+  m.delete(KEY);
+  await photo.loadSchedule();
+  assert.equal(m.has(KEY), false, "no list: none made");
+  m.set(KEY, JSON.stringify([live]));
+  let writes = 0;
+  photo.useKeyStore({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { writes += 1; m.set(k, String(v)); } });
+  await photo.loadSchedule();
+  assert.deepEqual([writes, JSON.parse(m.get(KEY))], [0, [live]], "a clean list stays as it is");
+  // openAttempts reads it the same way: a day-old entry goes as it is read
+  m.set(KEY, JSON.stringify([live, { fp: "fedcba9876543210fedcba987654", key: "p2abcdefabcdef-dddddddddd", at: now - 2 * 24 * 3600000 }]));
+  assert.deepEqual(photo.openAttempts().map((x) => x.key), [live.key]);
+  assert.deepEqual(JSON.parse(m.get(KEY)), [live]);
+});
+
+test("every sign-out drops this device's attempts list (step 2's fix of review round 6): sb.js signOut - which logout, an account found turned off at a page's load and at the sign-in page all call - removes repo/photo.js's ATTEMPTS_KEY, live attempts too; the device's id and the rest stay; the home page and the shoot page clean the list before their access read", async () => {
+  const m = new Map();
+  const store = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); },
+    key: (i) => Array.from(m.keys())[i] ?? null, get length() { return m.size; }, clear: () => m.clear() };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: store });
+  try {
+    const sbjs = await import("../site/js/sb.js");
+    assert.deepEqual(sbjs.SIGN_OUT_KEYS.slice(), [photo.ATTEMPTS_KEY]);
+    assert.equal(photo.ATTEMPTS_KEY, "dcr2-photo-attempts");
+    const live = { fp: "0123456789abcdef0123456789ab", key: "p2abcdefabcdef-cccccccccc", at: Date.now() - 60000 };
+    m.set(photo.ATTEMPTS_KEY, JSON.stringify([{ fp: JSON.stringify(["7", "move_one", { reason: "Typed words of a move" }, 3]), key: "p2abcdefabcdef-aaaaaaaaaa",
+      at: Date.now() }, live]));
+    m.set("dcr2-photo-device", JSON.stringify("abcdefabcdef"));
+    m.set("dcr2_theme", "dark");
+    m.set("dcr2-auth", "{}");
+    await sbjs.signOut();
+    assert.equal(m.has(photo.ATTEMPTS_KEY), false, "the list is gone, its live attempt too");
+    assert.deepEqual([m.get("dcr2-photo-device"), m.get("dcr2_theme"), m.has("dcr2-auth")], [JSON.stringify("abcdefabcdef"), "dark", false], "the rest as before");
+    await sbjs.signOut();                                    // nothing kept: nothing to drop, never a throw
+    assert.equal(m.has(photo.ATTEMPTS_KEY), false);
+  } finally {
+    if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage;
+  }
+  // every sign-out of this device goes through it (the scope "others" of a password change keeps this device signed in)
+  const src = (rel) => readFileSync(new URL("../site/" + rel, import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const sbSrc = src("js/sb.js");
+  assert.match(sbSrc, /export async function signOut\(\) \{[\s\S]{0,200}authStorage\.clear\(\);\s*for \(const k of SIGN_OUT_KEYS\)/);
+  assert.equal((sbSrc.match(/auth\.signOut\(\{ scope: "local" \}\)/g) || []).length, 1, "the one local sign-out is signOut's");
+  const own = readdirSync(new URL("../site/js/", import.meta.url), { recursive: true }).map((f) => String(f).replace(/\\/g, "/"))
+    .filter((f) => f.endsWith(".js") && f !== "sb.js" && /auth\.signOut\(/.test(src("js/" + f)));
+  assert.deepEqual(own, [], "no page signs out on its own");
+  for (const rel of ["js/common2.js", "js/shell/index.js"]) assert.match(src(rel), /await signOut\(\);/, rel + ": through sb.js signOut");
+  assert.match(src("js/common2.js"), /export async function logout\(\) \{[\s\S]{0,600}await signOut\(\);/);
+  // the home page (every signed-in person) and the shoot page clean it before their access read and its canRead return
+  assert.match(src("js/shell/dashboard.js"), /repo = await import\("\.\.\/repo\/photo\.js"\);\s*repo\.cleanAttempts\(\);\s*a = await repo\.myAccess\(\);/);
+  assert.match(src("js/pages/shoots.js"), /export async function init\(me, o\) \{[\s\S]{0,200}repo\.cleanAttempts\(\);\s*let access = null;\s*try \{ access = await repo\.myAccess\(\);/);
 });
 
 test("the request's refusals in the contract's order, as typed errors the page switches on (past, no_change, not_open, undated, plan_not_active, bad_rev, no_shoot, bad_key, too_many)", { skip }, async () => {

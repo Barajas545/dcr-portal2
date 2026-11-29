@@ -76,8 +76,12 @@
    owner's request of 2026-11-16): the shoot sheet's place block and By job's header (the address and the job's picture,
    read live), the rows' files icon; the pictures' module (js/shoot-pictures.js) joins the list. A new name, so every
    installed copy takes them at once. Still only the code: no address, picture or rollup is ever kept here - the
-   pictures live in the page's memory as blob: URLs, never in this cache, and Storage is never cached. */
-const CACHE = "dcr-portal2-v9";
+   pictures live in the page's memory as blob: URLs, never in this cache, and Storage is never cached.
+   v10 (adding, removing and bringing back shoots - DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2, step 2 of the owner's
+   request of 2026-11-16): shoots.html's Add a shoot, the Add, Remove and Bring back sheets, the box of the adds waiting
+   and their styles and rules (no new file: the page's own changed). A new name, so every installed copy takes them at
+   once. Still only the code: no change, shoot, address or picture is ever kept here. */
+const CACHE = "dcr-portal2-v10";
 const PREFIX = "dcr-portal2-";
 // Every page below with every file it loads (its stylesheets and its whole static import graph:
 // tests/core-sw.test.mjs checks it), so the installed app also opens offline from a cold start (a

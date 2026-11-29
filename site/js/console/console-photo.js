@@ -609,9 +609,13 @@
     }, function (e) { if (t === S.token) setHtml("cphBody", failHtml(e)); });
   };
 
+  /* The Calendar's legend: every tone its grid paints, as DCR Agents 2's own Calendar (CalendarView.LEGEND) names them.
+     The photographer's quiet add is purple too, so "No heads-up" sits beside "Heads-up sent" (SE §2.9; step 2's tail of
+     review round 10: purple read only "Heads-up sent", though none went). */
+  var CAL_LEGEND = [["Planned", "blue"], ["Heads-up sent", "purple"], ["No heads-up", "purple"], ["Done", "green"], ["Late", "red"],
+    ["Skipped", "grey"]];
   function calendarHtml(d, month) {
-    var legend = [["Planned", "blue"], ["Heads-up sent", "purple"], ["Done", "green"], ["Late", "red"], ["Skipped", "grey"]]
-      .map(function (x) { return chip(x[0], x[1]); }).join(" ");
+    var legend = CAL_LEGEND.map(function (x) { return chip(x[0], x[1]); }).join(" ");
     var title = str(d.title) || MONTHS_LONG[int(month.slice(5, 7)) - 1] + " " + month.slice(0, 4);
     var bar = '<div class="cph-calbar"><a class="c-btn ghost sm" href="#/photo/calendar?month=' + esc(shiftMonth(month, -1)) +
       '" aria-label="Previous month">‹</a><a class="c-btn ghost sm" href="#/photo/calendar" data-ph="cal-today">Today</a>' +
@@ -1458,7 +1462,7 @@
       '<div class="cph-two">' + field("Time of day", '<input type="text" data-f="shoot:time_of_day" maxlength="80" value="' +
         esc(f.time_of_day) + '" placeholder="golden hour, about an hour before sunset">') +
       field("Can still be done up to", '<div class="c-inline"><input type="number" data-f="shoot:window_days" min="0" max="14" ' +
-        'step="1" value="' + esc(f.window_days) + '"><span>days after the date</span></div>', "How long after the planned day the " +
+        'step="1" value="' + esc(f.window_days) + '"><span id="cphWinWords">' + windowWords(f.window_days) + '</span></div>', "How long after the planned day the " +
         "shoot still counts as on time; after that, follow-ups start.") + "</div>" +
       field("Purpose", '<textarea rows="' + rowsFor(f.purpose, 2) + '" data-f="shoot:purpose" maxlength="400">' + esc(f.purpose) + "</textarea>") +
       '<div class="c-field"><div class="cph-shotshead"><span class="c-label">Shot list</span>' +
@@ -1502,9 +1506,14 @@
         '<button type="button" class="c-btn ghost sm cph-x" data-ph="shot-del" data-i="' + i + '" aria-label="Remove this shot">✕</button></div>';
     }).join("");
   }
+  /* The grace box's words by its number: "1 day after the date" (every added shoot has a window of 1), else "N days
+     after the date" - drawn with the form and again on every edit, Undo and save (step 2's tail of review
+     round 10, SE §18: it read "1 days"), as DCR Agents 2's shoot pane does. */
+  function windowWords(n) { return n !== null && n !== "" && Number(n) === 1 ? "day after the date" : "days after the date"; }
   function shootDirty(sid) {
     var st = S.shoot[sid];
     var dirty = !!st && !same(st.form, st.base);
+    if (st) setHtml("cphWinWords", windowWords(st.form.window_days));
     setHtml("cphDirty", dirty ? "Unsaved changes" : "");
     var u = $("cphUndo"), sv = $("cphSave");
     if (u) u.disabled = !dirty;

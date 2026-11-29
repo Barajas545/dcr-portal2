@@ -388,11 +388,20 @@ export async function forgetSavedPlans(id) {
   } catch (e) { /* tried again next time */ } finally { clearTimeout(timer); }
 }
 
+/** What this person kept on this device that is of no use to the next one, and goes at every sign-out (logout, an
+    account found turned off): the shoot schedule's unsettled attempts (repo/photo.js ATTEMPTS_KEY - their digests and
+    keys, and on a phone that ran step 1 the typed words of a move: DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §18, step 2's
+    fix of review round 6). */
+export const SIGN_OUT_KEYS = Object.freeze(["dcr2-photo-attempts"]);
+
 /** End this device's session only. Never fails: offline, the local copy is dropped anyway. */
 export async function signOut() {
   _me = null;
   try { await sb().auth.signOut({ scope: "local" }); } catch (e) { /* offline */ }
   authStorage.clear();
+  for (const k of SIGN_OUT_KEYS) {
+    try { if (typeof localStorage !== "undefined" && localStorage) localStorage.removeItem(k); } catch (e) { /* a blocked store keeps nothing */ }
+  }
 }
 
 /** Why Supabase Auth would refuse this password (a sentence), or "" — Desktop 2's rule. */

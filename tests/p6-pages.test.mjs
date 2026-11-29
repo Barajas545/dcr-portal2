@@ -35,6 +35,19 @@ const HISTORY_WORDS_2_3_0 = [
   ["      (history.length ? '<p class=\"c-muted c-small\">History: ' + history.join(\"; \") + \"</p>\" :\n        moves.length ? '<p class=\"c-muted c-small\">Moves: '",
    "      (moves.length ? '<p class=\"c-muted c-small\">Moves: '"],
 ];
+/* Step 2's tail of review round 10 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.9, §18 "(round 10 tail; Agents 2 fix
+   incomplete)"): the Calendar's legend names the photographer's quiet add ("No heads-up", purple) and the shoot form's
+   grace box says "1 day after the date" for a window of 1, as DCR Agents 2 2.4.0's own tab. Taken out again, the module
+   is the old portal's. */
+const STEP2_ROUND10_TAIL = [
+  [/\n  \/\* The Calendar's legend: every tone its grid paints[\s\S]*?\n    \["Skipped", "grey"\]\];/, ""],
+  ["    var legend = CAL_LEGEND.map(function (x) { return chip(x[0], x[1]); }).join(\" \");",
+   "    var legend = [[\"Planned\", \"blue\"], [\"Heads-up sent\", \"purple\"], [\"Done\", \"green\"], [\"Late\", \"red\"], [\"Skipped\", \"grey\"]]\n" +
+   "      .map(function (x) { return chip(x[0], x[1]); }).join(\" \");"],
+  ["<span id=\"cphWinWords\">' + windowWords(f.window_days) + '</span></div>", "<span>days after the date</span></div>"],
+  [/\n  \/\* The grace box's words by its number[\s\S]*?\n  function windowWords\(n\) \{[^\n]*\}/, ""],
+  ["\n    if (st) setHtml(\"cphWinWords\", windowWords(st.form.window_days));", ""],
+];
 function without(src, pieces, what) {
   for (const [from, to] of pieces) {
     const n = typeof from === "string" ? src.split(from).length - 1 : (src.match(new RegExp(from.source, "g")) || []).length;
@@ -45,12 +58,13 @@ function without(src, pieces, what) {
 }
 const withoutAlsoEmail = (src) => without(src, ALSO_EMAIL_2_1_1, "the 2.1.1 'Also e-mail every message' piece");
 const withoutHistoryWords = (src) => without(src, HISTORY_WORDS_2_3_0, "the 2.3.0 History line piece");
+const withoutStep2 = (src) => without(src, STEP2_ROUND10_TAIL, "step 2's legend and grace box piece");
 
-test("the console's eight tab modules are the old portal's, byte for byte (BLUEPRINT 3.3.10: they port unchanged) — but for the Agents tab's 2.1.1 'Also e-mail every message' box and the Photo & Video tab's 2.3.0 History line",
+test("the console's eight tab modules are the old portal's, byte for byte (BLUEPRINT 3.3.10: they port unchanged) — but for the Agents tab's 2.1.1 'Also e-mail every message' box and the Photo & Video tab's 2.3.0 History line and step 2's legend and grace box",
   { skip: !existsSync(OLD + "console-agents.js") && "the old portal's source is not on this computer" }, () => {
     for (const m of MODULES) {
       const mine = lf(site("js/console/" + m));
-      const old = m === "console-agents.js" ? withoutAlsoEmail(mine) : m === "console-photo.js" ? withoutHistoryWords(mine) : mine;
+      const old = m === "console-agents.js" ? withoutAlsoEmail(mine) : m === "console-photo.js" ? withoutHistoryWords(withoutStep2(mine)) : mine;
       assert.equal(old, lf(readFileSync(OLD + m, "utf8")), m);
     }
     for (const c of ["agents-console.css", "console-print.css"]) assert.equal(lf(site("css/" + c)), lf(readFileSync(OLD + c, "utf8")), c);
@@ -144,7 +158,7 @@ test("the service worker keeps My Assistant ahead (a phone page), not the admins
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["my-assistant.html", "js/pages/my-assistant.js", "js/repo/assistant.js", "js/map/assistant.js"]) assert.ok(shell.includes(f), f);
   for (const f of ["agents-console.html", "assistant-admin.html", "js/console/shell.js", "css/agents-console.css"]) assert.ok(!shell.includes(f), f);
-  assert.match(sw, /const CACHE = "dcr-portal2-v9";/);          // v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
+  assert.match(sw, /const CACHE = "dcr-portal2-v10";/);         // v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
 });
 
 test("Guided Assist is not built (Q21 default: dropped)", () => {

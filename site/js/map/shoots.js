@@ -6,7 +6,8 @@
    * the header:        pcHeader (the office computer's state in plain words - only when it is not running);
    * the address:       parseLink / linkFor (?shoot=<photo_shoots.id> - DCR Agents 2's reminders link here -, ?plan=<id>,
                         ?task=<a My Tasks task id: its shoot>, ?view=agenda|job|month, ?month=YYYY-MM, ?mine=1);
-   * a shoot's sheet:   dayLine (the day and its grace), historyLines (newest first), doneLine, briefSections (the safe
+   * a shoot's sheet:   dayLine (the day and its grace; a removed shoot's day in the past tense), historyLines (newest
+                        first), doneLine, briefSections (the safe
                         brief fields the mirror has), touches / shootChanges (the changes about one shoot), myOpen,
                         recentMine, lastRefused (the row's "Not done" chip), undoFor (my last applied change within 7
                         days - an admin's: anyone's; never "done"; not once its shoots moved again), undoLabel;
@@ -17,16 +18,23 @@
    * the job's place:   toPlace (a projects row read live - never mirrored), placeLine ("0000 Sampleton Avenue · Sampleton,
                         CA 93000"), mapsUrl (Google Maps' search, a new tab) - DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §1.4;
    * the files icon:    filesIcon (a shoot's photos and videos in OneDrive, from its folder's rollup - §1.6);
-   * the change queue:  finishedText (what a change of mine came to, once the office computer answered, named).
+   * the change queue:  finishedText (what a change of mine came to, once the office computer answered, named);
+   * step 2 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2, adding, removing and bringing back shoots): the history lines of
+                        an add, a remove and a bring back (by their exact reason and shape), a removed shoot's closed line,
+                        moveEnded (a later remove or bring back of a shoot a move moved ends that move's Undo), the add's
+                        days, waitingAdds (my adds still waiting: they name no shoot, so no sheet shows them) and the
+                        sheets' words (sheetWords, the ADD_* words).
 
    Every free text is the mirror's (already masked by the database and again by map/photo.js safeText). */
 
 import {
   MILESTONES, MILESTONE_LABEL, PLAN_STATUS_LABEL, MOVE_KINDS, UNDO_DAYS, EXPIRE_DAYS, isDay, dayText, weekdayName, weekdayShort, isShootDay,
   shootDaysText, isOpen, isLate, followsMilestone, pcLine, canUndo, isOpenChange, changeStatusText, changeTitle, refusalText, safeText,
+  isRemoved, isAddedDone, removedLine, ADD_BACK_DAYS, ADD_HAND_IN,
 } from "./photo.js";
 import { addDays, ymd, dayOfWeek } from "./pacific.js";
 import { maskAmounts } from "../money-mask.js";
+import { word } from "./photo-files.js";
 
 export const TITLE = "Shoot schedule";
 // P5b: the Ready for marketing list is the fourth view (DCR Desktop 2 docs/PHOTO-FILES.md §13.5; its name is ready.view)
@@ -105,9 +113,12 @@ export function linkFor(o) {
 /* ── a shoot's sheet ──────────────────────────────────────────────────── */
 
 /** The day and its grace: {day, window, late}. day "Thu Nov 19" or "No date yet" (with what it waits for); window
-    "On the day" (no grace) or "Up to 2 days later - until Sat Nov 21". */
+    "On the day" (no grace) or "Up to 2 days later - until Sat Nov 21". A removed shoot sits on no day, and a re-layout
+    never touches a row a person removed (step 2's review round 3, SE §2.10, DCR Desktop 2's removed_day): the day it was
+    on, in the past tense - "Was Thu Nov 19", or "Had no date yet" -, never its grace, Late or what it waits for. */
 export function dayLine(s, plan, today) {
   if (!s) return { day: "", window: "", late: false };
+  if (isRemoved(s)) return { day: isDay(s.plannedDate) ? "Was " + dayText(s.plannedDate, today) : "Had no date yet", window: "", late: false };
   if (!isDay(s.plannedDate)) {
     const ms = followsMilestone(s) ? MILESTONE_LABEL[s.anchor] : null;
     return { day: "No date yet", window: ms ? "It waits for " + ms + " to get a date" : "", late: false };
@@ -123,25 +134,48 @@ function dayOfStamp(at) {
   return Number.isFinite(t) ? ymd(new Date(t)) : null;
 }
 
+/** Step 2's history entry in words (SE §2.10), chosen by its reason AND its shape, the reason matched exactly and
+    case-sensitively: an add ("added" / "added as done", no from, to a day), a remove ("removed" / "removed: <why>", from
+    a day, no to), a bring back ("brought back" / "brought back: <why>", to a day). -> {text, reason (the why only)} | null
+    for any other entry - the PC's done-with-proof reasons ("brought back: its files were handed in", no day), a remove
+    of an undated shoot, an office move whose typed reason starts "removed" - which keep today's line. */
+function editLine(h, today) {
+  const r = str(h.reason);
+  const why = (lead) => (r.indexOf(lead + ": ") === 0 ? r.slice(lead.length + 2).trim() : "");
+  const is = (lead) => r === lead || r.indexOf(lead + ": ") === 0;
+  if ((r === "added" || r === "added as done") && !isDay(h.from) && isDay(h.to)) {
+    return { text: (r === "added" ? "Added for " : "Added as done for ") + dayText(h.to, today), reason: "" };
+  }
+  if (is("removed") && isDay(h.from) && !isDay(h.to)) return { text: "Removed from " + dayText(h.from, today), reason: why("removed") };
+  if (is("brought back") && isDay(h.to)) return { text: "Brought back for " + dayText(h.to, today), reason: why("brought back") };
+  return null;
+}
+
 /** The shoot's history, newest first: [{when, text, meta, reason, change}]. "Moved Thu Nov 12 → Fri Nov 13", "by Jordan
-    on the shoot schedule", the reason as the mirror has it. */
+    on the shoot schedule", the reason as the mirror has it; an add, a remove and a bring back by their own words (SE
+    §2.10: "Added for Thu Nov 19", "Removed from Thu Nov 19", "Brought back for Mon Nov 23" - a bring back to the same
+    day too - with the why alone as the reason; the name once, in the meta). */
 export function historyLines(s, today) {
   const list = s && Array.isArray(s.history) ? s.history.slice() : [];
   return list.reverse().map((h) => {
     const when = dayOfStamp(h.at);
+    const edit = editLine(h, today);
     let text;
-    if (isDay(h.from) && isDay(h.to)) text = "Moved " + dayText(h.from, today) + " → " + dayText(h.to, today);
+    if (edit) text = edit.text;
+    else if (isDay(h.from) && isDay(h.to)) text = "Moved " + dayText(h.from, today) + " → " + dayText(h.to, today);
     else if (isDay(h.to)) text = "Got its day: " + dayText(h.to, today);
     else if (isDay(h.from)) text = "Took off " + dayText(h.from, today);
     else text = "Changed";
     const meta = [h.by ? "by " + h.by : "", SOURCE_WORDS[h.source] || (h.source ? str(h.source) : "")].filter(Boolean).join(" ");
-    return { when: when ? dayText(when, today) : "", text, meta, reason: safeText(h.reason), change: h.change || null };
+    return { when: when ? dayText(when, today) : "", text, meta, reason: edit ? safeText(edit.reason) : safeText(h.reason), change: h.change || null };
   });
 }
 
-/** A closed shoot in words: "Done Mon Nov 9 on the shoot schedule - Walked the lot" / "Skipped - its day had passed" ... */
+/** A closed shoot in words: "Done Mon Nov 9 on the shoot schedule - Walked the lot" / "Skipped - its day had passed" ...;
+    a removed one "Removed Thu Nov 19 by Lou - wrong day" (map/photo.js removedLine, SE §2.10: it wraps). */
 export function doneLine(s, today) {
   if (!s || isOpen(s)) return "";
+  if (isRemoved(s)) return removedLine(s, today);
   const d = dayOfStamp(s.doneAt);
   const src = SOURCE_WORDS[s.doneSource] || (s.doneSource ? str(s.doneSource) : "");
   const head = s.status === "done" ? "Done" : s.status === "missed" ? "Missed" : s.autoSkipped ? "Skipped - its day had passed" : "Skipped";
@@ -174,13 +208,14 @@ export function briefSections(b) {
   return out;
 }
 
-/** Whether a change is about this shoot: its target, a shoot it moved (or would move), or the job date the shoot follows. */
+/** Whether a change is about this shoot: its target, a shoot it moved (or would move), added or removed (an add names no
+    shoot until it is applied: its result.added names the new one, SE §2.7), or the job date the shoot follows. */
 export function touches(c, s) {
   if (!c || !s || c.planId !== s.planId) return false;
   const a = c.args || {};
   if (c.targetKey === s.key || a.shoot === s.key) return true;
   const inList = (l) => Array.isArray(l) && l.some((m) => m && m.key === s.key);
-  if (c.result && (inList(c.result.moved) || inList(c.result.passed))) return true;
+  if (c.result && (inList(c.result.moved) || inList(c.result.passed) || inList(c.result.added) || inList(c.result.removed))) return true;
   if (c.preview && (inList(c.preview.moved) || inList(c.preview.passed))) return true;
   return c.kind === "milestone" && followsMilestone(s) && a.milestone === s.anchor;
 }
@@ -246,16 +281,31 @@ export function undoStillFits(c, shoots, plan) {
   });
 }
 
+/** Whether an applied remove or bring back ENDED this move's Undo (SE §2.8, the database's re-made app.photo_undo_check):
+    c is a move (move_one or move_later - a job date change is never ended: its undo puts back the date, and a brought
+    back shoot carries a manual pin) and the plan has a change of kind remove or bring_back, status applied, that
+    finished after it (done_at) and whose target is one of the shoots c moved (its result.moved). changes: ALL the
+    plan's changes read - a remove of another shoot the same move moved counts. */
+export function moveEnded(c, changes) {
+  if (!c || (c.kind !== "move_one" && c.kind !== "move_later") || !c.result) return false;
+  const keys = new Set((Array.isArray(c.result.moved) ? c.result.moved : []).filter((m) => m && m.key).map((m) => m.key));
+  const at = Date.parse(c.doneAt || "");
+  if (!keys.size || !Number.isFinite(at)) return false;
+  return (Array.isArray(changes) ? changes : []).some((r) => !!r && r.planId === c.planId && (r.kind === "remove" || r.kind === "bring_back") &&
+    r.status === "applied" && Date.parse(r.doneAt || "") > at && keys.has(r.targetKey));
+}
+
 /** The change the shoot's Undo offers: the newest applied move or job date about this shoot that `me` may undo now
-    (map/photo.js canUndo: within 7 days, mine - an admin: anyone's -, never "done", never a suggestion), with no undo of
-    it already waiting, and its shoots still where it left them (ctx: {shoots, plan}; a shoot moved again since is
+    (map/photo.js canUndo: within 7 days, mine - an admin: anyone's -, never "done", an add, a remove or a bring back,
+    never a suggestion), with no undo of it already waiting, not ended by a later remove or bring back (moveEnded, over
+    every change read), and its shoots still where it left them (ctx: {shoots, plan}; a shoot moved again since is
     refused "changed" - it is moved instead). null when there is none. */
 export function undoFor(changes, s, me, access, now, ctx) {
   const all = Array.isArray(changes) ? changes : [];
   const x = ctx || {};
   const waiting = new Set(all.filter((u) => u && u.kind === "undo" && isOpenChange(u) && u.args).map((u) => Number(u.args.change)));
   return shootChanges(all, s).find((c) => MOVE_KINDS.indexOf(c.kind) !== -1 && !waiting.has(Number(c.id)) && canUndo(c, me, access, now).ok &&
-    undoStillFits(c, x.shoots, x.plan)) || null;
+    !moveEnded(c, all) && undoStillFits(c, x.shoots, x.plan)) || null;
 }
 
 /** The Undo button's words: "Undo my last change…", or "Undo this change…" when it is someone else's (an admin's). */
@@ -277,9 +327,11 @@ export function changeLine(c, ctx) {
 
 /* ── the Move sheet ───────────────────────────────────────────────────── */
 
-/** The days the database takes: a shoot today to a year ahead; a job date 60 days back to a year ahead (§7.3). */
+/** The days the database takes: a shoot today to a year ahead (a bring back too); a job date 60 days back to a year
+    ahead (§7.3); an add 60 days back (a passed day is added as done) to a year ahead (SE §2.3). */
 export function bounds(kind, today) {
   if (!isDay(today)) return { min: "", max: "" };
+  if (kind === "add") return { min: addDays(today, -ADD_BACK_DAYS), max: addDays(today, MOVE_MAX_DAYS) };
   return kind === "milestone" ? { min: addDays(today, -MILESTONE_BACK_DAYS), max: addDays(today, MOVE_MAX_DAYS) }
     : { min: today, max: addDays(today, MOVE_MAX_DAYS) };
 }
@@ -368,6 +420,9 @@ export function finishedText(c, ctx) {
   if (st.state === "applied" && c.result && c.result.outcome === "suggested") {
     return { text: "Sent to the office to approve" + (title ? " - " + title : "") + (st.words ? ": " + st.words : ""), kind: "info" };
   }
+  // an applied remove says what happened, the job named (SE §2.10): "Removed “Framing progress #3” from Thu Nov 19 (A000
+  // - Sample Residence)" - a plain toast on the phone, whose sheet offers Bring back… once the answer is in
+  if (st.state === "applied" && c.kind === "remove" && title) return { text: "Removed " + title.replace(/^Remove /, ""), kind: "ok" };
   if (st.state === "applied") return { text: "Applied" + (title ? " - " + title + (st.words ? " (" + st.words + ")" : "") : st.words ? " - " + st.words : ""), kind: "ok" };
   if (st.state === "refused") return { text: title ? "Not done - " + title + ": " + st.text.replace(/^Not done: /, "") : st.text, kind: "error" };
   if (st.state === "expired") return { text: title ? "Expired - " + title + ": the office computer did not take it within 7 days" : st.text, kind: "error" };
@@ -375,25 +430,119 @@ export function finishedText(c, ctx) {
 }
 
 /** A preview reduced to what the person was shown (§6.3): every shoot that moves (key, from -> to, its notes), skipped,
-    stays and why, the series re-planned, the office's approval, a refusal, a done. Two previews with the same
-    signature list the same thing - Apply sends only what the sheet shows. */
+    stays and why, the series re-planned, the office's approval, a refusal, a done; step 2's objects (SE §2.3, D6's
+    preview_sig): an add's day, done, heads_up and the shoots already on that day with their status, a remove's shoot,
+    its day and status, a bring back's shoot and day - so the check at Apply sees a changed heads_up. Two previews with
+    the same signature list the same thing - Apply sends only what the sheet shows. */
 export function previewSig(pv) {
   if (!pv || typeof pv !== "object") return "";
   const items = (l, f) => (Array.isArray(l) ? l : []).filter((it) => it && typeof it === "object").map(f).sort();
+  const obj = (o) => (o && typeof o === "object" ? o : null);
+  const add = obj(pv.add), rm = obj(pv.remove), back = obj(pv.bring_back);
   return JSON.stringify([str(pv.kind), pv.refused ? str(pv.refused) : null, pv.needs_office === true,
     items(pv.moved, (it) => [str(it.key), str(it.from), str(it.to), (Array.isArray(it.notes) ? it.notes.map(str).sort() : []).join(",")].join("|")),
     items(pv.passed, (it) => [str(it.key), str(it.from), str(it.to)].join("|")),
     items(pv.stays, (it) => [str(it.key), str(it.reason)].join("|")),
     (Array.isArray(pv.replan) ? pv.replan.map(str) : []).sort(),
-    pv.done && typeof pv.done === "object" ? str(pv.done.key) : null]);
+    pv.done && typeof pv.done === "object" ? str(pv.done.key) : null,
+    add ? [str(add.to), add.done === true, str(add.heads_up), items(add.same_day, (it) => [str(it.key), str(it.status)].join("|"))] : null,
+    rm ? [str(rm.key), str(rm.from), str(rm.status)] : null,
+    back ? [str(back.key), str(back.to)] : null]);
 }
 
 /** The words when a change was queued but the database's own preview of it is not the one the sheet showed (the schedule
-    changed in the moment it was sent): {text, kind}. words: previewWords of the queued preview. */
+    changed in the moment it was sent): {text, kind}. words: previewWords of the queued preview. An add names no shoot
+    until it is applied: it is cancelled under the waiting box (SE §2.7), never "on the shoot". */
 export function sentDiffers(words) {
   const w = words || {};
   return { text: "Sent - but the schedule changed as it was sent, so it is not the preview you saw: " + (w.summary || "look at the shoot") +
-    ". If that is not what you want, cancel it on the shoot while it waits.", kind: "error" };
+    (w.kind === "add" ? ". If that is not what you want, cancel it under " + WAITING_TITLE + " while it waits."
+      : ". If that is not what you want, cancel it on the shoot while it waits."), kind: "error" };
+}
+
+/* ── step 2: the adds waiting, and the sheets' words (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2.3, §2.7, §2.10) ── */
+
+/** The phone's box of my adds still waiting (an add names no shoot until it is applied, so no sheet's change box shows
+    it): its title, each add's changeTitle ("Add “Roof sheathing” on Thu Nov 19") and Cancel while it is new. */
+export const WAITING_TITLE = "Waiting for the office computer";
+export const WAITING_CANCEL = "Cancel";
+
+/** The question before a waiting change is cancelled (the sheet's change box and the waiting box; SE §2.10, DCR Desktop
+    2's cancel_confirm) -> {title, text, ok, keep}: an add names no shoot until it is applied (§2.7), so its words say no
+    shoot is added; every other kind's, that nothing changes on the shoot (the cleanup after review round 4). */
+export const CANCEL_TITLE = "Cancel this change?";
+export const CANCEL_TEXT = "It has not been applied yet: cancelled, nothing changes on the shoot.";
+export const CANCEL_ADD_TEXT = "It has not been applied yet: cancelled, no shoot is added.";
+export function cancelConfirm(kind) {
+  return { title: CANCEL_TITLE, text: kind === "add" ? CANCEL_ADD_TEXT : CANCEL_TEXT, ok: "Cancel the change", keep: "Keep it" };
+}
+
+/** My adds still waiting (new or taken; kind add), oldest first; planId: one job's only (By job's header). */
+export function waitingAdds(changes, me, planId) {
+  const one = planId !== undefined && planId !== null;
+  return (Array.isArray(changes) ? changes : []).filter((c) => !!c && c.kind === "add" && !!me && c.requestedBy === me && isOpenChange(c) &&
+    (!one || c.planId === Number(planId)))
+    .sort((a, b) => (Date.parse(a.requestedAt || "") || 0) - (Date.parse(b.requestedAt || "") || 0) || (a.id || 0) - (b.id || 0));
+}
+
+/** The Add sheet's words (SE §2.3). */
+export const ADD_TITLE = "Add a shoot";
+export const ADD_NAME_HINT = "What is it? e.g. Roof sheathing";
+export const ADD_ASK = "Was it already shot?";
+export const ADD_YES = "Yes";
+export const ADD_NOT_YET = "Not yet";
+export const ADD_PASSED = "A day that has passed is added as done - " + ADD_HAND_IN;
+/** (cleanup 2, review round 5; SE §2.3, §2.10 - DCR Desktop 2's add_passed_note_shown) Whether the Add sheet shows its
+    passed day's note (ADD_PASSED): where a done add's files are handed in is said ONCE - for a passed day, only while the
+    preview shows no line that says it (still checking, a refusal, an error, a piece still missing, or the line of the
+    day picked before while the new one is checked); once the database's done line ("Added as done on Mon Nov 9 - hand
+    in its files from the shoot's Files") shows, the note goes, as DCR Agents 2's Add a shoot dialog (§2.9). A day not
+    passed: never. words: the sheet's previewWords (null: none yet); error: the preview's error text ("" none). */
+export function addPassedNoteShown(day, today, words, error) {
+  if (!isDay(day) || !isDay(today) || !(day < today)) return false;
+  const w = words && typeof words === "object" ? words : null;
+  const said = !error && !!w && !w.refused && String(w.summary || "").indexOf(ADD_HAND_IN) !== -1;
+  return !said;
+}
+/** The add's optional text: "What's in it" for a shoot added as done, "What to shoot" for a planned one. */
+export function addNoteLabel(done) { return done === true ? "What's in it" : "What to shoot"; }
+
+// The Mark done… sheet's last line (SE §2.10's row, the case file's done_sheet from v16; step 2's fix of review round 9):
+// a task on My Tasks is named only when the shoot has one, as the Remove sheet's intros
+export const DONE_SHEET_TEXT = "The office computer marks it done and closes its task on My Tasks. A shoot marked done is not undone here.";
+export const DONE_SHEET_NO_TASK = "The office computer marks it done. A shoot marked done is not undone here.";
+export const REMOVED_DONE_NO_TASK = "This marks the removed shoot done and sends its files to marketing.";
+
+/** The Mark done… sheet's last line: an open shoot's by its task (taskId set: "…and closes its task on My Tasks."); a
+    removed shoot's (skipped by a remove) the OneDrive edition's completion.bring_back_sheet with "removed", or, with no
+    task (removed before its heads-up went), never "Its task on My Tasks stays closed."; a skipped or missed shoot keeps
+    the OneDrive edition's word whatever its task (a written limit, SE §18 round 9). */
+export function doneSheetLine(s) {
+  const closed = !!s && (s.status === "skipped" || s.status === "missed");
+  if (!closed) return s && s.taskId ? DONE_SHEET_TEXT : DONE_SHEET_NO_TASK;
+  if (isRemoved(s) && !s.taskId) return REMOVED_DONE_NO_TASK;
+  return word("completion", "bring_back_sheet", { skipped_or_missed: isRemoved(s) ? "removed" : s.status });
+}
+
+/** The Remove and Bring back sheets' words (SE §2.10) -> {title, intro, field, button} | null. Remove's intro: for an
+    added shoot done by its add (no reminders, no task) the short one; for an open shoot its reminders stop, and its task
+    on My Tasks closes only when it has one (its task id, which the mirror gives: a planned shoot whose heads-up has not
+    gone has none yet - step 2's review round 1, case file v2); Bring back's by whether the shoot was told (announced_for
+    set: its task on My Tasks opens again), else its heads-up goes as for any shoot. */
+export function sheetWords(kind, s) {
+  const name = s && s.name ? s.name : "the shoot";
+  if (kind === "remove") {
+    const back = "It stays in the job's history, and you can bring it back.";
+    return { title: "Remove from the schedule", field: "Why (optional)", button: "Remove",
+      intro: isAddedDone(s) ? "Take “" + name + "” off the schedule? " + back
+        : s && s.taskId ? "Take “" + name + "” off the schedule? No more reminders go for it and its task on My Tasks closes. " + back
+          : "Take “" + name + "” off the schedule? No more reminders go for it. " + back };
+  }
+  if (kind === "bring_back") {
+    return { title: "Bring back", field: "Why (optional)", button: "Bring back",
+      intro: "Put “" + name + "” back on the schedule on the day you pick. " + (s && isDay(s.announcedFor) ? "Its task on My Tasks opens again." : "Its heads-up goes as for any shoot.") };
+  }
+  return null;
 }
 
 /** "Framing start: Thu Nov 19 → Mon Nov 23" - the job date's own move, the first line of "The job date moved"'s preview
