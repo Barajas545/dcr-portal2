@@ -693,6 +693,15 @@ button { font-family: inherit; }
 #itemsTitle.sheet { cursor: pointer; color: var(--text-2); }
 /* What the SHEET chip leaves out, said in the list. */
 .sheet-note { color: var(--text-faint); font-size: 10px; padding: 6px 10px; line-height: 1.4; }
+/* A job of several takeoffs: which one the list (and the Report Center) is
+   of. A takeoff's name may be 60 characters with no space in it: it wraps
+   anywhere rather than widening the list. */
+.takeoff-note { overflow-wrap: anywhere; }
+#itemList > .takeoff-note {
+  color: var(--text-faint); font-size: 10px; padding: 6px 10px; line-height: 1.4;
+  border-bottom: 1px solid var(--border-soft);
+}
+.empty-list.takeoffs { overflow-wrap: anywhere; }
 .sheet-note.empty {
   text-align: center; color: var(--text-ghost);
   font-size: 11.5px; padding: 30px 10px; line-height: 1.6;
@@ -1058,6 +1067,11 @@ button.es-lib-manage { background: none; border: 0; cursor: pointer; font-family
 }
 .status-text { white-space: pre-line; overflow: hidden; text-overflow: ellipsis; }
 .status-right { margin-left: auto; display: flex; gap: 14px; color: var(--text-faint); }
+/* The sentence a job of several takeoffs says on open (main.js
+   holdOnOneLine): kept on the bar's one line, cut with an ellipsis and whole
+   in its tooltip, the scale readout beside it on its own one line -- never
+   wrapped out of the 24px bar. Off again once the line moves on. */
+.status-text.one-line { white-space: nowrap; flex: 1 1 0; min-width: 0; }
 
 /* ── overlays ─────────────────────────────────────────────────────────── */
 

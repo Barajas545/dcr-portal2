@@ -40,7 +40,9 @@ import {
 } from './core/project.js';
 import {
   CountingModel, applyBooking, takeoffMoveWords, takeoffQuantityWords, isTakeoffItem,
+  setTakeoffNaming, takeoffNaming, hiddenTakeoffsWords,
 } from './core/counting.js';
+import { takeoffNamingOf, WEB_TAKEOFF, hasOtherTakeoffs, takeoffsOpenWords, otherTakeoffItemWords } from './core/takeoff-lists.js';
 import { deleteItemQuestion } from './core/counting.js';
 import { importPdf, canvasToPng } from './core/pdf-import.js';
 import {
@@ -222,6 +224,8 @@ const itemsPanel = new ItemsPanel({
     pageLabel: idx => pageFinalLabel(idx),
     // The panel asks before it offers a control that writes.
     readOnly: () => controller.readOnly,
+    // The takeoff he is in: the list shows its items only, as the drawing does.
+    inActiveList: m => controller.inActiveList(m),
     // The drawing on screen, for a list on one sheet; null with no sheet.
     view: () => sheetView(),
     // Where the chip is remembered: this browser's settings, never the file.
@@ -310,6 +314,8 @@ const thumbs = new Thumbnails({
   // A turn even onto the sheet on screen: the desktop's go_to_page centres
   // it and settles it again (set_page, _turn_zoom_settle).
   onPick: idx => goToPage(idx, { view: 'turn' }),
+  // The badge counts the items of the takeoff he is in, as the drawing paints.
+  inView: m => controller.inActiveList(m),
   // How many versions each sheet has beyond its own drawing, for the pips on
   // the cards. Recomputed only when the revision model changes — not per row.
   revisionCounts: () => revCountsBySheet,
@@ -349,6 +355,9 @@ const versionBar = new VersionBar({
     origins: sheetOrigin(),
     // Count this version moves a total, so it is live only in Edit Mode.
     canCount: app.editing,
+    // ...and which drawing a sheet counts from is the whole job's, every
+    // takeoff's (its tooltip says so in a job of several).
+    manyTakeoffs: hasOtherTakeoffs(app.project.metadata, app.project.measurements),
   }),
   onPick: revId => showSheetVersion(app.currentPage, revId),
 });
@@ -570,7 +579,10 @@ function drawFrame() {
     // A temporary dimension is not one of them, and letting isolation swallow
     // it meant measuring in View Only reported a length, bumped the counter,
     // and drew nothing at all.
-    isVisible: m => (m.scratch ? m.visible !== false : app.project.isVisible(m)),
+    // ...and an item of another takeoff is not painted: what is painted is
+    // what a tap can find (ToolController.inActiveList, the desktop's
+    // version_items). One property read per item on a job with no tags.
+    isVisible: m => (m.scratch ? m.visible !== false : app.project.isVisible(m) && controller.inActiveList(m)),
     selected: controller.selected,
     hoverId: controller.hoverId,
     hoverVertex: controller.hoverVertex,
@@ -673,6 +685,9 @@ app.project.addEventListener('items-changed', () => {
 });
 // An undo or redo moved a booking a takeoff had made: said, by quantity.
 app.project.addEventListener('booking', ev => sayBookingUndo(ev.detail));
+// Every money sentence names another takeoff's item "(in Deck)" -- of the
+// project open now, read live (a job with only Main answers null: 3.07's words).
+setTakeoffNaming(() => takeoffNamingOf(app.project.metadata, app.project.measurements, WEB_TAKEOFF));
 app.project.addEventListener('visibility-changed', () => requestDraw());
 app.project.addEventListener('annotations-changed', () => requestDraw());
 app.project.addEventListener('history-changed', ev => {
@@ -854,9 +869,10 @@ async function goToPage(index, { version, view, chose: leftChose, from, settle: 
   const how = viewOf(index, view);
   // The last sheet's saved overlay comes down HERE, before anything below can
   // wait or return: a record on the next sheet that names nothing must leave
-  // nothing up (the desktop's revision branch returns first and leaves the
-  // last sheet's comparison over this one -- reported for 3.08). A 'keep' of
-  // the sheet he is on (a save's re-read) is the same visit and keeps it.
+  // nothing up (before 3.08 the desktop's revision branch returned first and
+  // left the last sheet's comparison over this one; 3.08 takes it down, and
+  // its strip with it). A 'keep' of the sheet he is on (a save's re-read) is
+  // the same visit and keeps it.
   savedOv.turn(index, how);
   // A re-read keeps its job: a turn made while it decodes is a turn.
   if (how === 'keep') landedJob = jobNow();
@@ -1275,6 +1291,7 @@ function revSizeOf(rev, rp) {
 
 /** The counting rule, asked of the project as it stands now. */
 function countingModel() {
+  // JOB-WIDE (every takeoff's items): never a Main-only store.
   return new CountingModel({
     metadata: app.project.metadata, measurements: app.project.measurements,
     pageCount: app.pages.pageCount, order: latestOrder(),
@@ -1528,6 +1545,76 @@ function sayLeftOutAtOpen() {
   const model = countingModel();
   const lone = model.loneUncountedSheets();
   if (lone.length) sayPrice(model.leftOutSentence(lone, 'Not in your totals'));
+  // A job of several takeoffs says, once, that only one of them is here --
+  // after "Opened …" and the line above. Said, never written. Where the
+  // status line is not drawn (a phone) it is a toast too, once that line
+  // has had it (sayPrice says on the next turn). Where it is drawn, the line
+  // holds it on its one line, the whole of it in the tooltip -- which a
+  // finger cannot hover to read (an iPad in landscape): there the whole
+  // sentence is the finger's toast as well.
+  const also = takeoffsOpenWords(app.project.metadata, app.project.measurements);
+  if (!also) return;
+  sayPrice(also);
+  if (!statusLineShown()) setTimeout(() => sayToFinger(also), 0);
+  else {
+    holdOnOneLine(also);
+    if (cannotHover()) setTimeout(() => showFingerToast(also), 0);
+  }
+}
+
+/** Is a finger all there is to point with -- nothing that can hover, so
+ *  no tooltip can be read (an iPad, a phone)? */
+function cannotHover() {
+  try { return typeof matchMedia === 'function' && matchMedia('(hover: none)').matches; } catch { return false; }
+}
+
+/** sayToFinger's toast, raised whether or not the status line is drawn
+ *  (the same element and timer, so the next toast replaces it): for words
+ *  a finger must be able to read whole. Writes nothing else. */
+function showFingerToast(text) {
+  if (!text) return;
+  let t = $('fingerToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'fingerToast';
+    t.className = 'toast finger-toast';
+    t.setAttribute('role', 'status');
+    document.body.appendChild(t);
+  }
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(fingerToastTimer);
+  fingerToastTimer = setTimeout(() => { t.hidden = true; }, FINGER_TOAST_MS);
+}
+
+/**
+ * The status bar is one line, 24 px high, and a sentence longer than it
+ * wrapped out of it: its first line over the bar's top edge, the second
+ * cut off by the window's, the scale readout squeezed onto two lines. While
+ * the line carries `words` it is kept on its one line -- cut with an
+ * ellipsis, the whole line in its tooltip -- and let go once the line has
+ * moved on (the next sentence, the hint it falls back to). Only the
+ * sentence a job of several takeoffs says on open asks this: a job with
+ * Main alone never does, and its line is v31's.
+ */
+let oneLineWatch = null;
+function holdOnOneLine(words) {
+  const el = $('statusText');
+  if (!el || typeof MutationObserver === 'undefined') return;
+  if (oneLineWatch) oneLineWatch.disconnect();
+  let held = false;
+  const watch = new MutationObserver(() => look());
+  const look = () => {
+    const on = el.textContent.includes(words);
+    el.classList.toggle('one-line', on);
+    if (on) el.title = el.textContent;
+    else el.removeAttribute('title');
+    if (on) held = true;
+    else if (held) { watch.disconnect(); if (oneLineWatch === watch) oneLineWatch = null; }
+  };
+  oneLineWatch = watch;
+  watch.observe(el, { childList: true, characterData: true, subtree: true });
+  look();
 }
 
 /** Whether a version of the sheet, rather than the sheet itself, is on screen. */
@@ -1630,11 +1717,24 @@ async function showSheetVersion(page, revId, { announce = true, flip = true, set
   const want = String(revId || '');
   if (!want) {
     if (clearVersion() && announce) {
-      const n = (app.project.measurements[page] || [])
-        .filter(m => !m.group_child && !m.rev_id).length;
+      // The items of the takeoff he is in; nothing of it, with another
+      // takeoff's on the drawing, is not a drawing nobody has taken off
+      // (the desktop's show_sheet_version).
+      const onPage = app.project.measurements[page] || [];
+      const own = onPage.filter(m => !m.rev_id && controller.inActiveList(m));
+      // In a job of several takeoffs, every shape of the takeoff he is in on
+      // the own drawing, as the desktop counts version_items: a run of his
+      // item (its main shape on another sheet), painted and tappable here,
+      // is his work here too -- never "nothing in House" -- whether or not
+      // another takeoff has work on the sheet. With Main alone, v31's count,
+      // which leaves runs out, as it was.
+      const n = controller.manyTakeoffs() ? own.length : own.filter(m => !m.group_child).length;
+      const k = n ? 0 : controller.otherTakeoffsHere(onPage);
       setStatus(n
         ? `Back on this sheet's own drawing — ${n} item${n === 1 ? '' : 's'} here`
-        : "Back on this sheet's own drawing — nothing taken off it yet");
+        : k ? `Back on this sheet's own drawing — nothing in ${controller.takeoffLabel()} on it yet `
+          + `(${k} item${k === 1 ? '' : 's'} here ${k === 1 ? 'is' : 'are'} in other takeoffs)`
+          : "Back on this sheet's own drawing — nothing taken off it yet");
     }
     return true;
   }
@@ -3226,11 +3326,16 @@ async function setSheetScale(ppf) {
     .filter(m => m.type !== 'pitch' && !KEEPS_OWN_SCALE.has(m.type)
       && (m.points || []).length);
   if (existing.length) {
+    // The scale is the sheet's, every takeoff's: the re-value reaches the
+    // other takeoffs' work too, and the question says how much of it is
+    // theirs -- it is not on screen to be counted.
+    const hidden = existing.filter(m => !controller.inActiveList(m)).length;
     const answer = await D.showDialog(close => {
       const body = D.el('div');
       body.style.cssText = 'font-size:12.5px;line-height:1.65';
       body.textContent =
-        `This sheet already carries ${existing.length} measurement${existing.length === 1 ? '' : 's'}, ` +
+        `This sheet already carries ${existing.length} measurement${existing.length === 1 ? '' : 's'}` +
+        (hidden ? ` (${hidden} of them ${hidden === 1 ? 'is' : 'are'} in other takeoffs, not shown here)` : '') + ', ' +
         `each recorded at the scale it was drawn at.\n\n` +
         `Keep them as they are, and draw everything from now on at the new scale? ` +
         `Or re-value every one of them to the new scale?`;
@@ -5109,6 +5214,14 @@ async function openProperties(item) {
   // are the main shape's, and what a run was given of its own the desktop
   // writes over (_propagate_group_props).
   item = itemOfShape(item);
+  // ...and an item filed in another takeoff is that takeoff's: a run painted
+  // here (no tag) whose main shape is Deck's -- a split item, as a 3.07 Add
+  // Shape on a 3.08 job leaves one -- opens no form of Deck's item, as its
+  // row is not listed here (spec G5). The web edits the takeoff it is in.
+  if (!controller.inActiveList(item)) {
+    sayToFinger(otherTakeoffItemWords(app.project.metadata, item, deleteName(item)));
+    return;
+  }
   // A reference distance has no name, floor, trade, category or unit cost —
   // not blank ones, NONE. That is the desktop's _finalize_ref_distance, and
   // its reason holds here too: a field that exists is a field some report
@@ -5188,9 +5301,12 @@ async function openProperties(item) {
 
 async function openMaterials(item) {
   if (controller.readOnly) { setStatus(controller.readOnlyReason); return; }
+  // A run's materials are its item's: they are on its main shape.
+  const owner = app.project.mainShapeOf(item);
   const { openAssemblyManager } = await import('./ui/assemblies.js');
-  const lines = await openAssemblyManager(item);
-  if (lines) app.project.updateItem(item._uid, { associated_items: lines }, { label: 'Materials' });
+  const done = await openAssemblyManager(owner);
+  // the lines and the decisions beside them, one undo step (markDirty)
+  if (done) app.project.setMaterials(owner._uid, done, { label: 'Materials' });
 }
 
 function showItemMenu(item, ev, { from = 'canvas' } = {}) {
@@ -5260,8 +5376,11 @@ function showItemMenu(item, ev, { from = 'canvas' } = {}) {
   // list's took a multi-sheet item off one sheet only.
   add('Delete', () => {
     if (from === 'list') { void deleteFromList(item); return; }
+    const framed = app.project.framedProbe([item._uid]);
     app.project.dropShapes([item._uid]);
     forgetDeletedSelection();
+    const words = app.project.framedSay(framed);
+    if (words) setStatus(words);
     requestDraw();
   });
   return showMenu(entries, ev);
@@ -6009,11 +6128,15 @@ async function deleteCurrentPage() {
   const words = takeoffQuantityWords(onIt, 6);
   const asked = app.currentPage;
   const askedSheet = pageFinalLabel(asked);
+  // A takeoff he is not in is hidden, and its items go with the sheet too
+  // (desktop _hidden_takeoffs_words). '' in a job with only Main.
+  const hid = hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming());
   const ok = await D.confirmDialog(
     'Delete sheet',
     `Delete ${askedSheet}?` +
     (words ? `\n\nIts takeoff goes with it: ${words}.`
-      : (n ? `\n\nIt carries ${n} mark${n === 1 ? '' : 's'}, which go with it.` : '')),
+      : (n ? `\n\nIt carries ${n} mark${n === 1 ? '' : 's'}, which go with it.` : ''))
+    + (hid ? ` ${hid}` : ''),
     { okLabel: 'Delete sheet', danger: true }
   );
   if (!ok) return;
@@ -6021,6 +6144,18 @@ async function deleteCurrentPage() {
   if (app.currentPage !== asked || pageFinalLabel(asked) !== askedSheet) {
     setStatus(`${askedSheet} was not deleted: the sheet on screen changed while the question was open.`);
     return;
+  }
+  // ...and, in a job of several takeoffs, the numbers he was shown must
+  // still be the numbers: another takeoff's work is hidden here, so a
+  // change to it while the question was open is one he could not see.
+  if (hid || takeoffNaming()) {
+    const onIt2 = (app.project.measurements[asked] || []).filter(isTakeoffItem);
+    if (takeoffQuantityWords(onIt2, 6) !== words
+      || hiddenTakeoffsWords(app.project.measurements, asked, takeoffNaming()) !== hid) {
+      setStatus(`${askedSheet} was not deleted: what is taken off it changed while the question was open. `
+        + 'Delete it again to see the numbers as they are now.');
+      return;
+    }
   }
   const idx = app.currentPage;
   // Asked as a page turn asks, before the sheet goes: the sheet after it
@@ -6524,9 +6659,14 @@ function pressedByFinger() {
 function syncTitle() {
   const name = (app.project.metadata.project_name || '').trim()
     || app.fileName || 'Untitled';
-  $('projTitle').textContent = name;
+  // ...and, in a job of several takeoffs, the one he is in (the desktop's
+  // _update_window_title): a report printed from it must not be mistaken
+  // for another takeoff's. A job with Main alone: as before.
+  const tl = hasOtherTakeoffs(app.project.metadata, app.project.measurements)
+    ? ` — ${controller.takeoffLabel()}` : '';
+  $('projTitle').textContent = name + tl;
   $('dirtyDot').hidden = !app.project.dirty;
-  document.title = `${app.project.dirty ? '• ' : ''}${name} — Professional Takeoff Tools`;
+  document.title = `${app.project.dirty ? '• ' : ''}${name}${tl} — Professional Takeoff Tools`;
 }
 
 function syncHistoryButtons() {

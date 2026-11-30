@@ -17,6 +17,10 @@ import * as D from './dialogs.js';
 import { assemblyTotal, notesWithPurpose, finiteOrZero } from '../core/measure.js';
 import { attachSearch, catalogPrice } from './catalog.js';
 import { pyG, pyMoney } from '../core/pyformat.js';
+import {
+  lineKey, lineRole, lineAddRoles, addRoleOf, numWords, extraWords, isApplied,
+  rolesOf, roleWords,
+} from '../core/framing-lines.js';
 
 /** The "Per <hint>" label, by what the parent measures. */
 const UNIT_HINT = {
@@ -32,13 +36,109 @@ const UNIT_OPTIONS = [
 ];
 
 /**
+ * One line edited in the form: MERGED over the line it was (desktop
+ * AssociatedItemsManagerDialog._edit_item). What the form does not show --
+ * the framing engine's flag and key, its notes and spec, an extra's record,
+ * a counted nail line's box, an applied list's mark, the catalog code --
+ * rides on, or the desktop's next recompute bought the line twice, never
+ * boxed the nails, and lost the frozen line. A quantity typed over an
+ * engine line is an override the next recompute respects.
+ */
+export function mergeEdit(old, patch) {
+  const merged = { ...old, ...patch };
+  if (merged.framing_gen) {
+    const was = Number(old.qty || 0);
+    const now = Number(merged.qty || 0);
+    if (Number.isFinite(was) && Number.isFinite(now) && Math.abs(now - was) > 1e-9) {
+      merged.qty_override = now;
+    }
+  }
+  return merged;
+}
+
+/** desktop _delete_item: removing an engine line is remembered by its key. */
+export function noteRemoved(suppressed, gone) {
+  if (gone && gone.framing_gen) {
+    const k = lineKey(gone);
+    if (!suppressed.includes(k)) suppressed.push(k);
+  }
+}
+
+/**
+ * desktop AssociatedItemsManagerDialog.accept, as what to write: the lines,
+ * framing_suppressed (the removed engine lines still absent, or undefined to
+ * take the key off) and framing_line_adds (undefined to take it off). A
+ * quantity typed over the ONE line carrying an extra is the later word:
+ * the extra goes, from the line and from the item. Stored extras are kept
+ * as they are saved but for the one dropped (the desktop reads them again
+ * on every recompute).
+ */
+export function materialsResult(item, lines, suppressed) {
+  const present = new Set(lines.filter(ai => ai && ai.framing_gen).map(lineKey));
+  const sup = suppressed.filter(k => !present.has(k));
+  let adds = item.framing_line_adds;
+  if (lineAddRoles(item).size) {
+    const raw = { ...adds };
+    for (const ai of lines) {
+      const fa = ai && ai.framing_add;
+      if (!(ai && ai.framing_gen && ai.qty_override != null
+        && fa && typeof fa === 'object' && !Array.isArray(fa))) continue;
+      const role = lineRole(ai);
+      if (!role || !lineAddRoles({ framing_line_adds: raw }).has(role)) continue;
+      for (const k of Object.keys(raw)) if (addRoleOf(k) === role) delete raw[k];
+      delete ai.framing_add;
+      delete ai.framing_qty;
+    }
+    adds = lineAddRoles({ framing_line_adds: raw }).size ? raw : undefined;
+  }
+  return {
+    associated_items: lines,
+    framing_suppressed: sup.length ? sup : undefined,
+    framing_line_adds: adds,
+  };
+}
+
+/** desktop _item_row: which numbers are the engine's and which are his. */
+export function engineWords(l) {
+  if (!l || !l.framing_gen) return '';
+  const fa = l.framing_add;
+  if (l.qty_override != null) return '· typed over';
+  if (fa && typeof fa === 'object' && !Array.isArray(fa)) {
+    return `· engine ${numWords(l.framing_qty)} + ${extraWords(fa)}`
+      + ' (typing a quantity here replaces the extra)';
+  }
+  return '· engine';
+}
+
+/**
+ * What the desktop decided about this item's framing list that this app can
+ * neither show nor redo, in plain words (or []).
+ */
+export function framingNotes(item) {
+  const out = [];
+  if (isApplied(item)) {
+    out.push('Applied on the desktop: this list stays as it is when the shape or the '
+      + 'answers change. Lines edited here stay as typed; Un-apply on the desktop '
+      + 'brings the automatic list back.');
+  }
+  const left = rolesOf(item && item.framing_excluded);
+  if (left.length) {
+    out.push(`Left out in the desktop's framing window (Do not include): `
+      + `${left.map(roleWords).join(', ')}. They are in no report.`);
+  }
+  return out;
+}
+
+/**
  * The manager: the full list for one item, with running totals.
- * Resolves with the new associated_items array, or null if cancelled.
+ * Resolves with what to write (materialsResult), or null if cancelled.
  */
 export function openAssemblyManager(item) {
   const parentValue = finiteOrZero(item.value);
   const hint = hintFor(item.type);
   let lines = (item.associated_items || []).map(l => ({ ...l }));
+  // the engine lines he removed: dialog state until OK (desktop _suppressed)
+  const suppressed = Array.isArray(item.framing_suppressed) ? [...item.framing_suppressed] : [];
 
   return D.showDialog(close => {
     const body = D.el('div');
@@ -48,6 +148,11 @@ export function openAssemblyManager(item) {
     head.textContent =
       `${item.name || item.label || 'Item'} — ${pyG(parentValue)} ${hint}. A "per unit" line multiplies by that figure.`;
     body.appendChild(head);
+    for (const t of framingNotes(item)) {
+      const n = D.el('div', 'hint', t);
+      n.style.cssText = 'margin-bottom:8px;color:#d8c87a;font-size:12px';
+      body.appendChild(n);
+    }
 
     const wrap = D.el('div');
     wrap.style.cssText = 'max-height:46vh;overflow:auto;border:1px solid #2c2c2c;border-radius:6px';
@@ -87,7 +192,14 @@ export function openAssemblyManager(item) {
         const qtyText = (l.qty_mode ?? (('qty_per' in l) ? 'per_unit' : 'total')) === 'per_unit'
           ? `${num(l.qty ?? l.qty_per)} per ${hint}`
           : num(l.qty ?? l.qty_per);
-        tr.appendChild(D.el('td', 'num', qtyText));
+        const qtyCell = D.el('td', 'num', qtyText);
+        const ew = engineWords(l);
+        if (ew) {
+          const w = D.el('div', null, ew);
+          w.style.cssText = 'font-size:10.5px;color:#4aa8d8;margin-top:2px;white-space:normal';
+          qtyCell.appendChild(w);
+        }
+        tr.appendChild(qtyCell);
         tr.appendChild(D.el('td', null, l.unit || 'each'));
         tr.appendChild(D.el('td', 'num', num(total)));
         tr.appendChild(D.el('td', 'num', l.unit_cost ? money(l.unit_cost) : ''));
@@ -101,21 +213,21 @@ export function openAssemblyManager(item) {
         edit.addEventListener('click', async ev => {
           ev.stopPropagation();
           const patch = await editLine(item, lines[i], hint);
-          if (patch) { lines[i] = patch; draw(); }
+          if (patch) { lines[i] = mergeEdit(lines[i], patch); draw(); }
         });
         const del = D.el('button', null, '✕');
         del.style.cssText = 'background:none;border:0;color:#c88;cursor:pointer;font-size:13px';
         del.title = 'Remove';
         del.addEventListener('click', ev => {
           ev.stopPropagation();
-          lines.splice(i, 1);
+          noteRemoved(suppressed, lines.splice(i, 1)[0]);
           draw();
         });
         act.append(edit, del);
         tr.appendChild(act);
         tr.addEventListener('dblclick', async () => {
           const patch = await editLine(item, lines[i], hint);
-          if (patch) { lines[i] = patch; draw(); }
+          if (patch) { lines[i] = mergeEdit(lines[i], patch); draw(); }
         });
         tb.appendChild(tr);
       });
@@ -143,7 +255,7 @@ export function openAssemblyManager(item) {
           if (line) { lines.push(line); draw(); }
         }),
         D.button('Cancel', '', () => close(null)),
-        D.button('OK', 'primary', () => close(lines)),
+        D.button('OK', 'primary', () => close(materialsResult(item, lines, suppressed))),
       ],
     });
   });

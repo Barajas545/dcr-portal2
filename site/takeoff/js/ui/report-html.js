@@ -13,6 +13,7 @@
 
 import { notesWithPurpose } from '../core/measure.js';
 import { pyMoney, pyQty } from '../core/pyformat.js';
+import { poolBoxes, countWords } from '../core/framing-lines.js';
 
 const CT_ORDER = { labor: 0, material: 1 };
 
@@ -86,18 +87,36 @@ export function fmtQty(q) {
  *
  * This is the ONLY way a group of mixed items is totalled. Summing square feet
  * into linear feet gives a number that reads like a quantity and means nothing.
+ *
+ * Nails and screws COUNTED on their items (`boxOf`, desktop round 4) are
+ * never added into the EA (desktop ReportCenterDialog._unit_totals): a
+ * subtotal says how many were counted, and a job's total (`boxed`) buys them
+ * as the job's boxes -- the same boxes the Quantity Summary prints.
  */
-export function unitTotals(entries) {
+export function unitTotals(entries, boxed = false) {
   const tot = {};
+  const counted = [];
   for (const e of entries) {
+    if (e.boxOf) {
+      counted.push([e.name, e.boxOf, Number(e.qty) || 0]);
+      continue;
+    }
     const u = e.unit || '';
     if (!u) continue;
     tot[u] = (tot[u] || 0) + (Number(e.qty) || 0);
   }
-  return Object.entries(tot)
+  let tail = '';
+  if (counted.length && boxed) {
+    for (const r of poolBoxes(counted)) tot.BOX = (tot.BOX || 0) + r.boxes;
+  } else if (counted.length) {
+    tail = `${countWords(counted.reduce((n, c) => n + c[2], 0))} nails & screws counted`;
+  }
+  let s = Object.entries(tot)
     .sort((a, b) => b[1] - a[1])
     .map(([u, v]) => `${fmtQty(v)} ${u}`)
     .join('   ·   ');
+  if (tail) s = s ? `${s}   ·   ${tail}` : tail;
+  return s;
 }
 
 /**
@@ -105,8 +124,8 @@ export function unitTotals(entries) {
  * costs are on. Associated-material cost counts only when materials are shown,
  * because that is the number the reader can see being added up.
  */
-export function totalString(entries, { costs, materials }) {
-  let s = unitTotals(entries);
+export function totalString(entries, { costs, materials }, boxed = false) {
+  let s = unitTotals(entries, boxed);
   if (costs) {
     let mv = 0;
     for (const e of entries) {
@@ -118,10 +137,18 @@ export function totalString(entries, { costs, materials }) {
   return s || '—';
 }
 
-export function docHeader(md, title, subtitle) {
+/**
+ * A report's letterhead. `takeoffName` (a job of several takeoffs, desktop
+ * 3.08): the takeoff the report is of, the FIRST piece of the meta line, as
+ * the desktop's filter line leads "Takeoff: Deck   ·   ..." -- null in a job
+ * with Main alone, whose header is as it always was. The <p class="meta">
+ * stays: the Report Center hangs its versions line after it.
+ */
+export function docHeader(md, title, subtitle, takeoffName = null) {
   const pieces = [md.internal_id_number, md.client_name, md.project_address]
     .filter(Boolean).join('   ·   ');
   const meta = [
+    takeoffName ? `Takeoff: ${takeoffName}` : '',
     md.estimator_name ? `Estimator: ${md.estimator_name}` : '',
     md.bid_date ? `Bid date: ${md.bid_date}` : '',
     `Printed ${new Date().toLocaleDateString('en-US')}`,
@@ -191,7 +218,8 @@ export function groupedHtml(items, options) {
       // the number the reader came for.
       out.push(`<tr class="sect ${costClass(ct)}"><td colspan="${nCols}">` +
         `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;` +
-        `${esc(totalString(sectAcc, opts))}</td></tr>`);
+        // a job's total: counted nails and screws as the job's boxes
+        `${esc(totalString(sectAcc, opts, true))}</td></tr>`);
     }
     sectAcc = [];
   };
@@ -228,9 +256,10 @@ export function groupedHtml(items, options) {
     return '<p style="color:#6a7480"><i>No matching items.</i></p></div>';
   }
 
-  // The grand total is the whole selection, per unit, and the money.
+  // The grand total is the whole selection, per unit, and the money -- and,
+  // a job's total too, counted nails and screws as the job's boxes.
   out.push(`<tr class="grand"><td colspan="${nCols}">GRAND TOTAL: &nbsp;` +
-    `${esc(totalString(sorted, opts))}</td></tr>`);
+    `${esc(totalString(sorted, opts, true))}</td></tr>`);
   out.push('</tbody></table></div>');
   return out.join('');
 }
@@ -268,16 +297,33 @@ export function rollupHtml(items, options) {
   for (const r of rows) {
     // The key is cost type, lower-cased name and unit — a material and a
     // measured item of the same name and unit merge, which is the point.
-    const key = `${r.costType}\x00${String(r.name).toLowerCase()}\x00${r.unit}`;
+    // Nails and screws COUNTED on their items (desktop round 4) are bought
+    // here as boxes, once for the whole selection, on the line of that
+    // product's boxes -- beside any boxes an older item bought itself
+    // (desktop _rollup_html). Their money is the count's, never re-priced.
+    const unit = r.boxOf ? 'BOX' : r.unit;
+    const key = `${r.costType}\x00${String(r.name).toLowerCase()}\x00${unit}`;
     const b = buckets.get(key) || {
-      costType: r.costType, name: r.name, unit: r.unit, qty: 0, cost: 0, n: 0,
+      costType: r.costType, name: r.name, unit, qty: 0, cost: 0, n: 0,
     };
-    b.qty += Number(r.qty) || 0;
+    if (r.boxOf) (b.counted || (b.counted = [])).push([r.name, r.boxOf, Number(r.qty) || 0]);
+    else b.qty += Number(r.qty) || 0;
     b.cost += r.cost || 0;
     b.n += 1;
     buckets.set(key, b);
   }
   const list = [...buckets.values()];
+  for (const b of list) {
+    if (!b.counted) continue;
+    const listed = b.qty;
+    const pooled = poolBoxes(b.counted);
+    b.qty = listed + pooled.reduce((n, p) => n + p.boxes, 0);
+    let said = pooled.map(p => `${countWords(p.count)} counted, boxes of ${countWords(p.per_box)}`)
+      .join('; ');
+    if (listed) said = `${fmtQty(listed)} BOX bought by older items + ${said}`;
+    b.said = said;
+    delete b.counted;
+  }
   const showCost = options.costs && list.some(b => b.cost > 0);
   const nCols = showCost ? 5 : 4;
   const out = [`<table><thead><tr><th>Item</th><th class="n">Qty</th><th>Unit</th>` +
@@ -289,7 +335,8 @@ export function rollupHtml(items, options) {
     if (!sec.length) continue;
     out.push(`<tr class="band ${ct}"><td colspan="${nCols}">${ct === 'labor' ? 'LABOR' : 'MATERIAL'}</td></tr>`);
     for (const b of sec) {
-      out.push(`<tr><td>${esc(b.name || '(unnamed)')}</td><td class="n">${fmtQty(b.qty)}</td>` +
+      const said = b.said ? ` <span class="dim">(${esc(b.said)})</span>` : '';
+      out.push(`<tr><td>${esc(b.name || '(unnamed)')}${said}</td><td class="n">${fmtQty(b.qty)}</td>` +
         `<td>${esc(b.unit)}</td><td class="n">${b.n}</td>` +
         (showCost ? `<td class="n">${b.cost ? money(b.cost) : ''}</td>` : '') + '</tr>');
     }
@@ -331,13 +378,19 @@ export function scheduleHtml(items, kind) {
 
 /**
  * The yard sheet: banded by floor and room, in FIRST-SEEN order rather than
- * sorted, so it reads in the order the estimator worked.
+ * sorted, so it reads in the order the estimator worked. `takeoffName` (a
+ * job of several takeoffs): the takeoff it lists, after the project's name in
+ * its title -- the desktop's band "Project - Deck"; null with Main alone.
  */
-export function matListHtml(md, items, options) {
+export function matListHtml(md, items, options, takeoffName = null) {
   // The caller has already promoted every material to a row of its own, so
   // these ARE the lines — flattening again here would drop the parents that
   // carry no materials.
-  const lines = items;
+  // Nails and screws COUNTED on their items (desktop round 4) are not listed
+  // room by room: the yard is asked for the job's boxes, once, in a band of
+  // their own at the end (desktop _matlist_html).
+  const counted = items.filter(l => l.boxOf);
+  const lines = counted.length ? items.filter(l => !l.boxOf) : items;
   const groups = [];
   const index = new Map();
   for (const l of lines) {
@@ -353,12 +406,14 @@ export function matListHtml(md, items, options) {
     .filter(Boolean).join('   ·   ');
   const out = [`${PRINT_CSS}<div class="rpt">`];
   if (co) out.push(`<p class="sub" style="font-weight:700">${esc(co)}</p>`);
-  out.push(`<h1>${esc(md.project_name || 'Material List')}</h1>`);
+  const h1 = md.project_name || 'Material List';
+  out.push(`<h1>${esc(takeoffName ? `${h1} - ${takeoffName}` : h1)}</h1>`);
   out.push(`<p class="meta">${esc([md.project_address, md.internal_id_number]
     .filter(Boolean).join('   ·   '))}   ·   Printed ${new Date().toLocaleDateString('en-US')}</p>`);
 
-  if (!groups.length) {
-    out.push('<p style="color:#6a7480"><i>No matching items.</i></p></div>');
+  if (!groups.length && !counted.length) {
+    out.push(`<p style="color:#6a7480"><i>${takeoffName ? `No matching items in ${esc(takeoffName)}.`
+      : 'No matching items.'}</i></p></div>`);
     return out.join('');
   }
 
@@ -375,6 +430,20 @@ export function matListHtml(md, items, options) {
     }
     out.push(`<tr class="sub2"><td colspan="5"><i>Subtotal: &nbsp;` +
       `${esc(unitTotals(grp.lines))}</i></td></tr>`);
+    out.push('</tbody></table>');
+  }
+  if (counted.length) {
+    const pooled = poolBoxes(counted.map(l => [l.name, l.boxOf, Number(l.qty) || 0]));
+    out.push('<table style="margin-bottom:16px"><thead>' +
+      '<tr><th colspan="5" style="background:#005580">Nails and screws - whole job</th></tr>' +
+      '<tr><th>Item</th><th>Purpose</th><th class="n">Qty</th><th>Unit</th><th>Notes</th></tr>' +
+      '</thead><tbody>');
+    for (const p of pooled) {
+      const said = `${countWords(p.count)} counted on ${p.lines} line${p.lines !== 1 ? 's' : ''}, `
+        + `boxes of ${countWords(p.per_box)}`;
+      out.push(`<tr><td>${esc(p.name)}</td><td>${esc(said)}</td>` +
+        `<td class="n">${fmtQty(p.boxes)}</td><td>BOX</td><td class="note"></td></tr>`);
+    }
     out.push('</tbody></table>');
   }
   out.push('</div>');

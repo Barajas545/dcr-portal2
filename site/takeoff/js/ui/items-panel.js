@@ -25,11 +25,15 @@ import {
   classNameProblem, classificationPlan, existingSpelling, classLists, renameWhat, renameNotes,
   mergeQuestion, renameSaid, followRename, renameClassification, isClassRow, unfiledItems,
   sheetsOfGroups, assignWhat, assignOptions, assignSaid, assignClassification, applyClassTool,
-  pyTitle, pyCapitalize, classStrip, rowsNow,
+  pyTitle, pyCapitalize, classStrip, rowsNow, planCounts,
 } from '../core/classify.js';
 import { holdGesture } from './hold.js';
+import {
+  inTakeoffList, WEB_TAKEOFF, hasOtherTakeoffs, takeoffListLabel, takeoffsSaid,
+} from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
 import { itemCost } from '../core/measure.js';
+import { isApplied } from '../core/framing-lines.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -228,7 +232,7 @@ export class ItemsPanel extends EventTarget {
    *  Counted over the whole job, so a filter or a page turn never opens it
    *  (desktop _open_solo_on_add). */
   _openSoloOnAdd() {
-    const n = soloCount(this.project.measurements);
+    const n = soloCount(this.project.measurements, this._inList());
     if (this._soloCount !== null && n > this._soloCount) this.collapsed.delete(SOLO_KEY);
     this._soloCount = n;
   }
@@ -239,13 +243,25 @@ export class ItemsPanel extends EventTarget {
     const t = this.titleEl;
     if (!t) return;
     t.textContent = sheetTitle(label);
-    t.title = sheetTip(label);
+    t.title = this._titleTip(label, this._tl || null);
     t.classList.toggle('sheet', !!label);
+  }
+
+  /** The title's tooltip: the sheet's sentence, and in a job of several
+   *  takeoffs, first, the takeoff the list is of (desktop refresh: "Takeoff:
+   *  Deck — Only the items drawn on ..."). The title's TEXT never changes:
+   *  it is the desktop's _title_for. */
+  _titleTip(label, tl) {
+    const tip = sheetTip(label);
+    return tl ? `Takeoff: ${tl.label}${tip ? ` — ${tip}` : ''}` : tip;
   }
 
   _sayTitle() {
     const label = this.sheetOnly() ? this._sheetLabel(this._view()) : '';
-    if (label) this.host.say?.(sheetTip(label));
+    // ...the same words a tap says, asked of the job as it is now: in a job
+    // of several takeoffs there is always something to say.
+    const said = this._titleTip(label, takeoffsSaid(this.project.metadata, this.project.measurements));
+    if (said) this.host.say?.(said);
   }
 
   /** A line of text in the list: what the SHEET chip leaves out. */
@@ -253,6 +269,17 @@ export class ItemsPanel extends EventTarget {
     const el = document.createElement('div');
     el.className = `sheet-note${empty ? ' empty' : ''}`;
     el.textContent = text;
+    return el;
+  }
+
+  /** The list's top line in a job of several takeoffs: which one it is of,
+   *  and that the others are the desktop app's (a class of its own: the
+   *  SHEET chip's lines are counted as .sheet-note). */
+  _takeoffNote(tl) {
+    const el = document.createElement('div');
+    el.className = 'takeoff-note';
+    el.textContent = `Takeoff: ${tl.label}. This job also has ${tl.words}, worked on in the desktop app — `
+      + 'not shown or totalled here.';
     return el;
   }
 
@@ -400,6 +427,13 @@ export class ItemsPanel extends EventTarget {
 
   // ── build ───────────────────────────────────────────────────────────
 
+  /** m => is it in the takeoff he is in? (the canvas's own test, handed in
+   *  as host.inActiveList; Main's without one). What the list shows,
+   *  totals and offers is that takeoff's -- as the drawing paints it. */
+  _inList() {
+    return this.host.inActiveList || (m => inTakeoffList(m, WEB_TAKEOFF));
+  }
+
   refresh() {
     const p = this.project;
     const floorsAll = [];
@@ -412,11 +446,17 @@ export class ItemsPanel extends EventTarget {
     this._model = this.host.counting?.() || new CountingModel({
       metadata: p.metadata, measurements: p.measurements, pageCount: p.pageCount });
     this._counts = new Map();
+    const inList = this._inList();
+    // A job of several takeoffs: what the list says of them, asked once
+    // per rebuild -- its top line, its empty state, its foot and its title
+    // (null with Main alone, where every word is as before).
+    this._tl = takeoffsSaid(p.metadata, p.measurements);
 
     for (const key of Object.keys(p.measurements)) {
       for (const m of p.measurements[key]) {
         if (EXCLUDED.has(m.type)) continue;
         if (m.group_child) continue;          // child shapes roll up into the master
+        if (!inList(m)) continue;             // another takeoff's: hidden, as on the canvas
         const fl = classStrip(m.floor_level);
         const cat = classStrip(m.category);
         // Collect every existing value BEFORE filtering, so the filter combos
@@ -439,6 +479,7 @@ export class ItemsPanel extends EventTarget {
     for (const key of Object.keys(p.measurements)) {
       for (const m of p.measurements[key]) {
         if (m.type !== 'group' || m.group_child) continue;
+        if (!inList(m)) continue;             // another takeoff's Group
         if (this.costFilter !== 'all' && (m.cost_type || 'material') !== this.costFilter) continue;
         if (this.floorFilter !== null && classStrip(m.floor_level) !== this.floorFilter) continue;
         if (this.groupFilter !== null && classStrip(m.category) !== this.groupFilter) continue;
@@ -498,12 +539,13 @@ export class ItemsPanel extends EventTarget {
       // rows of the one he was looking at until it lands.
       const built = !view.coming ? view : (was && was.page === view.page ? was : null);
       if (!built) {
+        if (this._tl) this.listEl.appendChild(this._takeoffNote(this._tl));
         this.listEl.appendChild(this._sheetNote(`Opening ${label}…`, true)).classList.add('opening');
         this._opening = true;
         this._updateFoot(whole, true);
         return;
       }
-      const sheet = sheetRows(this._model, all, built);
+      const sheet = sheetRows(this._model, all, built, inList);
       this._sheetView = { page: built.page, revId: built.revId || '', revPage: built.revPage ?? null };
       this._sheetKey = sheetKeyOf(this._sheetView);
       this._here = sheet.here;
@@ -552,6 +594,8 @@ export class ItemsPanel extends EventTarget {
     // What the SHEET chip leaves out is said, never just missing: on top
     // when nothing is drawn here, under this sheet's rows otherwise.
     let footer = notes ? notes.footer : null;
+    // ...and, first, which takeoff this is of in a job of several.
+    if (this._tl) frag.appendChild(this._takeoffNote(this._tl));
     if (notes && notes.top) frag.appendChild(this._sheetNote(notes.top, true));
 
     floors.forEach((fl, fi) => {
@@ -763,12 +807,24 @@ export class ItemsPanel extends EventTarget {
     return job === this._job && this._headerAct(meta) === act;
   }
 
+  /** The takeoff a heading's Rename and Set reach (desktop _takeoff_scope):
+   *  in a job with other takeoffs, the one the web is in -- Main this round
+   *  -- and its name as he reads it; null in a job with Main alone, whose
+   *  Rename and Set are the whole job's, every word as before. */
+  _takeoffScope() {
+    const md = this.project.metadata;
+    if (!hasOtherTakeoffs(md, this.project.measurements)) return null;
+    return { id: WEB_TAKEOFF, label: takeoffListLabel(md, WEB_TAKEOFF) };
+  }
+
   /**
    * Rename a floor level, category or sub-category from its heading (desktop
    * _rename_from_header). The whole job: renaming a heading is fixing a
-   * name, and a name is the same name everywhere in the job. A Group
-   * section's 'Only the items in the group' waits until the web lists Group
-   * sections (the user's decision 4).
+   * name, and a name is the same name everywhere in the job -- except in a
+   * job of several takeoffs, where a heading is the takeoff's the web is in
+   * (Main), and the other takeoffs' items keep the old name (decision 6). A
+   * Group section's 'Only the items in the group' waits until the web lists
+   * Group sections (the user's decision 4).
    */
   async renameFromHeader(meta) {
     const field = HDR_FIELD[meta.type];
@@ -782,13 +838,20 @@ export class ItemsPanel extends EventTarget {
     // under Walls and under Doors, and renaming one is not renaming the other.
     const base = {};
     if (field === 'sub_category') base.category = classStrip(meta.cat);
+    // Inside one takeoff of several, a heading is THAT takeoff's: its rename
+    // is Main's alone, and the other takeoffs' items keep their name. A job
+    // with only Main renames the whole job, as ever (no takeoff in the
+    // scope, the form or the sentence).
+    const tl = this._takeoffScope();
+    if (tl) base.takeoff = tl.id;
     const listed = this._listedIds;
-    const describe = opt => renameWhat(this.project.measurements, field, old, base, opt, listed);
+    const describe = opt => renameWhat(this.project.measurements, field, old, base, opt, listed,
+      tl ? tl.label : '');
     const presets = { floor_level: FLOOR_LEVEL_PRESETS, category: CATEGORY_PRESETS }[field] || [];
     const { own, rest } = classLists(this.project.measurements, field, base.category ?? null, presets);
     const got = await this.host.askClassification?.({
       title: `Rename ${pyTitle(what)}`,
-      label: `New name for the ${what} '${old}':`,
+      label: tl ? `New name for the ${what} '${old}' in ${tl.label}:` : `New name for the ${what} '${old}':`,
       current: old, own, rest, describe, options: null,
       notes: renameNotes(field, old), old,
     });
@@ -804,7 +867,15 @@ export class ItemsPanel extends EventTarget {
     }
     // A name the job already has, in any capitals or spacing: a merge into
     // the spelling that is there -- asked first, No the default.
-    const into = existingSpelling(this.project.measurements, field, nu, old, base.category ?? null);
+    let into = existingSpelling(this.project.measurements, field, nu, old, base.category ?? null);
+    if (into !== null && tl
+        && !planCounts(classificationPlan(this.project.measurements, field, into, base)).items) {
+      // The job spells it that way, in another takeoff: this one takes the
+      // job's spelling -- one floor, one name -- and nothing in it is
+      // merged, so there is nothing to ask.
+      nu = into;
+      into = null;
+    }
     if (into !== null) {
       const yes = await this.host.askYesNo?.(`Merge ${pyTitle(what)}`,
         mergeQuestion(this.project.measurements, field, plan, into, base));
@@ -821,7 +892,7 @@ export class ItemsPanel extends EventTarget {
     const counts = renameClassification(this.project, field, old, nu, scope,
       { followTool: this.host.followTool || null, also });
     if (!counts || !Object.keys(counts).length) return;
-    this._sayStep(renameSaid(field, old, nu, into !== null, counts));
+    this._sayStep(renameSaid(field, old, nu, into !== null, counts, tl ? tl.label : null));
   }
 
   /**
@@ -841,7 +912,11 @@ export class ItemsPanel extends EventTarget {
     const store = this.project.measurements;
     const listed = (rows || []).filter(isClassRow);
     if (!listed.length) { gone(); return; }
-    const unfiled = unfiledItems(store, field);
+    let unfiled = unfiledItems(store, field);
+    // 'Every item with no floor' is every item of the takeoff the web is in:
+    // the other takeoffs' are not on screen to be filed (decision 6).
+    const tl = this._takeoffScope();
+    if (tl) unfiled = unfiled.filter(this._inList());
     const sheets = sheetsOfGroups(store);
     const filtered = this._filtering() || this.sheetOnly();
     const describe = opt => assignWhat(field, opt === 'job' ? unfiled : listed,
@@ -851,7 +926,7 @@ export class ItemsPanel extends EventTarget {
     const got = await this.host.askClassification?.({
       title: `Set ${pyTitle(what)}`,
       label: `${pyCapitalize(what)} for these items:`,
-      current: '', own, rest, describe, options: assignOptions(field, listed, unfiled),
+      current: '', own, rest, describe, options: assignOptions(field, listed, unfiled, tl ? tl.label : null),
       notes: [], old: null,
     });
     if (!got || !this._stillAsked(job, meta, 'assign')) return;
@@ -914,6 +989,14 @@ export class ItemsPanel extends EventTarget {
       el.textContent = 'No labor items.\n\nSet an item’s Type\nto Labor in its\nproperties dialog.';
     } else if (this.costFilter === 'material') {
       el.textContent = 'No material items.';
+    } else if (this._tl) {
+      // An empty takeoff must not read as a lost job: which one it is, and
+      // where the rest is (the desktop's words, but its 'right-click an
+      // item there to move or copy it here': the web has no Move or Copy).
+      const tl = this._tl;
+      el.classList.add('takeoffs');
+      el.textContent = `Nothing in ${tl.label} yet.\n\nWhat you draw now is filed in ${tl.label}. `
+        + `This job also has ${tl.words}, worked on in the desktop app — not shown or totalled here.`;
     } else {
       el.textContent = 'No items yet.\n\nDraw with Area,\nPolyline or Count —\nor use the + button\nfor something that\nisn’t on a sheet.';
     }
@@ -1073,10 +1156,16 @@ export class ItemsPanel extends EventTarget {
     }
 
     const nMats = (m.associated_items || []).length;
-    if (nMats) {
+    // An applied framing list (desktop R8): its lines no longer follow the shape
+    const applied = isApplied(m);
+    if (nMats || applied) {
       const mm = document.createElement('div');
       mm.className = 'mats';
-      mm.textContent = `⊕ ${nMats} material${nMats !== 1 ? 's' : ''}`;
+      mm.textContent = `⊕ ${nMats} material${nMats !== 1 ? 's' : ''}${applied ? '  ·  applied' : ''}`;
+      if (applied) {
+        mm.title = 'Applied: this list stays as it is when the shape or the answers change. '
+          + 'Edit it by hand in its materials, or Un-apply on the desktop.';
+      }
       col.appendChild(mm);
     }
     el.appendChild(col);
@@ -1172,13 +1261,30 @@ export class ItemsPanel extends EventTarget {
 
   _updateFoot(pairs, wholeJob = false) {
     if (!this.footEl) return;
-    if (!pairs.length) { this.footEl.textContent = ''; return; }
+    // Nothing listed, nothing totalled. In a job of several takeoffs no
+    // tooltip either: "Totals of the takeoff House only …" would stand over
+    // totals that are not there -- and so would one such a job left on the
+    // foot when the next job, with Main alone, lists nothing. A job with
+    // Main alone otherwise keeps v31's foot to the letter: the tooltip it
+    // had stays, as it did in v31 (Main-only = v31).
+    if (!pairs.length) {
+      this.footEl.textContent = '';
+      if (this._tl || this._footSaidTakeoffs) this.footEl.title = '';
+      this._footSaidTakeoffs = false;
+      return;
+    }
     // While the list shows one sheet the totals are still the whole job's
     // (the reports' and the exports'), and the line says so -- as filtered
     // when ALL / LAB / MAT, the floor or the group filter is narrowing them,
     // exactly as with the chip off: 'Whole job:' over a filtered total
     // would claim the job is that much.
-    const lead = !wholeJob ? '' : this._filtering() ? 'Whole job, filtered: ' : 'Whole job: ';
+    // In a job of several takeoffs the totals are the one the list is of,
+    // always, and the line says which (this._tl, the rebuild's; none with
+    // Main alone, where the words are as they were).
+    const tl = this._tl || null;
+    const lead = tl
+      ? `${tl.label} only${!wholeJob ? '' : this._filtering() ? ', all sheets, filtered' : ', all sheets'}: `
+      : !wholeJob ? '' : this._filtering() ? 'Whole job, filtered: ' : 'Whole job: ';
     // Only what COUNTS is totalled: an item on a drawing its sheet is not
     // counted from is in no total, here or in any report. How many were left
     // out is said beside the total, so the two can be checked.
@@ -1205,9 +1311,15 @@ export class ItemsPanel extends EventTarget {
     this.footEl.textContent = lead + (cost > 0
       ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
       : `${items.length} items   ·   ${totals}${nc}`);
-    this.footEl.title = left
+    const why = left
       ? `${left} item${left === 1 ? ' is' : 's are'} taken off on a drawing ${left === 1 ? 'its sheet does' : 'their sheets do'} not count from — marked NOT COUNTED above, and in no total.`
       : '';
+    const one = !!tl && tl.others.length === 1;
+    this.footEl.title = tl
+      ? `Totals of the takeoff ${tl.label} only — ${tl.words} ${one ? 'is' : 'are'} not in them; `
+        + `the desktop app works on ${one ? 'it' : 'them'}.${why ? `\n${why}` : ''}`
+      : why;
+    this._footSaidTakeoffs = !!tl;
   }
 }
 

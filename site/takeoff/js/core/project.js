@@ -30,6 +30,8 @@ import {
   remapPageIndices, insertMapper, deleteMapper, isTakeoffType, itemRevId,
 } from './revisions.js';
 import { CountingModel, pySum } from './counting.js';
+import { setTakeoffList, takeoffListOf, WEB_TAKEOFF } from './takeoff-lists.js';
+import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.js';
 
 export { STANDALONE_PAGE };
 
@@ -96,16 +98,53 @@ export function newId(prefix = 'i') {
 // wrote the line back without its ppf and the next open read a detail traced
 // at 1" = 1 ft against the 1/4" plan it sits on. See the ref_distance case
 // in recoverPpf, which is what makes stripping it safe here.
+// Never `takeoff_list` (desktop 3.08: the takeoff an item is filed in) nor
+// anything named like it: that tag is file data, kept byte for byte.
+//
+// ...and never a ppf the FILE had. The desktop stamps every shape it draws
+// with the scale it was drawn at (_stamp_ppf), and since its floor rounds
+// 4-6 that stamp is load-bearing: _framing_ppf reads it first, and every
+// piece he placed on a framed floor or wall carries the scale it was placed
+// at (floor anchors' ppf, a wall's wanc). A save here that dropped the
+// stamp sent the desktop to the scale LABEL, which is written to one
+// decimal ('37.5 px/ft') -- a shade off on a calibrated sheet -- and the
+// desktop then read the floor as pasted at another scale and stretched
+// every piece and note by the ratio. This app already READS a file's ppf
+// as the item's scale (_backfillItems recovers one only where there is
+// none), so writing it back changes nothing here: the copy problem above
+// is the desktop's own data, kept as it wrote it. The items whose file
+// stamped one are remembered by _uid (Project._filePpf: a key on the item
+// would be one more thing every copy and comparison had to know about; the
+// _uid rides every undo copy and no copy made here keeps it); a ppf this app
+// worked out (recovered, or the sheet's) is still never written.
+//
+// And the stamp is written back only while it is STILL the number the file
+// had (the map keeps it per _uid). 'Re-value everything' (restampPage) puts
+// the sheet's new scale on an item without re-measuring its value; written
+// out, that new stamp sat beside a value measured at the old scale, the
+// desktop read the stamp first (_framing_ppf), skipped its own recovery
+// (_restamp_scaled_shapes skips a stamped shape) and an idle vertex grab
+// re-measured a 168 sq ft floor as 45. A changed stamp is left off, as
+// before this round, and the desktop recovers the scale from the points and
+// the value, which still agree. An undo back to the file's stamp writes it
+// again.
 const RUNTIME_KEYS = ['_uid', 'ppf', 'ppf_recovered', 'scale_label', 'self_intersects'];
 
-/** Deep copy of a store with every runtime-only key removed. */
-function stripRuntimeKeys(store) {
+/** Deep copy of a store with every runtime-only key removed (a ppf kept
+ *  for the items in `keepPpf`, a Map of _uid -> the file's own stamp, while
+ *  the item's ppf still equals it). */
+function stripRuntimeKeys(store, keepPpf = null) {
   const out = {};
   for (const [k, list] of Object.entries(store)) {
     if (!Array.isArray(list) || !list.length) continue;
     out[String(k)] = list.map(item => {
       const copy = { ...item };
-      for (const key of RUNTIME_KEYS) delete copy[key];
+      const keep = !!keepPpf && keepPpf.has(item._uid) && Number(item.ppf) > 0
+        && Number(item.ppf) === keepPpf.get(item._uid);
+      for (const key of RUNTIME_KEYS) {
+        if (key === 'ppf' && keep) continue;
+        delete copy[key];
+      }
       return copy;
     });
   }
@@ -121,6 +160,9 @@ export class Project extends EventTarget {
   reset() {
     // Another project from here on (loadFrom resets first): see changeCount.
     this._changes = (this._changes || 0) + 1;
+    // the FILE's own ppf stamp, by _uid (stripRuntimeKeys writes it back
+    // only while the item's ppf still equals it)
+    this._filePpf = new Map();
     this.metadata = {
       project_name: '',
       internal_id_number: '',
@@ -151,6 +193,12 @@ export class Project extends EventTarget {
       pixels_per_foot: DEFAULT_PPF,
       last_viewed_page: 0,
       revisions: [],
+      // NO default for takeoff_lists, takeoff_list_active or
+      // takeoff_main_label (desktop 3.08's takeoffs): the desktop writes
+      // them only for a job of several takeoffs, and a default here would
+      // put them into every job this app saves -- which the desktop would
+      // then open as a job with takeoffs. They pass through loadFrom and
+      // buildSaveMetadata untouched (js/core/takeoff-lists.js reads them).
     };
     this.measurements = {};       // pageKey -> item[]
     this.annotations = {};        // pageKey -> annot[]
@@ -255,6 +303,9 @@ export class Project extends EventTarget {
       for (const it of list) {
         if (!it._uid) it._uid = newId('m');
         if (it.visible === undefined) it.visible = true;
+        // The desktop's own stamp, written back as it came (RUNTIME_KEYS)
+        // (a stamp that is a scale: a zero or a word is recovered over, as before)
+        if (Number(it.ppf) > 0) this._filePpf.set(it._uid, Number(it.ppf));
         if (!(Number(it.ppf) > 0)) {
           const recovered = recoverPpf(it);
           it.ppf = recovered ?? pagePpf;
@@ -294,7 +345,7 @@ export class Project extends EventTarget {
     meta.project_modified = nowStamp();
     // Runtime keys never reach the file. See the note on identity above.
     meta.annotations = stripRuntimeKeys(this.annotations);
-    meta.measurements = stripRuntimeKeys(meas);
+    meta.measurements = stripRuntimeKeys(meas, this._filePpf);
     // A revision record carries a page count this app derived from the file's
     // own tail, and possibly a placeholder for a set of blobs the metadata
     // never described. Neither belongs on disk. Written back untouched
@@ -467,11 +518,94 @@ export class Project extends EventTarget {
       };
       // A caller that passed ppf keeps it; one that did not gets the page's.
       created.ppf = ppf;
+      // New work is filed in the takeoff the web is in -- Main, which is no
+      // tag at all (desktop _add_measurement stamping the active takeoff). A
+      // dict copied from another takeoff's item does not carry it in.
+      setTakeoffList(created, WEB_TAKEOFF);
       created._uid = created._uid || newId('m');
       list.push(created);
     });
     this.emit('items-changed', { pageKey });
     return created;
+  }
+
+  /**
+   * The shape that carries an item's materials and framing: a run's main
+   * shape (desktop _group_master), else the item itself. A run carries none
+   * of them (desktop _MAIN_ONLY_KEYS): the desktop opens the Materials
+   * manager from the item's row, which is its main shape.
+   */
+  mainShapeOf(item) {
+    if (!item || !item.group_child || !item.group_id) return item;
+    return groupMaster(this.measurements, item.group_id) || item;
+  }
+
+  /**
+   * The framed items (desktop framing engine) among the shapes `ids`, read
+   * BEFORE a change to them: what framedSay() speaks of after it.
+   */
+  framedProbe(ids) {
+    const out = [];
+    for (const id of ids || []) {
+      const f = this.findItem(id);
+      if (!f) continue;
+      const m = this.mainShapeOf(f.item);
+      if (isFramed(m)) out.push({ gid: m.group_id || null, uid: m._uid });
+    }
+    return out;
+  }
+
+  /**
+   * After a change to framed items' shapes (framedProbe): what this app did
+   * NOT do to them, in plain words -- their lumber and hardware were worked
+   * out by the desktop, and follow the shapes only there. '' when none of
+   * them is left, or none was framed.
+   */
+  framedSay(probe) {
+    const said = [];
+    const seen = new Set();
+    for (const { gid, uid } of probe || []) {
+      const key = gid || uid;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let m = null;
+      let n = 0;
+      if (gid) {
+        m = groupMaster(this.measurements, gid);
+        n = groupSize(this.measurements, gid);
+      } else {
+        const f = this.findItem(uid);
+        m = f ? f.item : null;
+        n = m ? 1 : 0;
+      }
+      const w = m && n ? framedChangeWords(m) : '';
+      if (w && !said.includes(w)) said.push(w);
+    }
+    return said.join(' ');
+  }
+
+  /**
+   * The Materials manager's OK, as ONE undo step (desktop
+   * AssociatedItemsManagerDialog.accept): the lines, and the two decisions
+   * kept beside them. A key given as undefined is taken OFF the item, as
+   * the desktop pops it: framing_suppressed with nothing left to remember,
+   * framing_line_adds with no extra left.
+   */
+  setMaterials(id, { associated_items, framing_suppressed, framing_line_adds },
+    { label = 'Materials' } = {}) {
+    const found = this.findItem(id);
+    if (!found) return null;
+    const it = found.item;
+    this.transact(label, () => {
+      it.associated_items = associated_items;
+      for (const [k, v] of [['framing_suppressed', framing_suppressed],
+        ['framing_line_adds', framing_line_adds]]) {
+        if (v === undefined) delete it[k];
+        else it[k] = v;
+      }
+    });
+    this.emit('items-changed', { pageKey: found.pageKey });
+    return it;
   }
 
   updateItem(id, patch, { label = 'Edit item' } = {}) {
@@ -1246,17 +1380,41 @@ function sortedObj(o) {
 
 // ── multi-shape items across a page delete (desktop GLPageWidget) ────────
 
-// The desktop's _PROMOTE_KEYS, exactly. `in_group` (the Group container an
-// item is filed under) is NOT among them there, so a main shape's heir drops
-// out of its Group on the desktop too; it is left out here on purpose, so
-// the two programs write the same store. Add it in both, or in neither.
+// The desktop's _PROMOTE_KEYS since its floor rounds: framing_excluded
+// (the lines he chose 'Do not include' for), framing_line_adds (the extras
+// on top of a line) and framing_applied (an applied, frozen list) go to the
+// heir too -- dropped, the next desktop recompute brought the left-out
+// lines back, lost the extras, and re-framed an applied list on top of its
+// frozen lines (every line bought twice).
+// Before them, since 3.08, in_group included (the Group
+// container the item is filed under: a run added with Add Shape is born
+// without it, so a main shape's heir fell out of its Group) -- and, as
+// there, an in_group the doomed main shape does NOT have is popped off the
+// heir (promoteChild, set-or-pop). The two programs write the same store,
+// and tests/revision-counting.mjs compares the heirs: change it in both or
+// in neither.
 const PROMOTE_KEYS = ['name', 'label', 'notes', 'floor_level', 'category', 'layer',
   'sub_category', 'cost_type', 'sort_order', 'associated_items', 'color', 'visible',
-  'pitch', 'purpose', 'catalog_code', 'catalog_unit', 'framing', 'framing_suppressed'];
+  'pitch', 'purpose', 'catalog_code', 'catalog_unit', 'framing', 'framing_suppressed',
+  'in_group', 'framing_excluded', 'framing_line_adds', 'framing_applied'];
 
 /** desktop _promote_child: a run takes over the item from its master. */
 function promoteChild(doomed, heir) {
   for (const k of PROMOTE_KEYS) if (k in doomed) heir[k] = doomed[k];
+  // The item's TAKEOFF goes with the item -- set or popped, never through
+  // the loop above: `if k in doomed` cannot hand on Main, which is no key at
+  // all, so a run carrying a stray tag kept it and half the item changed
+  // takeoff. An empty `doomed` (resyncGroups giving a group with no main
+  // shape its first) hands on nothing: the shape keeps its own tag.
+  if (doomed && typeof doomed === 'object' && Object.keys(doomed).length) {
+    setTakeoffList(heir, takeoffListOf(doomed));
+    // ...and so does its Group, "in no Group" included, for the same reason
+    // (desktop 3.08's round 3 fixes, R3RF-2): the loop hands a Group on but
+    // never its absence, so a run a 3.07 (or kept-aside) put-back left filed
+    // in a Group he had taken the item out of put the item back in it --
+    // one of ANOTHER takeoff, if the item had moved since.
+    if (!('in_group' in doomed)) delete heir.in_group;
+  }
   delete heir.group_child;
   // new_master.get("value", 0): a value that is there is taken as it is
   heir.own_value = 'value' in heir ? heir.value : 0;
@@ -1281,7 +1439,11 @@ export function promoteMastersLeaving(meas, page) {
         if (s.group_id === gid && s.group_child) heirs.push(s);
       }
     }
-    if (heirs.length) promoteChild(m, heirs[0]);
+    if (heirs.length) {
+      // its pieces stay with its room, which is going (desktop round 5)
+      pinFloorRoomEdits(m, m);
+      promoteChild(m, heirs[0]);
+    }
   }
 }
 
@@ -1395,6 +1557,14 @@ function groupMaster(meas, gid) {
  */
 function dropShape(project, page, doomed) {
   const list = project.measurements[page] || [];
+  // The MAIN shape of a floor drawn as several going: the pieces that name
+  // no room are its own, so they stay with it and do not land on the shape
+  // that carries the item next (desktop _drop_shape, round 5). Only the
+  // main shape, and only while the item has more than this one shape.
+  const gid0 = doomed.group_id;
+  if (gid0 && !doomed.group_child && groupSize(project.measurements, gid0) > 1) {
+    pinFloorRoomEdits(doomed, doomed);
+  }
   const i = list.indexOf(doomed);
   if (i >= 0) list.splice(i, 1);
   const gid = doomed.group_id;
@@ -1411,6 +1581,15 @@ function dropShape(project, page, doomed) {
   promoteChild(doomed, heir);
   syncGroup(project, heir);
   return heir;
+}
+
+/** How many shapes carry `gid` on any page (desktop len(_measurement_group)). */
+function groupSize(meas, gid) {
+  let n = 0;
+  for (const list of Object.values(meas)) {
+    for (const s of list || []) if (s && s.group_id === gid) n += 1;
+  }
+  return n;
 }
 
 /** Anything keyed by page index, normalised to a dict of string keys. */

@@ -20,7 +20,7 @@
  * fails when one main.js can reach is missing, and when an entry names a
  * file that does not exist — that would fail every install.
  */
-const CACHE = 'ptt-web-v31';
+const CACHE = 'ptt-web-v33';
 
 /**
  * The program, precached on install: the page, the stylesheet, and every
@@ -51,6 +51,7 @@ const PROGRAM = [
   'js/core/counting.js',
   'js/core/drafts.js',
   'js/core/embedded.js',
+  'js/core/framing-lines.js',
   'js/core/geom.js',
   'js/core/measure.js',
   'js/core/overlay-look.js',
@@ -69,6 +70,7 @@ const PROGRAM = [
   'js/core/saved-overlay.js',
   'js/core/scratch.js',
   'js/core/takeoff-file.js',
+  'js/core/takeoff-lists.js',
   'js/core/units.js',
   'js/core/xlsx.js',
   'js/core/zlib.js',
