@@ -2573,8 +2573,10 @@ export class ToolController extends EventTarget {
     }
     const page = this.getCurrentPage();
     // Calibration writes NO measurement. It only restates the sheet's scale,
-    // and it leaves work already drawn at the scale it was drawn at.
+    // and it leaves work already drawn at the scale it was drawn at: every
+    // item keeps its value, ppf and scale label (desktop _finish_calibration).
     this.project.setPageScale(page, ppf);
+    this.host.scaleSet?.(page);
     this.host.alert?.(
       'Scale Calibrated',
       `Scale set: ${pyFixed(ppf, 2)} pixels per foot\n(${pyFixed(distPx, 1)} px = ${pyStrFloat(Number(text))} ft)`

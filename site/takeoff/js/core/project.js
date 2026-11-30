@@ -23,7 +23,7 @@
 import {
   STANDALONE_PAGE, shiftPageKey, comparePageKeys, intKeyed,
 } from './takeoff-file.js';
-import { DEFAULT_DPI, DEFAULT_PPF, scaleLabelFor } from './units.js';
+import { DEFAULT_DPI, DEFAULT_PPF, scaleLabelFor, ppfOfScaleLabel } from './units.js';
 import { polygonArea, pathLength } from './geom.js';
 import { shapeOwn } from './measure.js';
 import {
@@ -36,15 +36,6 @@ import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.
 export { STANDALONE_PAGE };
 
 const UNDO_DEPTH = 60;
-
-/**
- * Types that are never re-valued with the sheet.
- *
- * One member, and it is not an oversight: a reference distance is a reading
- * taken at a scale the estimator picked for that line alone, so "re-value
- * everything on this sheet" is precisely the operation it has to survive.
- */
-export const KEEPS_OWN_SCALE = new Set(['ref_distance']);
 
 /** Item types the takeoff panel and the estimate never include. */
 // 'ref_distance' is the desktop's reference distance: a one-off
@@ -119,15 +110,15 @@ export function newId(prefix = 'i') {
 // worked out (recovered, or the sheet's) is still never written.
 //
 // And the stamp is written back only while it is STILL the number the file
-// had (the map keeps it per _uid). 'Re-value everything' (restampPage) puts
-// the sheet's new scale on an item without re-measuring its value; written
-// out, that new stamp sat beside a value measured at the old scale, the
-// desktop read the stamp first (_framing_ppf), skipped its own recovery
-// (_restamp_scaled_shapes skips a stamped shape) and an idle vertex grab
-// re-measured a 168 sq ft floor as 45. A changed stamp is left off, as
-// before this round, and the desktop recovers the scale from the points and
-// the value, which still agree. An undo back to the file's stamp writes it
-// again.
+// had (the map keeps it per _uid). Nothing here changes an item's scale any
+// more -- a new sheet scale is only for what is drawn next, as on the
+// desktop -- but a stamp that did not agree with the value saved beside it
+// would make the desktop re-measure the shape at the wrong scale on the
+// first vertex grab (it reads the stamp first, _framing_ppf, and skips its
+// own recovery for a stamped shape): an older build's 'Re-value everything'
+// did exactly that to a 168 sq ft floor, which came back 45. So a stamp that
+// is not the file's is still left off, and the desktop recovers the scale
+// from the points and the value, which agree.
 const RUNTIME_KEYS = ['_uid', 'ppf', 'ppf_recovered', 'scale_label', 'self_intersects'];
 
 /** Deep copy of a store with every runtime-only key removed (a ppf kept
@@ -292,7 +283,9 @@ export class Project extends EventTarget {
    * So the ppf is not guessed from the page. It is recovered from the item
    * itself: the geometry is in pixels and the value is in feet, so their ratio
    * IS the scale that item was drawn at, exactly. Only where that cannot be
-   * inverted — a count, a pin, a zero value — does the page's scale stand in.
+   * inverted — a count, a pin, a zero value — are the scale words the item
+   * recorded read instead, and only with none that this app can read does
+   * the page's scale stand in.
    *
    * `value` is never recomputed here. What the estimator measured is what the
    * file says, and this app's job is to keep it that way.
@@ -307,7 +300,13 @@ export class Project extends EventTarget {
         // (a stamp that is a scale: a zero or a word is recovered over, as before)
         if (Number(it.ppf) > 0) this._filePpf.set(it._uid, Number(it.ppf));
         if (!(Number(it.ppf) > 0)) {
-          const recovered = recoverPpf(it);
+          // Then the scale words the shape recorded when it was drawn, and
+          // only then the sheet (desktop _framing_ppf: stamp, words, sheet).
+          // The sheet's scale may have been changed since this shape was
+          // drawn, and a sheet change must not re-measure it: a crossed
+          // outline (value 0) cannot be inverted, but its '1/4"' still says
+          // what it was drawn at.
+          const recovered = recoverPpf(it) ?? ppfOfScaleLabel(it.scale, this.dpi);
           it.ppf = recovered ?? pagePpf;
           it.ppf_recovered = recovered != null;
           if (!it.scale) it.scale_label = scaleLabelFor(it.ppf, this.dpi);
@@ -395,11 +394,15 @@ export class Project extends EventTarget {
   }
 
   /**
-   * Restate one sheet's scale.
+   * Restate one sheet's scale: the scale box, a custom scale and a
+   * calibration all come here.
    *
-   * Items already drawn KEEP their own stamped ppf — this only changes what
-   * the next measurement will be drawn at. Re-valuing existing work is a
-   * separate, explicit act; see restampPage.
+   * Only what is drawn NEXT is measured at it. Every item already drawn keeps
+   * its own value, ppf and scale label -- his rule for both programs
+   * (2026-11-30), and the desktop's: _on_scale_changed and _finish_calibration
+   * change only the scale for new drawing, and _recalc_value re-measures a
+   * dragged shape at the shape's own stamp (here: recompute -> itemPpf). One
+   * undo step, through transact and so through markDirty.
    */
   setPageScale(pageKey, ppf) {
     this.transact('Set sheet scale', () => {
@@ -411,32 +414,6 @@ export class Project extends EventTarget {
       this.metadata.pixels_per_foot = ppf;
     });
     this.emit('scale-changed', { pageKey, ppf });
-  }
-
-  /**
-   * Re-value every item on a sheet to a new scale. Destructive and explicit:
-   * the caller must have confirmed it with the user, because the quantities
-   * in a bid change underneath them.
-   */
-  restampPage(pageKey, ppf) {
-    this.transact('Restate sheet scale', () => {
-      this.metadata.page_scales = { ...(this.metadata.page_scales || {}) };
-      this.metadata.page_scales[String(pageKey)] = ppf;
-      this.metadata.pixels_per_foot = ppf;
-      const label = scaleLabelFor(ppf, this.dpi);
-      for (const it of this.itemsOn(pageKey)) {
-        // Except the one type whose scale is deliberately NOT this sheet's.
-        // A reference distance is a detail read at a scale picked for that
-        // line alone; re-stamping one writes the sheet's scale onto it and
-        // the chip then prints the exact lie the object exists to prevent.
-        // It is also the only item here that keeps its own `scale` label, so
-        // the two would disagree on the same line.
-        if (KEEPS_OWN_SCALE.has(it.type)) continue;
-        it.ppf = ppf;
-        it.scale_label = label;
-      }
-    });
-    this.emit('scale-changed', { pageKey, ppf, restamped: true });
   }
 
   // ── item access ─────────────────────────────────────────────────────
@@ -988,11 +965,19 @@ export class Project extends EventTarget {
   get undoLabel() { return this._undo[this._undo.length - 1]?.label || ''; }
   get redoLabel() { return this._redo[this._redo.length - 1]?.label || ''; }
 
+  /** The scales an undo or a redo can move: every sheet's, and the one the
+   *  next shape is drawn at. Compared before and after a step, so the scale
+   *  box and its readout are told when a step put a scale back. */
+  _scalesNow() {
+    return JSON.stringify([this.metadata.page_scales || {}, this.metadata.pixels_per_foot ?? null]);
+  }
+
   undo() {
     const step = this._undo.pop();
     if (!step) return false;
     const back = { label: step.label, state: this.snapshot(), booking: step.booking };
     this._redo.push(back);
+    const scales = this._scalesNow();
     this._restoreKeepingBook(step, 'undo');
     // A rename's moves of the tool and the list go back with its names --
     // before 'items-changed' below rebuilds the list (_fireTool).
@@ -1002,6 +987,11 @@ export class Project extends EventTarget {
     this.emit('history-changed', {});
     this.emit('items-changed', {});
     this.emit('pages-changed', {});
+    // A step that set a scale (the scale box, a custom scale, a
+    // calibration) puts it back too: the scale box and its readout follow,
+    // or they keep showing the scale the sheet no longer has -- and picking
+    // that scale again would fire no change, so it could not be asked for.
+    if (this._scalesNow() !== scales) this.emit('scale-changed', { undo: true });
     return true;
   }
 
@@ -1010,6 +1000,7 @@ export class Project extends EventTarget {
     if (!step) return false;
     const back = { label: step.label, state: this.snapshot(), booking: step.booking };
     this._undo.push(back);
+    const scales = this._scalesNow();
     this._restoreKeepingBook(step, 'redo');
     this._fireTool(step, back, 'redo');
     this._endIsolation();
@@ -1017,6 +1008,7 @@ export class Project extends EventTarget {
     this.emit('history-changed', {});
     this.emit('items-changed', {});
     this.emit('pages-changed', {});
+    if (this._scalesNow() !== scales) this.emit('scale-changed', { redo: true });
     return true;
   }
 

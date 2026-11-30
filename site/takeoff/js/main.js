@@ -36,7 +36,7 @@ import { PlansArchive } from './ui/plans-archive.js';
 import { PLANS_SOURCE } from './site-config.js';
 import { PageStore } from './core/page-store.js';
 import {
-  Project, KEEPS_OWN_SCALE, takeoffFingerprint, resyncGroups,
+  Project, takeoffFingerprint, resyncGroups,
 } from './core/project.js';
 import {
   CountingModel, applyBooking, takeoffMoveWords, takeoffQuantityWords, isTakeoffItem,
@@ -180,6 +180,9 @@ const controller = new ToolController({
       sheets: Array.from({ length: app.pages.pageCount }, (_, i) => [i, pageFinalLabel(i)]),
     }),
     alert: D.alertDialog,
+    // A calibration set the sheet's scale: the status line says the items
+    // already drawn keep theirs, as the scale box does (setSheetScale).
+    scaleSet: page => sayScaleSet(page),
     openProperties: item => openProperties(item),
     // From the drawing: its Delete takes the one shape that was pressed.
     showItemMenu: (item, ev) => showItemMenu(item, ev, { from: 'canvas' }),
@@ -3312,52 +3315,41 @@ $('scaleSelect').addEventListener('change', async ev => {
 /**
  * Restate the current sheet's scale.
  *
- * Work already drawn keeps the scale it was drawn at, and the user is told so
- * — and offered the destructive alternative explicitly. Silently re-valuing a
- * sheet full of measurements is how a 320 LF wall becomes 160 LF inside a bid
- * with nobody watching.
+ * Only for what is drawn next. Every item already on the sheet keeps its
+ * value, its ppf and its scale label -- his rule for both programs
+ * (2026-11-30): "Every item keeps its scale, even if the sheet scale is
+ * changed." There is no question to ask, so none is asked; the status line
+ * says it (scaleSetWords).
  */
 async function setSheetScale(ppf) {
-  const existing = (app.project.measurements[app.currentPage] || [])
-    // A pitch is an angle, not a length, and a reference distance is not at
-    // this sheet's scale and will not be re-valued with it (KEEPS_OWN_SCALE).
-    // Counting either one would offer to re-value work that no answer here
-    // touches.
-    .filter(m => m.type !== 'pitch' && !KEEPS_OWN_SCALE.has(m.type)
-      && (m.points || []).length);
-  if (existing.length) {
-    // The scale is the sheet's, every takeoff's: the re-value reaches the
-    // other takeoffs' work too, and the question says how much of it is
-    // theirs -- it is not on screen to be counted.
-    const hidden = existing.filter(m => !controller.inActiveList(m)).length;
-    const answer = await D.showDialog(close => {
-      const body = D.el('div');
-      body.style.cssText = 'font-size:12.5px;line-height:1.65';
-      body.textContent =
-        `This sheet already carries ${existing.length} measurement${existing.length === 1 ? '' : 's'}` +
-        (hidden ? ` (${hidden} of them ${hidden === 1 ? 'is' : 'are'} in other takeoffs, not shown here)` : '') + ', ' +
-        `each recorded at the scale it was drawn at.\n\n` +
-        `Keep them as they are, and draw everything from now on at the new scale? ` +
-        `Or re-value every one of them to the new scale?`;
-      body.style.whiteSpace = 'pre-line';
-      return D.dlg({
-        title: 'Change sheet scale',
-        body,
-        buttons: [
-          D.button('Cancel', '', () => close(null)),
-          D.button('Re-value everything', 'danger', () => close('restamp')),
-          D.button('Keep existing work', 'primary', () => close('keep')),
-        ],
-      });
-    });
-    if (!answer) { syncScaleSelect(); return; }
-    if (answer === 'restamp') app.project.restampPage(app.currentPage, ppf);
-    else app.project.setPageScale(app.currentPage, ppf);
-  } else {
-    app.project.setPageScale(app.currentPage, ppf);
-  }
+  app.project.setPageScale(app.currentPage, ppf);
   syncScaleSelect();
-  setStatus(`Sheet scale set to ${app.project.pageScaleLabel(app.currentPage)}`);
+  sayScaleSet(app.currentPage);
+}
+
+/**
+ * Say the sheet's new scale on the status line, as a step's sentence
+ * (stepSaid): an Undo, a Redo or the next edit takes it down, so the line
+ * never goes on naming a scale the Undo has just taken back.
+ */
+function sayScaleSet(page) {
+  const words = scaleSetWords(page);
+  setStatus(words);
+  stepSaid = words;
+}
+
+/**
+ * The status line after a sheet's scale is set (the scale box, a custom
+ * scale, a calibration). Says the existing items stay as they were when
+ * there are any; a pitch is an angle, so it is not one of them.
+ */
+function scaleSetWords(page) {
+  const label = app.project.pageScaleLabel(page);
+  const drawn = (app.project.measurements[page] || [])
+    .some(m => m.type !== 'pitch' && (m.points || []).length);
+  return drawn
+    ? `Sheet scale set to ${label} for new measurements. Items already on this sheet keep the scale they were drawn at.`
+    : `Sheet scale set to ${label}`;
 }
 
 // ── toolbar ───────────────────────────────────────────────────────────────
