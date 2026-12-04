@@ -113,6 +113,11 @@ export function scaleLabelFor(ppf, dpi = DEFAULT_DPI) {
  * own: scaleLabelFor snaps anything within half a percent onto a preset
  * name, and this hands back that preset's exact figure, so 37.687 -> '1/4"'
  * -> 37.5 and a 1000 sq ft area comes back 1010.
+ *
+ * A ZERO IS NO ANSWER. '0.0 px/ft' is words the desktop writes for a zero
+ * figure; its ppf_of_scale_label hands back 0.0, and every caller over there
+ * drops it (_framing_ppf's `if v:`, scale_words_for's `if named`). Handing
+ * a 0 on here let _backfillItems take it as the shape's scale.
  */
 export function ppfOfScaleLabel(label, dpi = DEFAULT_DPI) {
   const s = String(label || '').trim();
@@ -120,7 +125,7 @@ export function ppfOfScaleLabel(label, dpi = DEFAULT_DPI) {
   const px = s.match(/^\s*([\d.]+)\s*px\s*\/\s*ft/i);
   if (px) {
     const v = Number(px[1]);
-    return Number.isFinite(v) ? v : null;
+    return Number.isFinite(v) && v > 0 ? v : null;
   }
   const d = Number(dpi);
   if (!(d > 0)) return null;

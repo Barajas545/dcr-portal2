@@ -19,8 +19,9 @@ import { attachSearch, catalogPrice } from './catalog.js';
 import { pyG, pyMoney } from '../core/pyformat.js';
 import {
   lineKey, lineRole, lineAddRoles, addRoleOf, numWords, extraWords, isApplied,
-  rolesOf, roleWords,
+  rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
 } from '../core/framing-lines.js';
+import { pyFixed, pyRound } from '../core/pyformat.js';
 
 /** The "Per <hint>" label, by what the parent measures. */
 const UNIT_HINT = {
@@ -121,10 +122,23 @@ export function framingNotes(item) {
       + 'answers change. Lines edited here stay as typed; Un-apply on the desktop '
       + 'brings the automatic list back.');
   }
-  const left = rolesOf(item && item.framing_excluded);
-  if (left.length) {
-    out.push(`Left out in the desktop's framing window (Do not include): `
-      + `${left.map(roleWords).join(', ')}. They are in no report.`);
+  // (desktop 3.09: the list carries a mark, and may name a line of several
+  // purposes to leave out whole -- said as such, never as roles)
+  const all = rolesOf(item && item.framing_excluded);
+  const left = all.filter(isPlainRole);
+  const whole = all.filter(r => r.startsWith(LINE_OUT_PREFIX))
+    .map(r => r.slice(LINE_OUT_PREFIX.length));
+  if (left.length || whole.length) {
+    let t = "Left out in the desktop's framing window (Do not include): "
+      + `${(left.length ? left : whole).map(roleWords).join(', ')}.`;
+    if (whole.length) {
+      t += ` Where one of those lines also bought something else, all of that line is left out: `
+        + `${whole.map(roleWords).join(', ')}.`;
+    } else if (!all.includes(EXCLUDED_MARK)) {
+      t += ' Saved by a desktop build before 3.09: where one of those lines also bought '
+        + 'something else, the desktop works out on opening whether all of it was left out.';
+    }
+    out.push(`${t} They are in no report.`);
   }
   return out;
 }
@@ -202,7 +216,12 @@ export function openAssemblyManager(item) {
         tr.appendChild(qtyCell);
         tr.appendChild(D.el('td', null, l.unit || 'each'));
         tr.appendChild(D.el('td', 'num', num(total)));
-        tr.appendChild(D.el('td', 'num', l.unit_cost ? money(l.unit_cost) : ''));
+        // a counted nail or screw line is priced by the BOX (desktop 3.09
+        // _item_row): "$45.00 per box of 2,500 (this item: $15.39)"
+        const bp = countedBoxPrice(l);
+        tr.appendChild(D.el('td', 'num', bp > 0
+          ? `${boxPriceWords(bp, countedBoxOf(l))} (this item: ${money((Number(l.unit_cost) || 0) * total)})`
+          : l.unit_cost ? money(l.unit_cost) : ''));
         tr.appendChild(D.el('td', 'num', lineCost ? money(lineCost) : ''));
         tr.appendChild(D.el('td', null, (l.cost_type || 'material') === 'labor' ? 'Labor' : 'Material'));
 
@@ -261,6 +280,33 @@ export function openAssemblyManager(item) {
   });
 }
 
+/**
+ * The price box on a line's form: what it shows (desktop AssociatedItemDialog:
+ * a counted nail or screw line shows the price of ONE BOX, to the cent as
+ * its box holds it; any other line its own price).
+ */
+export function priceShown(ex) {
+  return countedBoxOf(ex) ? pyFixed(countedBoxPrice(ex), 2) : String(ex.unit_cost ?? 0);
+}
+
+/**
+ * ...and the price the line keeps when OK is pressed with `typed` in the box
+ * and `unit` in the Unit box (desktop _unit_cost_out / _by_box): per nail on
+ * a counted line priced by the box (the box price / the box size); a box
+ * left as it was shown keeps the line's own price exactly, so a per-nail
+ * price written elsewhere is not rounded through two places.
+ */
+export function priceOut(ex, typed, unit) {
+  const boxOf = countedBoxOf(ex);
+  const ucIn = Number(ex.unit_cost || 0) || 0;
+  const byBox = !!boxOf && String(unit || '').trim().toUpperCase() === 'EA';
+  // a box price is held as the desktop's box holds it: to the cent, 0 to 999,999
+  const v = boxOf ? Math.min(Math.max(pyRound(Number(typed) || 0, 2), 0), 999999) : Number(typed) || 0;
+  if (boxOf && Math.abs(v - Number(priceShown(ex))) < 1e-9 && (byBox || !ucIn)) return ucIn;
+  if (byBox) return v / boxOf;
+  return v;
+}
+
 /** One material line. Resolves with the line, or null on cancel. */
 export function editLine(parent, existing, hint) {
   const ex = existing || {};
@@ -275,10 +321,71 @@ export function editLine(parent, existing, hint) {
     const unitRef = { node: null };
     const kindRef = { node: null };
 
+    // A counted nail or screw line (1,841 EA, sold in boxes of 2,500) is
+    // priced by the BOX (desktop 3.09 AssociatedItemDialog): the box shows
+    // and takes the price of one box, and the line keeps it per nail, so its
+    // count x its price is this item's share of a box.
+    const boxOf = countedBoxOf(ex);
+    // what a catalog pick on a counted line is checked against: its product,
+    // and the last name it was given
+    const codeIn = String(ex.catalog_code || '');
+    let nameOk = String(ex.name || '');
+    const costHintRef = { node: null };
+    const syncCostRef = { fn: () => {} };
+
     // A catalog pick fills in the price, the unit and Material/Labor, then
     // moves on to the quantity — the name is settled, the question is how many.
     const detach = attachSearch(name, it => {
-      const price = catalogPrice(it.price);
+      const price0 = catalogPrice(it.price);
+      if (boxOf) {
+        // A counted line keeps its box size (the job pools it in boxes of
+        // that size), so a row sold in another size of box is not taken;
+        // the same product (its code) is the same box. Its unit stays EA,
+        // and the catalog's price goes in as the price of ONE BOX: a box
+        // row's price as it is, a price per piece times the box size, any
+        // other unit's not at all (desktop _mcat_fill).
+        const unitUp = String(it.unit || '').toUpperCase();
+        const same = !!it.code && String(it.code) === codeIn;
+        const size = same ? boxOf : catalogBoxSize(it);
+        if (size && Math.abs(size - boxOf) > 1e-9) {
+          name.value = nameOk;
+          if (costHintRef.node) {
+            costHintRef.node.textContent = `Not taken: “${it.name || ''}” comes in boxes of `
+              + `${countWords(size)}, and this line counts its nails or screws `
+              + `in boxes of ${countWords(boxOf)}. To buy that product, untick `
+              + "'Count nails and screws' in the framing window on the desktop, or add it as "
+              + 'a line of its own';
+          }
+          return;
+        }
+        name.value = it.name || '';
+        nameOk = name.value;
+        syncCostRef.fn();
+        let price = price0;
+        if (!size) {
+          if (price > 0 && costHintRef.node) {
+            costHintRef.node.textContent = 'The catalog does not say how many come in a box of '
+              + `“${it.name || ''}”, so its $${pyFixed(price, 2, true)} was `
+              + `not put in: type the price of one box of ${countWords(boxOf)}`;
+          }
+          price = 0;
+        }
+        // (to the cent, as the desktop's box holds it)
+        if (price > 0 && unitUp === 'BOX') unitCostRef.node.value = pyFixed(price, 2);
+        else if (price > 0 && (unitUp === 'EA' || unitUp === 'PC')) {
+          unitCostRef.node.value = pyFixed(price * boxOf, 2);
+        }
+        if (kindRef.node) {
+          for (const r of kindRef.node.querySelectorAll('input')) {
+            r.checked = r.value === (it.kind === 'labor' ? 'labor' : 'material');
+          }
+        }
+        updateReadout();
+        qty.focus();
+        qty.select();
+        return;
+      }
+      const price = price0;
       if (price > 0 && unitCostRef.node) unitCostRef.node.value = String(price);
       if (unitRef.node) unitRef.node.value = String(it.unit || 'each').toLowerCase();
       if (kindRef.node) {
@@ -316,9 +423,42 @@ export function editLine(parent, existing, hint) {
       D.combo(ex.unit || 'each', UNIT_OPTIONS, 'assemblyUnits'));
     unitRef.node = unit.input;
 
-    const unitCost = D.field(form, 'Unit cost',
-      D.input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    // On a counted line the box shows the price of one box, to the cent as
+    // the desktop's box does; an untouched OK keeps the stored price exactly.
+    const unitCost = D.field(form, boxOf ? 'Box price' : 'Unit cost',
+      D.input(priceShown(ex), 'number', { step: '0.01', min: '0' }));
     unitCostRef.node = unitCost;
+    const costLabel = unitCost.previousElementSibling;
+    if (boxOf) {
+      // A counted line's unit is the count's (EA): a unit typed over it
+      // turned 855 nails into 855 boxes at the box price
+      unit.input.disabled = true;
+      unit.input.title = 'This line is a count of nails or screws (EA); the job totals buy '
+        + "the boxes. To buy whole boxes on this item instead, untick 'Count nails and "
+        + "screws' in its framing window on the desktop.";
+      const hint = D.el('div', 'hint');
+      hint.dataset.role = 'box-price-hint';
+      unitCost.after(hint);
+      costHintRef.node = hint;
+    }
+    // desktop _by_box / _sync_cost_words
+    const byBox = () => !!boxOf && unit.value_().trim().toUpperCase() === 'EA';
+    syncCostRef.fn = () => {
+      if (!costHintRef.node) return;
+      if (byBox()) {
+        if (costLabel) costLabel.textContent = 'Box price';
+        costHintRef.node.textContent = `per box of ${countWords(boxOf)} — this item is charged its `
+          + "count's share of a box; the job totals buy whole boxes. The unit "
+          + 'stays EA: it is a count';
+      } else {
+        if (costLabel) costLabel.textContent = 'Unit cost';
+        costHintRef.node.textContent = 'per unit — leave 0 if unpriced';
+      }
+    };
+    syncCostRef.fn();
+    // desktop _unit_cost_out: per nail on a counted line (the box price / the
+    // box size); a box left as it was shown keeps the line's own price
+    const unitCostOut = () => priceOut(ex, unitCost.value, unit.value_());
 
     const kind = D.field(form, 'Type', D.costRadios(ex.cost_type || 'material'));
     kindRef.node = kind;
@@ -343,7 +483,7 @@ export function editLine(parent, existing, hint) {
       const q = Number(qty.value) || 0;
       const pv = Number(parent.value) || 0;
       const total = m === 'total' ? q : q * pv;
-      const c = total * (Number(unitCost.value) || 0);
+      const c = total * unitCostOut();
       readout.textContent = m === 'total'
         ? `${num(total)} ${unit.value_() || 'each'}${c ? `   ·   ${money(c)}` : ''}`
         : `${num(q)} × ${num(pv)} ${hint} = ${num(total)} ${unit.value_() || 'each'}` +
@@ -362,7 +502,7 @@ export function editLine(parent, existing, hint) {
         qty: Number(qty.value) || 0,
         qty_mode: modeWrap.querySelector('input:checked')?.value || 'total',
         unit: unit.value_().trim() || 'each',
-        unit_cost: Number(unitCost.value) || 0,
+        unit_cost: unitCostOut(),
         cost_type: kind.value_(),
         floor_level: floor.value_().trim(),
         category: cat.value_().trim(),

@@ -121,6 +121,10 @@ export function newId(prefix = 'i') {
 // from the points and the value, which agree.
 const RUNTIME_KEYS = ['_uid', 'ppf', 'ppf_recovered', 'scale_label', 'self_intersects'];
 
+// A stamp that is a scale: a finite figure above zero. A 0, a word, or an
+// endless one (1e999 and "Infinity" both read as Infinity) is no stamp.
+const isPpf = p => Number.isFinite(Number(p)) && Number(p) > 0;
+
 /** Deep copy of a store with every runtime-only key removed (a ppf kept
  *  for the items in `keepPpf`, a Map of _uid -> the file's own stamp, while
  *  the item's ppf still equals it). */
@@ -130,7 +134,7 @@ function stripRuntimeKeys(store, keepPpf = null) {
     if (!Array.isArray(list) || !list.length) continue;
     out[String(k)] = list.map(item => {
       const copy = { ...item };
-      const keep = !!keepPpf && keepPpf.has(item._uid) && Number(item.ppf) > 0
+      const keep = !!keepPpf && keepPpf.has(item._uid) && isPpf(item.ppf)
         && Number(item.ppf) === keepPpf.get(item._uid);
       for (const key of RUNTIME_KEYS) {
         if (key === 'ppf' && keep) continue;
@@ -297,16 +301,20 @@ export class Project extends EventTarget {
         if (!it._uid) it._uid = newId('m');
         if (it.visible === undefined) it.visible = true;
         // The desktop's own stamp, written back as it came (RUNTIME_KEYS)
-        // (a stamp that is a scale: a zero or a word is recovered over, as before)
-        if (Number(it.ppf) > 0) this._filePpf.set(it._uid, Number(it.ppf));
-        if (!(Number(it.ppf) > 0)) {
+        // (a stamp that is a scale: a zero, a word or an endless figure is
+        // recovered over, as before, and is not written back)
+        if (isPpf(it.ppf)) this._filePpf.set(it._uid, Number(it.ppf));
+        if (!isPpf(it.ppf)) {
           // Then the scale words the shape recorded when it was drawn, and
           // only then the sheet (desktop _framing_ppf: stamp, words, sheet).
           // The sheet's scale may have been changed since this shape was
           // drawn, and a sheet change must not re-measure it: a crossed
           // outline (value 0) cannot be inverted, but its '1/4"' still says
-          // what it was drawn at.
-          const recovered = recoverPpf(it) ?? ppfOfScaleLabel(it.scale, this.dpi);
+          // what it was drawn at. Only a figure that is a scale counts: a 0
+          // from '0.0 px/ft' is no answer (desktop `if v:`), and taking it
+          // would mark the shape recovered and draw it at DEFAULT_PPF.
+          const found = recoverPpf(it) ?? ppfOfScaleLabel(it.scale, this.dpi);
+          const recovered = Number.isFinite(found) && found > 0 ? found : null;
           it.ppf = recovered ?? pagePpf;
           it.ppf_recovered = recovered != null;
           if (!it.scale) it.scale_label = scaleLabelFor(it.ppf, this.dpi);
@@ -484,7 +492,7 @@ export class Project extends EventTarget {
     let created = null;
     this.transact(label, () => {
       const list = this.itemsOn(pageKey);
-      const ppf = Number(item.ppf) > 0 ? Number(item.ppf) : this.pagePpf(pageKey);
+      const ppf = isPpf(item.ppf) ? Number(item.ppf) : this.pagePpf(pageKey);
       created = {
         _uid: newId('m'),
         visible: true,

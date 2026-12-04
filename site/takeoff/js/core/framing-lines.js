@@ -22,7 +22,7 @@
 // boxes once for the whole job (framing.pool_boxes, the desktop's
 // _counted_box_of / _job_boxes / _count_words).
 
-import { pyFixed, pyIntStr, pyRoundInt, pyStrFloat } from './pyformat.js';
+import { pyFixed, pyG, pyIntStr, pyRound, pyRoundInt, pyStrFloat } from './pyformat.js';
 
 // ── Python's string rules, where they differ from JavaScript's ──────────
 
@@ -217,16 +217,38 @@ function isOldSolidHeader(role) {
   return false;
 }
 
+/** framing.EXCLUDED_MARK: written in every 'Do not include' list the
+ *  desktop saves since its round 10 (3.09). A list without it was saved
+ *  before round 9 knew a hanger line of several purposes. */
+export const EXCLUDED_MARK = 'rule:parts r10';
+/** framing.LINE_OUT_PREFIX: "line:<identity>", leave out WHOLE a line of
+ *  several purposes whose own identity this is. */
+export const LINE_OUT_PREFIX = 'line:';
+
+/** framing.is_plain_role: an identity of what a line is for -- not the
+ *  list's mark and not a whole-line identity. */
+export function isPlainRole(r) {
+  const s = pyTruthy(r) ? pyStr(r) : '';
+  return !!s && s !== EXCLUDED_MARK && !s.startsWith(LINE_OUT_PREFIX);
+}
+
 /**
  * framing.roles_of WITHOUT the answers: an old solid-header identity is read
  * as the desktop reads it when it has no answers to go by (the header marked
- * on its opening). Reading it from the answers needs the wall engine.
+ * on its opening). Reading it from the answers needs the wall engine. The
+ * round-10 mark and a whole-line identity are kept as they are (the inner
+ * identity migrated), as there. Never written back: the web keeps a stored
+ * list exactly as it was saved.
  */
 export function rolesOf(roles) {
   const out = [];
   for (const r of Array.isArray(roles) ? roles : []) {
     if (!pyTruthy(r)) continue;
-    const ms = isOldSolidHeader(r) ? [MARKED_SOLID_HEADER] : [migrateRole(r)];
+    const s = pyStr(r);
+    let ms;
+    if (s === EXCLUDED_MARK) ms = [s];
+    else if (s.startsWith(LINE_OUT_PREFIX)) ms = [LINE_OUT_PREFIX + migrateRole(s.slice(LINE_OUT_PREFIX.length))];
+    else ms = isOldSolidHeader(r) ? [MARKED_SOLID_HEADER] : [migrateRole(r)];
     for (const m of ms) if (m && !out.includes(m)) out.push(m);
   }
   return out;
@@ -343,6 +365,166 @@ export function countWords(n) {
   n = Number(n || 0);
   if (Math.abs(n - pyRoundInt(n)) < 1e-9) return pyIntStr(pyRoundInt(n), true);
   return pyFixed(n, 2, true);
+}
+
+// ── the price of ONE BOX on a counted line (desktop 3.09) ────────────────
+//
+// His decision 2026-12-01: a counted nail or screw line is priced by the
+// box. The line still STORES its price per nail (box price / box size), so
+// its count x its price is the item's share of a box -- in 3.08, here and
+// on the desktop alike, the item's money is unchanged. What changes is the
+// job's box lines: they charge WHOLE boxes at the box price, and say why
+// that is more than the items' shares add up to.
+
+/** Python float(v) of a stored value, or NaN where float() would raise. */
+function pyFloat(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v !== 'string') return NaN;
+  const s = pyStrip(v).replace(/_/g, '');
+  if (/^[+-]?(inf|infinity)$/i.test(s)) return s.startsWith('-') ? -Infinity : Infinity;
+  if (/^[+-]?nan$/i.test(s)) return NaN;
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
+  return Number(s);
+}
+
+/** The price of ONE BOX on a counted nail or screw line, else 0 (desktop
+ *  _counted_box_price): the stored per-nail price x the box size. */
+export function countedBoxPrice(ai) {
+  const per = countedBoxOf(ai);
+  if (!per) return 0;
+  const uc = pyFloat(ai.unit_cost || 0);
+  if (Number.isNaN(uc)) return 0;
+  return uc > 0 ? pyRound(uc * per, 6) : 0;
+}
+
+/** The desktop's _box_price_words: '$45.00 per box of 5,000'. */
+export function boxPriceWords(price, per) {
+  return `$${pyFixed(Number(price || 0), 2, true)} per box of ${countWords(per)}`;
+}
+
+/** A product's name as the job's boxes key it: " ".join(name.split()).lower(). */
+export function boxProductKey(name) {
+  return pySplit(orBlank(name)).join(' ').toLowerCase();
+}
+
+/** The desktop's shelf of box sizes (framing.BOX), by catalog code. */
+export const SHELF_BOX = Object.freeze({
+  GN16D: 2500, GN8D: 5000, PPN112: 3000, N10: 550,
+  S16D25: 1375, S16DG: 1125, SDS25212: 100, SDWS22312: 50,
+  SDWS22500: 50, DECK212: 450, DECK3: 300, HFCLIP: 90,
+  CDSCRW: 350, CRN114: 7200,
+});
+
+const CAT_BOX_SIZE_RES = [/(\d[\d,]*)\s*-?\s*ct\b/i, /\bbox\s*\/\s*(\d[\d,]*)/i,
+  /\bbox of (\d[\d,]*)/i, /(\d[\d,]*)\s*-?\s*pack\b/i, /\((\d[\d,]*)\)/];
+
+/** How many pieces are in one box of a catalog row (desktop
+ *  _catalog_box_size): the shelf's size for its code, else what its name
+ *  says ("5000ct", "box/250", "(1,000)"), else 0 (not known). */
+export function catalogBoxSize(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return 0;
+  const code = pyStrip(pyTruthy(row.code) ? pyStr(row.code) : '');
+  if (code && Object.prototype.hasOwnProperty.call(SHELF_BOX, code)) return SHELF_BOX[code];
+  const nm = pyTruthy(row.name) ? pyStr(row.name) : '';
+  for (const rx of CAT_BOX_SIZE_RES) {
+    const mt = rx.exec(nm);
+    if (mt) {
+      const n = Number(mt[1].replace(/,/g, ''));
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The desktop's _job_box_money: counted lines [name, box size, count, box
+ * price, the line's own money] -> poolBoxes' records (pooled by name and
+ * box size), each with the money of the WHOLE boxes: price (the box price;
+ * where his lines disagree, their average weighted by count, the prices
+ * listed in `prices`), money (boxes x price), share (what the lines carry,
+ * each its count's share of a box) and unpriced (lines with no price; the
+ * boxes still hold their nails, at the others' price).
+ */
+export function jobBoxMoney(counted) {
+  const recs = poolBoxes((counted || []).map(([n, per, c]) => [n, per, c]));
+  const keyOf = (name, per) => `${pySplit(orBlank(name)).join(' ').toLowerCase()}\x00${per}`;
+  const index = new Map(recs.map(r => [keyOf(r.name, Number(r.per_box)), r]));
+  for (const r of recs) {
+    Object.assign(r, { price: 0, money: 0, share: 0, unpriced: 0, prices: [], _w: 0, _c: 0 });
+  }
+  for (const [name, per0, count0, bp0, money0] of counted || []) {
+    const per = pyFloat(per0 || 0);
+    if (Number.isNaN(per)) continue;
+    const r = index.get(keyOf(name, per));
+    if (!r) continue;
+    r.share += Number(money0 || 0);
+    const bp = Number(bp0 || 0);
+    const count = Number(count0 || 0);
+    if (bp > 0) {
+      if (r.prices.every(x => Math.abs(bp - x) > 0.005)) r.prices.push(bp);
+      r._w += bp * count;
+      r._c += count;
+      if (!r.price) r.price = bp;
+    } else {
+      r.unpriced += 1;
+    }
+  }
+  for (const r of recs) {
+    if (r.prices.length > 1 && r._c > 0) r.price = pyRound(r._w / r._c, 2);
+    r.money = pyRound(r.boxes * r.price, 2);
+    delete r._w;
+    delete r._c;
+  }
+  return recs;
+}
+
+/**
+ * The desktop's _job_box_said: one plain sentence for a total that charges
+ * the job's whole boxes while the items above it carry their share -- why
+ * the two differ. `away`: the part of the items' share sitting under items
+ * of another section (`awayName`, 'LABOR'), charged here instead. `older`:
+ * {product name, lower case: boxes} that items not counting their nails
+ * buy on their own box lines on the same report. '' when no money.
+ */
+export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
+  const money = recs.reduce((s, r) => s + r.money, 0);
+  if (!(money > 0)) return '';
+  const share = recs.reduce((s, r) => s + r.share, 0);
+  const boxes = recs.reduce((s, r) => s + (r.money > 0 ? r.boxes : 0), 0);
+  const $ = v => `$${pyFixed(v, 2, true)}`;
+  let s = `Nails and screws: ${pyG(boxes)} box${boxes !== 1 ? 'es' : ''} for the counted `
+    + `nails and screws on this report, ${$(money)} at the box price. The items' `
+    + `own lines carry ${$(share)} of it`;
+  if (away > 0.004 && awayName) {
+    s += ` (${$(away)} of it under ${awayName} items, charged here and not `
+      + `in the ${awayName} total)`;
+  }
+  s += ", each its own count's share of a box";
+  const rest = pyRound(money - share, 2);
+  if (rest > 0.004) {
+    s += `; the other ${$(rest)} is the part of the last box no item on this `
+      + 'report uses'
+      + (recs.some(r => r.unpriced) ? ' and the nails on lines with no price' : '');
+  }
+  s += '.';
+  let more = 0;
+  for (const r of recs) {
+    const k = boxProductKey(r.name);
+    const o = older || {};
+    more += Number((Object.prototype.hasOwnProperty.call(o, k) ? o[k] : 0) || 0);
+  }
+  if (more > 0) {
+    s += ` Items that do not count their nails buy ${countWords(more)} more `
+      + `box${Math.abs(more - 1) > 1e-9 ? 'es' : ''} of these on their own box lines, `
+      + 'in their own money.';
+  }
+  for (const r of recs.filter(x => x.prices.length > 1)) {
+    s += ` ${r.name}: box prices differ on its lines (`
+      + r.prices.map($).join(', ')
+      + `), so its boxes are charged at their average by count, ${$(r.price)}.`;
+  }
+  return s;
 }
 
 // ── a floor drawn as several rooms ───────────────────────────────────────
