@@ -11,6 +11,7 @@ import { UNIT_CODES, UNITS, parseFeet, formatFtIn, DISTANCE_PRECISIONS } from '.
 import { TILE_PATTERNS, TILE_SIZE_PRESETS, tilePatternWaste } from '../tools/controller.js';
 import { classChoicesFrom, classClean, classNameProblem } from '../core/classify.js';
 import { pyFixed, pyIntStr } from '../core/pyformat.js';
+import { isLaborCost } from '../core/framing-lines.js';
 
 const host = () => document.getElementById('modal');
 
@@ -217,13 +218,17 @@ function near(a, b) {
 }
 
 function costRadios(current = 'material') {
+  // the item's own cost type read by the one rule (isLaborCost): 'Labor' or
+  // ' LABOR ' ticks Labor, anything else Material -- never no tick at all,
+  // which saved a labor item as material
+  const ticked = isLaborCost(current) ? 'labor' : 'material';
   const wrap = el('div', 'radio-row');
   const mk = (v, label) => {
     const l = el('label');
     const r = input('', 'radio');
     r.name = 'costType';
     r.value = v;
-    r.checked = current === v;
+    r.checked = ticked === v;
     l.appendChild(r);
     l.appendChild(el('span', null, label));
     wrap.appendChild(l);
@@ -285,7 +290,7 @@ export function askItem(opts = {}) {
         select(DISTANCE_PRECISIONS, ex.precision || '1/2'));
     }
 
-    const costType = field(form, 'Type', costRadios(ex.cost_type || 'material'));
+    const costType = field(form, 'Type', costRadios(ex.cost_type));
     const unitCost = field(form, 'Unit cost',
       input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
     const colorPick = field(form, 'Colour', swatches(ex.color || color));
@@ -367,7 +372,7 @@ export function askSlopeRoof({ flatArea, suggestedName = '', color, existing = n
     const cat = field(form, 'Group / Trade',
       combo(ex.category || 'Roofing', classChoices('category'), 'catPresets2'));
     const sub = field(form, 'Sub-group', input(ex.sub_category || ''));
-    const costType = field(form, 'Type', costRadios(ex.cost_type || 'material'));
+    const costType = field(form, 'Type', costRadios(ex.cost_type));
     const unitCost = field(form, 'Unit cost',
       input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
     const colorPick = field(form, 'Colour', swatches(ex.color || color));
@@ -475,7 +480,7 @@ export function askTile(setup) {
       combo(ex.floor_level || '', classChoices('floor_level'), 'floorPresets3'));
     const cat = field(form, 'Group / Trade',
       combo(ex.category || 'Flooring', classChoices('category'), 'catPresets3'));
-    const costType = field(form, 'Type', costRadios(ex.cost_type || 'material'));
+    const costType = field(form, 'Type', costRadios(ex.cost_type));
     const unitCost = field(form, 'Unit cost',
       input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
     const colorPick = field(form, 'Colour', swatches(ex.color || setup.color));
@@ -626,7 +631,7 @@ export function askStandalone(existing = null) {
     const cat = field(form, 'Group / Trade',
       combo(ex.category || '', classChoices('category'), 'catPresets5'));
     const sub = field(form, 'Sub-group', input(ex.sub_category || ''));
-    const costType = field(form, 'Type', costRadios(ex.cost_type || 'material'));
+    const costType = field(form, 'Type', costRadios(ex.cost_type));
     const unitCost = field(form, 'Unit cost',
       input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
     const colorPick = field(form, 'Colour', swatches(ex.color || null));

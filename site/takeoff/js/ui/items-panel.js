@@ -10,10 +10,10 @@
 // item sits is exactly how items go missing from an estimate.
 
 import {
-  valueString, notesWithPurpose, displayName, itemUnit, expandAssembly,
+  valueString, notesWithPurpose, displayName, itemUnit,
 } from '../core/measure.js';
 import { GROUP_HUES, mix, itemColor, hex } from '../render/theme.js';
-import { unitTotals } from './report-html.js';
+import { unitTotals, moneyShows } from './report-html.js';
 import { reportQty } from '../core/measure.js';
 import { STANDALONE_PAGE } from '../core/takeoff-file.js';
 import {
@@ -32,8 +32,8 @@ import {
   inTakeoffList, WEB_TAKEOFF, hasOtherTakeoffs, takeoffListLabel, takeoffsSaid,
 } from '../core/takeoff-lists.js';
 import { pyFixed } from '../core/pyformat.js';
-import { itemCost } from '../core/measure.js';
-import { isApplied } from '../core/framing-lines.js';
+import { isApplied, isLaborCost } from '../core/framing-lines.js';
+import { footMoney } from './reports.js';
 
 /** Item types the panel never lists — rulers, markup and Group containers. */
 const EXCLUDED = new Set(['distance', 'textnote', 'page_ref', 'pitch', 'ref_distance', 'group']);
@@ -463,7 +463,7 @@ export class ItemsPanel extends EventTarget {
         // always list what is in the project even when it is filtered out.
         if (!floorsAll.includes(fl)) floorsAll.push(fl);
         if (!catsAll.includes(cat)) catsAll.push(cat);
-        if (this.costFilter !== 'all' && (m.cost_type || 'material') !== this.costFilter) continue;
+        if (this.costFilter !== 'all' && (isLaborCost(m.cost_type) ? 'labor' : 'material') !== this.costFilter) continue;
         if (this.floorFilter !== null && fl !== this.floorFilter) continue;
         if (this.groupFilter !== null && cat !== this.groupFilter) continue;
         all.push([Number(key), m]);
@@ -480,7 +480,7 @@ export class ItemsPanel extends EventTarget {
       for (const m of p.measurements[key]) {
         if (m.type !== 'group' || m.group_child) continue;
         if (!inList(m)) continue;             // another takeoff's Group
-        if (this.costFilter !== 'all' && (m.cost_type || 'material') !== this.costFilter) continue;
+        if (this.costFilter !== 'all' && (isLaborCost(m.cost_type) ? 'labor' : 'material') !== this.costFilter) continue;
         if (this.floorFilter !== null && classStrip(m.floor_level) !== this.floorFilter) continue;
         if (this.groupFilter !== null && classStrip(m.category) !== this.groupFilter) continue;
         boxes.push(m);
@@ -1107,7 +1107,7 @@ export class ItemsPanel extends EventTarget {
     const nm = document.createElement('div');
     nm.className = 'nm';
     const badge = document.createElement('span');
-    const labor = (m.cost_type || 'material') === 'labor';
+    const labor = isLaborCost(m.cost_type);
     badge.className = `badge ${labor ? 'L' : 'M'}`;
     badge.textContent = labor ? 'L' : 'M';
     badge.title = labor ? 'Labor item' : 'Material item';
@@ -1295,20 +1295,24 @@ export class ItemsPanel extends EventTarget {
     // — only `value` — so passing them straight in totalled nothing but the
     // hand-added standalone items.
     const totals = unitTotals(items.map(m => reportQty(m)).filter(Boolean));
-    // The money is what the reports add (collectItems, the desktop Report
-    // Center's _collect): each item's own line by their rule (itemCost: a
-    // count by its points, an array by its whole dots, every pin -- a
-    // partition and a header too -- as one, an item on no sheet by its typed
-    // quantity) and its materials -- none of either for a kind the reports do
-    // not list (no quantity: a pitch).
-    let cost = 0;
-    for (const m of items) {
-      if (!reportQty(m)) continue;
-      cost += itemCost(m);
-      for (const line of expandAssembly(m)) cost += line.cost;
-    }
+    // The money is the Estimate Summary's GRAND TOTAL over these items
+    // (reports.js footMoney, over the job's nail plan): each item's own line by the
+    // reports' rule (itemCost: a count by its points, an array by its whole
+    // dots, every pin -- a partition and a header too -- as one, an item on
+    // no sheet by its typed quantity) and its materials, counted nails and
+    // screws as the whole boxes the job buys -- none of either for a kind the
+    // reports do not list (no quantity: a pitch). Adding each counted line's
+    // share of a box said $770 where the Estimate said $813.00.
+    // The pool plan is asked of this rebuild's own counting model (made at
+    // the top of refresh(), in the same synchronous call, from this project's
+    // store as it stands -- and the model holds the store, it caches nothing),
+    // not of a second model made for the footer.
+    const cost = footMoney(this.project, items, this._model);
     const nc = left ? `   ·   ${left} not counted` : '';
-    this.footEl.textContent = lead + (cost > 0
+    // ...and printed when the Estimate's GRAND TOTAL prints it: whenever it
+    // is not zero to the cent, a credit too (the estimator's decision
+    // 2026-12-05) -- "$-250"
+    this.footEl.textContent = lead + (moneyShows(cost)
       ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
       : `${items.length} items   ·   ${totals}${nc}`);
     const why = left
@@ -1379,10 +1383,17 @@ function gutterEl(tree, color) {
   return el;
 }
 
-/** The footer's whole dollars (web-only: the desktop's list has no footer), rounded as Python rounds. */
+/**
+ * The footer's whole dollars (web-only: the desktop's list has no footer),
+ * rounded as Python rounds -- and the cents of an amount under half a dollar
+ * either way, which in whole dollars read "$0" or "$-0" (3.11 review: a job
+ * whose GRAND TOTAL is $-0.40 printed "$-0").
+ */
 function money(v) {
-  const n = Number(v);
-  return `$${pyFixed(Number.isNaN(n) ? 0 : n, 0, true)}`;
+  let n = Number(v);
+  if (Number.isNaN(n)) n = 0;
+  const whole = pyFixed(n, 0, true);
+  return `$${whole === '0' || whole === '-0' ? pyFixed(n, 2, true) : whole}`;
 }
 
 export { STANDALONE_PAGE };

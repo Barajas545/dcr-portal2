@@ -337,26 +337,296 @@ export function ceilInt(x) {
   return Math.ceil(x);
 }
 
-/** framing.pool_boxes: entries [name, box size, count] -> one record per
- *  product (name + box size), first-seen order. */
-export function poolBoxes(entries) {
-  const out = [];
-  const index = new Map();
-  for (const [name, per0, count0] of entries || []) {
-    const per = Number(per0 || 0);
-    const count = Number(count0 || 0);
-    if (!Number.isFinite(per) || !Number.isFinite(count) || per <= 0) continue;
-    const k = `${pySplit(orBlank(name)).join(' ').toLowerCase()}\x00${per}`;
-    let r = index.get(k);
-    if (!r) {
-      r = { name: pyStrip(orBlank(name)), per_box: per, count: 0, boxes: 0, lines: 0 };
-      index.set(k, r);
-      out.push(r);
-    }
-    r.count += count;
-    r.lines += 1;
+// ── the job's boxes (desktop 3.10: framing.pool_boxes) ───────────────────
+//
+// His answers 2026-12-03: lines of different NAMES share the job's boxes
+// only when they are one nail, in one box size, at one box price to the
+// cent (or with no price on any of their lines), and -- decided ONCE over
+// the whole job (pool_plan) -- one cost type. Against 3.09 the job's boxes
+// and their money can only go down or stay. Every function here is a port
+// of the framing.py / pdf_fast_viewer.py function of the same name, and
+// tests/framing-lines.mjs runs both over the desktop's own 6,000 random
+// jobs.
+
+/**
+ * Python's sum() of floats (3.12 and later): the first one added to the
+ * int 0 plainly, every later one with the bits it loses carried
+ * (Neumaier) and added back at the end. A running `+` can end a bit away.
+ */
+export function pyFloatSum(values) {
+  let hi = 0;
+  let lo = 0;
+  let first = true;
+  for (const v of values) {
+    const x = Number(v);
+    if (first) { hi += x; first = false; continue; }
+    const t = hi + x;
+    if (Math.abs(hi) >= Math.abs(x)) lo += (hi - t) + x;
+    else lo += (x - t) + hi;
+    hi = t;
   }
-  for (const r of out) r.boxes = r.count > 0 ? ceilInt(r.count / r.per_box) : 0;
+  return lo && Number.isFinite(lo) ? hi + lo : hi;
+}
+
+/** Python float(v) of a value that may be anything, or undefined where
+ *  float() would raise (a 'nan' text is NaN, as there). */
+function pyFloatOr(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v !== 'string') return undefined;
+  const n = pyFloat(v);
+  if (Number.isNaN(n) && !/^[+-]?nan$/i.test(pyStrip(v))) return undefined;
+  return n;
+}
+
+/** float(x or 0.0), or undefined where float() would raise. */
+export const pyFloat0 = v => pyFloatOr(pyTruthy(v) ? v : 0);
+
+/** " ".join(str(s or "").split()).lower() */
+const lowName = s => pySplit(orBlank(s)).join(' ').toLowerCase();
+
+/** framing.nail_identity: what nail or screw a line buys, whatever he
+ *  named it -- 'code:GN16D', else 'name:<the engine's name>'. */
+export function nailIdentity(ai) {
+  if (!ai || typeof ai !== 'object' || Array.isArray(ai)) return '';
+  const parts = lineKey(ai).split('|');
+  const code = parts.length > 1 ? pyStrip(parts[1]) : '';
+  if (code && code.toLowerCase() !== 'none') return `code:${code.toUpperCase()}`;
+  return `name:${pySplit(parts[0]).join(' ').toLowerCase()}`;
+}
+
+/** framing.QTY_FROM_COUNT_KEY: on a box line whose typed boxes came back
+ *  from the count he typed over its counted line when he unticked 'Count
+ *  nails and screws' (desktop 3.10): {"count", "boxes"[, "per_unit",
+ *  "value"]}. The iPad never makes it; it keeps it as saved, and drops it
+ *  when he types over the line (assemblies.mergeEdit). */
+export const QTY_FROM_COUNT_KEY = 'box_qty_from_count';
+
+/** framing.box_price_cents: 4500 for $45.00, or null (no price, or not a
+ *  whole number of cents). */
+export function boxPriceCents(bp) {
+  const f = pyFloat0(bp);
+  if (f === undefined || !(f > 0 && f < 1e12)) return null;
+  const c = pyRoundInt(f * 100);
+  return Math.abs(f * 100 - c) < 1e-6 ? c : null;
+}
+
+/**
+ * THE cost type rule (the estimator's decision of 2026-12-05): an item or a
+ * line is LABOR when its cost_type is 'labor' in any capitalization, spaces
+ * around it trimmed ('Labor', ' LABOR '); everything else -- blank, missing,
+ * 'material', anything else a file holds -- is MATERIAL. Every web reader of
+ * cost_type asks this one function (reports, exports, the box pool, the Items
+ * list, the forms), so one item is never LABOR on one screen and MATERIAL on
+ * another. A READER only: what the web writes is never rewritten by it.
+ *
+ * (The desktop 3.10 reads 'labor' alone and leaves any other text out of
+ * both report sections; the desktop 3.11 follows this rule.)
+ */
+export function isLaborCost(v) {
+  return typeof v === 'string' && pyStrip(v).toLowerCase() === 'labor';
+}
+
+/** An entry's cost type as the job's boxes keep lines apart by it: 'labor'
+ *  or 'material', by the one rule (isLaborCost). */
+function poolCtype(e) {
+  return isLaborCost(e.length > 6 ? e[6] : null) ? 'labor' : 'material';
+}
+
+const atomKey = (low, per) => `${low}\x00${per}`;
+
+/** framing._pool_atoms: step 1, lines of one NAME and box size, as 3.09. */
+function poolAtoms(entries) {
+  const atoms = [];
+  const index = new Map();
+  for (const e of entries || []) {
+    if (!Array.isArray(e) || e.length < 3) continue;
+    const nail = e.length > 3 ? e[3] : null;
+    const bp = pyFloat0(e.length > 4 ? e[4] : 0);
+    const own = pyFloat0(e.length > 5 ? e[5] : 0);
+    const per = pyFloat0(e[1]);
+    const count = pyFloat0(e[2]);
+    if (bp === undefined || own === undefined || per === undefined || count === undefined) continue;
+    if (per <= 0) continue;
+    const shown = pyStrip(orBlank(e[0]));
+    const low = pySplit(shown).join(' ').toLowerCase();
+    const k = atomKey(low, per);
+    let a = index.get(k);
+    if (!a) {
+      a = { name: shown, names: [], low, per_box: per, count: 0, boxes: 0, lines: 0, nails: [],
+        price: 0, prices: [], money: 0, share: 0, unpriced: 0, cents: new Set(), ctypes: [],
+        _w: 0, _c: 0 };
+      index.set(k, a);
+      atoms.push(a);
+    }
+    if (shown && !a.names.length) a.names.push(shown);
+    const nl = orBlank(nail);
+    if (!a.nails.includes(nl)) a.nails.push(nl);
+    const ct = poolCtype(e);
+    if (!a.ctypes.includes(ct)) a.ctypes.push(ct);
+    a.count += count;
+    a.lines += 1;
+    a.share += own;
+    if (bp > 0) {
+      if (a.prices.every(x => Math.abs(bp - x) > 0.005)) a.prices.push(bp);
+      a._w += bp * count;
+      a._c += count;
+      if (!a.price) a.price = bp;
+      a.cents.add(boxPriceCents(bp));
+    } else {
+      a.unpriced += 1;
+    }
+  }
+  for (const a of atoms) {
+    a.boxes = a.count > 0 ? ceilInt(a.count / a.per_box) : 0;
+    if (a.prices.length > 1 && a._c > 0) a.price = pyRound(a._w / a._c, 2);
+    a.money = pyRound(a.boxes * a.price, 2);
+  }
+  return atoms;
+}
+
+/** framing._atom_alone: why a product keeps its own boxes ([] for none). */
+function atomAlone(a, withCtype) {
+  const why = [];
+  if (a.nails.length !== 1 || !a.nails[0]) why.push(['nails']);
+  if (a.prices.length > 1) why.push(['mixed', [...a.prices]]);
+  else if (a.cents.has(null)) why.push(['cents', a.prices.length ? a.prices[0] : a.price]);
+  if (withCtype && a.ctypes.length > 1) why.push(['ctype', [...a.ctypes]]);
+  return why;
+}
+
+const firstOf = set => set.values().next().value;
+
+/**
+ * framing.pool_plan: which products may share boxes with other names of
+ * their nail, decided ONCE over every counted line of the job. A Map
+ * (lower-case name + box size) -> {key: [nail, box size, cents or
+ * 'unpriced', cost type] or null, why, prices, ctypes}.
+ */
+export function poolPlan(entries) {
+  const plan = new Map();
+  for (const a of poolAtoms(entries)) {
+    const why = atomAlone(a, true);
+    let key = null;
+    if (!why.length) {
+      const cents = a.cents.size ? firstOf(a.cents) : 'unpriced';
+      key = [a.nails[0], a.per_box, cents, a.ctypes[0]];
+    }
+    plan.set(atomKey(a.low, a.per_box), { key, why, prices: [...a.prices], ctypes: [...a.ctypes] });
+  }
+  return plan;
+}
+
+/**
+ * framing.pool_boxes: the job's boxes, and their money -- entries [name,
+ * box size, count, nail, box price, the line's own money, cost type] ->
+ * one record per product (first-seen order): name, names, key, nail,
+ * ctype, older_key, per_box, count, boxes, lines, price, prices, money,
+ * share, unpriced, atoms, why, apart. `plan`: poolPlan over every counted
+ * line of the job (null: decided over `entries` alone).
+ */
+export function poolBoxes(entries, plan = null) {
+  const atoms = poolAtoms(entries);
+  const groups = [];
+  const gindex = new Map();
+  atoms.forEach((a, i) => {
+    const nail = a.nails.length === 1 ? a.nails[0] : '';
+    a.nail = nail;
+    a.ctype = a.ctypes.length === 1 ? a.ctypes[0] : '';
+    let why = atomAlone(a, plan !== null);
+    let jk = null;
+    if (plan !== null) {
+      const pr = plan.get(atomKey(a.low, a.per_box));
+      if (pr === undefined) {
+        // a line the job's plan has not seen: kept alone, as 3.09 boxed it
+        if (!why.length) why = [['unseen']];
+      } else {
+        jk = pr.key ?? null;
+        for (const w of pr.why || []) {
+          if (why.every(x => w[0] !== x[0])) why.push([...w, 'job']);
+        }
+      }
+    }
+    a.why = why;
+    a._jk = jk;
+    let mk;
+    if (why.length) mk = ['alone', i];
+    else if (!a.cents.size) mk = [nail, a.per_box, 'unpriced', jk];
+    else mk = [nail, a.per_box, firstOf(a.cents), jk];
+    a._mk = mk;
+    const gk = JSON.stringify(mk);
+    let g = gindex.get(gk);
+    if (!g) {
+      g = [];
+      gindex.set(gk, g);
+      groups.push(g);
+    }
+    g.push(a);
+  });
+  const out = [];
+  for (const g of groups) {
+    const first = g[0];
+    const mk = first._mk;
+    const names = [];
+    for (const a of g) {
+      for (const x of a.names) {
+        if (names.every(y => pySplit(y).join(' ').toLowerCase() !== pySplit(x).join(' ').toLowerCase())) {
+          names.push(x);
+        }
+      }
+    }
+    const nail = first.nail;
+    const r = {
+      name: first.name, names, nail, ctype: first.ctype,
+      key: mk[0] !== 'alone'
+        ? `nail:${mk[0]}|${pyStrFloat(mk[1])}|${mk[2]}${mk[3] ? `|${mk[3][3]}` : ''}`
+        : `name:${first.low}`,
+      older_key: nail || `name:${first.low}`,
+      per_box: first.per_box,
+      count: pyFloatSum(g.map(a => a.count)),
+      lines: g.reduce((n, a) => n + a.lines, 0),
+      share: pyFloatSum(g.map(a => a.share)),
+      unpriced: g.reduce((n, a) => n + a.unpriced, 0),
+      why: [...first.why],
+      _jk: first._jk,
+      atoms: g.map(a => ({ name: a.name, names: [...a.names], per_box: a.per_box, count: a.count,
+        lines: a.lines, boxes: a.boxes, price: a.price, prices: [...a.prices], money: a.money })),
+      apart: [],
+    };
+    if (g.length === 1) {
+      Object.assign(r, { boxes: first.boxes, price: first.price, prices: [...first.prices],
+        money: first.money });
+    } else {
+      r.boxes = r.count > 0 ? ceilInt(r.count / r.per_box) : 0;
+      r.price = mk[2] !== 'unpriced' ? mk[2] / 100 : 0;
+      r.prices = r.price > 0 ? [r.price] : [];
+      r.money = pyRound(r.boxes * r.price, 2);
+    }
+    out.push(r);
+  }
+  // ...and what keeps two products of one nail apart: said by the reports
+  const r2 = ps => ps.map(p => pyRound(p, 2));
+  for (const r of out) {
+    if (!r.nail) continue;
+    for (const o of out) {
+      if (o === r || o.nail !== r.nail || Math.abs(o.per_box - r.per_box) > 1e-9) continue;
+      let pair = '';
+      if (!r.why.length && !o.why.length) {
+        const rk = r._jk;
+        const ok = o._jk;
+        const here = JSON.stringify(r2(r.prices)) !== JSON.stringify(r2(o.prices));
+        if (r.ctype !== o.ctype || (rk && ok && rk[3] !== ok[3])) pair = 'ctype';
+        else if (here && (!r.prices.length) !== (!o.prices.length)) pair = 'unpriced';
+        else if (here) pair = 'price';
+        else if (rk && ok && ((rk[2] === 'unpriced') !== (ok[2] === 'unpriced'))) pair = 'unpriced_job';
+        else pair = 'price_job';
+      }
+      r.apart.push({ names: o.names.length ? [...o.names] : [o.name], price: o.price,
+        prices: [...o.prices], unpriced_only: !o.prices.length, ctype: o.ctype,
+        why: [...o.why], pair });
+    }
+  }
+  for (const r of out) delete r._jk;
   return out;
 }
 
@@ -437,46 +707,209 @@ export function catalogBoxSize(row) {
   return 0;
 }
 
-/**
- * The desktop's _job_box_money: counted lines [name, box size, count, box
- * price, the line's own money] -> poolBoxes' records (pooled by name and
- * box size), each with the money of the WHOLE boxes: price (the box price;
- * where his lines disagree, their average weighted by count, the prices
- * listed in `prices`), money (boxes x price), share (what the lines carry,
- * each its count's share of a box) and unpriced (lines with no price; the
- * boxes still hold their nails, at the others' price).
- */
-export function jobBoxMoney(counted) {
-  const recs = poolBoxes((counted || []).map(([n, per, c]) => [n, per, c]));
-  const keyOf = (name, per) => `${pySplit(orBlank(name)).join(' ').toLowerCase()}\x00${per}`;
-  const index = new Map(recs.map(r => [keyOf(r.name, Number(r.per_box)), r]));
-  for (const r of recs) {
-    Object.assign(r, { price: 0, money: 0, share: 0, unpriced: 0, prices: [], _w: 0, _c: 0 });
+/** framing._pool_rows: the reports' counted lines [name, box size, count,
+ *  box price, the line's own money, nail, cost type] in pool_boxes' shape. */
+export function poolRows(counted) {
+  return (counted || []).map(x0 => {
+    const x = [...x0];
+    while (x.length < 7) x.push(null);
+    return [x[0], x[1], x[2], x[5], x[3], x[4], x[6]];
+  });
+}
+
+/** The desktop's _job_pool_plan: which names of one nail may share their
+ *  boxes, decided ONCE over the job's counted lines (reports' shape). */
+export function jobPoolPlan(counted) {
+  try {
+    return poolPlan(poolRows(counted));
+  } catch {
+    return null;
   }
-  for (const [name, per0, count0, bp0, money0] of counted || []) {
-    const per = pyFloat(per0 || 0);
-    if (Number.isNaN(per)) continue;
-    const r = index.get(keyOf(name, per));
-    if (!r) continue;
-    r.share += Number(money0 || 0);
-    const bp = Number(bp0 || 0);
-    const count = Number(count0 || 0);
-    if (bp > 0) {
-      if (r.prices.every(x => Math.abs(bp - x) > 0.005)) r.prices.push(bp);
-      r._w += bp * count;
-      r._c += count;
-      if (!r.price) r.price = bp;
-    } else {
-      r.unpriced += 1;
+}
+
+/**
+ * THE job's boxes and their money (the desktop's _job_box_money): the one
+ * function every reader that boxes the job's counted nails and screws goes
+ * through -- the Quantity Summary, the Estimate / Material Takeoff totals
+ * and their sentence, the Material List's nails band, the workbook.
+ * counted: [name, box size, count, box price, the line's own money, nail,
+ * cost type]; plan: jobPoolPlan over the WHOLE job (null: decided over
+ * `counted` alone). One record per product (poolBoxes).
+ */
+export function jobBoxMoney(counted, plan = null) {
+  return poolBoxes(poolRows(counted), plan);
+}
+
+/** The desktop's _pool_key: the key a line is pooled under -- its nail,
+ *  else 'name:' and its name. */
+export function poolKey(name, nail) {
+  return nail ? pyStr(nail) : `name:${lowName(name)}`;
+}
+
+const $2 = v => `$${pyFixed(Number(v), 2, true)}`;
+
+/** The desktop's _pooled_names_words: '' for a product of one name; else
+ *  'one nail under 2 names at one box price, boxed together ("A" and "B")'. */
+export function pooledNamesWords(r) {
+  const names = ((r || {}).names || []).map(x => pyStr(x));
+  if (names.length < 2) return '';
+  const shown = names.slice(0, 4).map(x => `“${x}”`)
+    .concat(names.length > 4 ? [`${names.length - 4} more`] : []);
+  const priced = Number((r || {}).price || 0) > 0;
+  return `one nail under ${names.length} names${priced ? ' at one box price' : ' with no price'}`
+    + `, boxed together (${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]})`;
+}
+
+/** The desktop's _box_money_said: '$45.00', or every digit of a price that
+ *  is not a whole number of cents ('$14.9625'). */
+export function boxMoneySaid(p) {
+  p = Number(p || 0);
+  const c = pyRoundInt(p * 100);
+  if (Math.abs(p * 100 - c) < 1e-6) return $2(p);
+  const s = pyFixed(p, 6, true).replace(/0+$/, '');
+  const tail = s.split('.').pop();
+  return `$${tail.length >= 2 ? s : pyFixed(p, 2, true)}`;
+}
+
+/** The desktop's _box_price_said: '$45.00 a box', 'no price', or '$45.00
+ *  and $60.00 a box on its own lines'. */
+export function boxPriceSaid(r) {
+  const prices = ((r || {}).prices || []).map(Number);
+  if (!prices.length) return 'no price';
+  if (prices.length === 1) return `${boxMoneySaid(prices[0])} a box`;
+  return prices.slice(0, 3).map(boxMoneySaid).join(' and ')
+    + (prices.length > 3 ? ' and more' : '') + ' a box on its own lines';
+}
+
+/** The desktop's _alone_reasons: a product's reasons for its own boxes. */
+function aloneReasons(name, why) {
+  const out = [];
+  for (const w of why || []) {
+    const code = w[0];
+    const job = w[w.length - 1] === 'job' ? ' on the job' : '';
+    if (code === 'mixed') {
+      const prices = (w.length > 1 && Array.isArray(w[1]) ? w[1] : []).map(Number);
+      out.push(`the lines of “${name}” carry more than one box price${job}`
+        + (prices.length ? ` (${prices.slice(0, 3).map(boxMoneySaid).join(' and ')}`
+          + `${prices.length > 3 ? ' and more' : ''})` : ''));
+    } else if (code === 'cents') {
+      const p = w.length > 1 && typeof w[1] !== 'string' ? Number(w[1] || 0) : 0;
+      out.push(`the box price of “${name}”${p > 0 ? `, ${boxMoneySaid(p)},` : ''}`
+        + ` is not a whole number of cents${job}`);
+    } else if (code === 'ctype') {
+      out.push(`the lines of “${name}” are both labor and material${job}`);
+    } else if (code === 'nails') {
+      out.push(`the lines of “${name}” are not one nail${job}`);
+    } else if (code === 'unseen') {
+      out.push(`“${name}” is not on the job's counted lines`);
     }
   }
-  for (const r of recs) {
-    if (r.prices.length > 1 && r._c > 0) r.price = pyRound(r._w / r._c, 2);
-    r.money = pyRound(r.boxes * r.price, 2);
-    delete r._w;
-    delete r._c;
+  return out;
+}
+
+/** The desktop's _why_phrases: aloneReasons over several products, each
+ *  phrase once, the prices that are not whole cents said together. */
+function whyPhrases(named) {
+  let out = [];
+  const cents = [];
+  for (const [name, why] of named) {
+    for (const w of why || []) {
+      if (w[0] === 'cents') {
+        const p = w.length > 1 && typeof w[1] !== 'string' ? Number(w[1] || 0) : 0;
+        const job = w[w.length - 1] === 'job';
+        if (cents.every(x => x[0] !== name)) cents.push([name, p, job]);
+        continue;
+      }
+      for (const ph of aloneReasons(name, [w])) if (!out.includes(ph)) out.push(ph);
+    }
   }
-  return recs;
+  if (cents.length === 1) {
+    out = aloneReasons(cents[0][0], [['cents', cents[0][1], ...(cents[0][2] ? ['job'] : [])]]).concat(out);
+  } else if (cents.length) {
+    const names = cents.map(([n]) => `“${n}”`);
+    const ps = [];
+    for (const [, p] of cents) if (p > 0 && !ps.includes(boxMoneySaid(p))) ps.push(boxMoneySaid(p));
+    out = [`the box prices of ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+      + (ps.length ? `, ${ps.join(' and ')},` : '')
+      + ' are not a whole number of cents'
+      + (cents.every(([, , j]) => j) ? ' on the job' : '')].concat(out);
+  }
+  return out;
+}
+
+/** The desktop's _pair_reason: what tells two products of one nail apart. */
+function pairReason(aName, a, bName, b, pair) {
+  if (pair === 'ctype') {
+    return `“${aName}” is ${pyTruthy(a.ctype) ? pyStr(a.ctype) : 'material'} and `
+      + `“${bName}” is ${pyTruthy(b.ctype) ? pyStr(b.ctype) : 'material'}`;
+  }
+  if (pair === 'unpriced') return 'one of them has no price';
+  if (pair === 'unpriced_job') return 'one of them has no price on the job';
+  if (pair === 'price_job') return 'priced differently on the job';
+  return 'priced differently';
+}
+
+/** The desktop's _apart_words: '' or 'not boxed with "X" ($60.00 a box):
+ *  the same nail, priced differently' (or the real reason). */
+export function apartWords(r) {
+  const ap = (r || {}).apart || [];
+  if (!ap.length) return '';
+  const first = o => ((o.names && o.names.length) ? o.names : ['?'])[0];
+  const bits = ap.slice(0, 3).map(o => `“${first(o)}” (${boxPriceSaid(o)})`);
+  if (ap.length > 3) bits.push(`${ap.length - 3} more`);
+  const head = `not boxed with ${bits.length > 1
+    ? `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}` : bits[0]}`;
+  const me = ((r.names && r.names.length) ? r.names : [pyTruthy(r.name) ? r.name : '?'])[0];
+  const why = whyPhrases([[me, r.why]].concat(ap.map(o => [first(o), o.why])));
+  const pairs = [];
+  for (const o of ap) {
+    if (o.pair) {
+      const p = pairReason(me, r, first(o), o, o.pair);
+      if (!pairs.includes(p)) pairs.push(p);
+    }
+  }
+  if (!why.length && pairs.length === 1 && pairs[0] === 'priced differently') {
+    return `${head}: the same nail, priced differently`;
+  }
+  return `${head}: the same nail, but ${why.concat(pairs).join('; ')}`;
+}
+
+/** The desktop's _apart_sentences: one sentence per nail whose lines are
+ *  boxed apart ('' for none). */
+export function apartSentences(recs) {
+  const seen = [];
+  const out = [];
+  const PAIR_SAID = { price: 'are priced differently', price_job: 'are priced differently on the job',
+    unpriced_job: 'are not both priced on the job' };
+  for (const r of recs || []) {
+    if (!(r.apart && r.apart.length) || !r.nail) continue;
+    const k = JSON.stringify([r.nail, Number(r.per_box)]);
+    if (seen.includes(k)) continue;
+    seen.push(k);
+    const same = recs.filter(x => x.nail === r.nail
+      && Math.abs(Number(x.per_box) - Number(r.per_box)) < 1e-9);
+    const bits = same.slice(0, 4).map(x => `“${x.name}” (${boxPriceSaid(x)})`);
+    if (same.length > 4) bits.push(`${same.length - 4} more`);
+    const why = whyPhrases(same.map(x => [x.name, x.why]));
+    const pairs = [];
+    const clean = same.filter(x => !(x.why && x.why.length));
+    clean.forEach((x, i) => {
+      for (const y of clean.slice(i + 1)) {
+        const o = (x.apart || []).find(o2 => x.name !== y.name && (o2.names || []).includes(y.name));
+        if (!o || !o.pair) continue;
+        const p = o.pair === 'ctype' ? pairReason(x.name, x, y.name, y, o.pair)
+          : `“${x.name}” and “${y.name}” ${PAIR_SAID[o.pair] || 'are not both priced'}`;
+        if (!pairs.includes(p)) pairs.push(p);
+      }
+    });
+    const list = `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}`;
+    if (!why.length && pairs.every(p => p.endsWith('are priced differently'))) {
+      out.push(`${list} are one nail priced differently, so each buys its own boxes.`);
+    } else {
+      out.push(`${list} are one nail, but ${why.concat(pairs).join('; ')}, so each buys its own boxes.`);
+    }
+  }
+  return out.join(' ');
 }
 
 /**
@@ -484,34 +917,62 @@ export function jobBoxMoney(counted) {
  * the job's whole boxes while the items above it carry their share -- why
  * the two differ. `away`: the part of the items' share sitting under items
  * of another section (`awayName`, 'LABOR'), charged here instead. `older`:
- * {product name, lower case: boxes} that items not counting their nails
- * buy on their own box lines on the same report. '' when no money.
+ * {poolKey(name, nail): boxes} that items not counting their nails buy on
+ * their own box lines on the same report. `credit`: what the counted lines
+ * among them priced below zero carry -- a box has no price below zero, so
+ * the boxes leave it out; said apart, not netted into what the lines carry
+ * of the boxes' money (desktop 3.11 review, second pass: beside a priced
+ * 16d box an 8d line of $-9.00 read "the items' own lines carry $0.00 of
+ * it"). '' when no money.
  */
-export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
-  const money = recs.reduce((s, r) => s + r.money, 0);
-  if (!(money > 0)) return '';
-  const share = recs.reduce((s, r) => s + r.share, 0);
+export function jobBoxSaid(recs, away = 0, awayName = '', older = null, credit = 0) {
+  const money = pyFloatSum(recs.map(r => r.money));
+  let share = pyFloatSum(recs.map(r => r.share));
+  if (money <= 0) {
+    // The only counted lines here are priced below zero (desktop 3.11
+    // review: a credit shows in the subtotals now). A box has no price below
+    // zero, so the total buys their boxes at no price and their own money is
+    // in no total: said, so the subtotals that carry it are not read as a
+    // mistake.
+    if (pyRound(share, 2) < 0) {
+      return 'Nails and screws: the counted nails and screws on this report are '
+        + `priced below zero, ${$2(share)} on their own lines. A box of nails `
+        + 'or screws has no price below zero, so this total buys their boxes '
+        + `at no price and leaves that ${$2(share)} out.`;
+    }
+    return '';
+  }
+  const cr = Math.min(0, Number(credit) || 0);
+  if (cr) share -= cr;   // what the lines priced above zero carry
   const boxes = recs.reduce((s, r) => s + (r.money > 0 ? r.boxes : 0), 0);
-  const $ = v => `$${pyFixed(v, 2, true)}`;
   let s = `Nails and screws: ${pyG(boxes)} box${boxes !== 1 ? 'es' : ''} for the counted `
-    + `nails and screws on this report, ${$(money)} at the box price. The items' `
-    + `own lines carry ${$(share)} of it`;
+    + `nails and screws on this report, ${$2(money)} at the box price. The items' `
+    + `own lines carry ${$2(share)} of it`;
   if (away > 0.004 && awayName) {
-    s += ` (${$(away)} of it under ${awayName} items, charged here and not `
+    s += ` (${$2(away)} of it under ${awayName} items, charged here and not `
       + `in the ${awayName} total)`;
   }
   s += ", each its own count's share of a box";
   const rest = pyRound(money - share, 2);
   if (rest > 0.004) {
-    s += `; the other ${$(rest)} is the part of the last box no item on this `
+    s += `; the other ${$2(rest)} is the part of the last box no item on this `
       + 'report uses'
       + (recs.some(r => r.unpriced) ? ' and the nails on lines with no price' : '');
   }
   s += '.';
+  if (pyRound(cr, 2) < 0) {
+    s += ` The counted nails and screws priced below zero carry ${$2(cr)} on `
+      + 'their own lines. A box of nails or screws has no price below zero, so '
+      + `this total leaves that ${$2(cr)} out.`;
+  }
+  // each nail once: two products of one nail priced differently are one nail
   let more = 0;
+  const seenK = new Set();
+  const o = older || {};
   for (const r of recs) {
-    const k = boxProductKey(r.name);
-    const o = older || {};
+    const k = r.older_key || poolKey(r.name, null);
+    if (seenK.has(k)) continue;
+    seenK.add(k);
     more += Number((Object.prototype.hasOwnProperty.call(o, k) ? o[k] : 0) || 0);
   }
   if (more > 0) {
@@ -519,11 +980,17 @@ export function jobBoxSaid(recs, away = 0, awayName = '', older = null) {
       + `box${Math.abs(more - 1) > 1e-9 ? 'es' : ''} of these on their own box lines, `
       + 'in their own money.';
   }
+  for (const r of recs) {
+    const w = pooledNamesWords(r);
+    if (w && r.money > 0) s += ` ${r.name} is ${w}.`;
+  }
   for (const r of recs.filter(x => x.prices.length > 1)) {
     s += ` ${r.name}: box prices differ on its lines (`
-      + r.prices.map($).join(', ')
-      + `), so its boxes are charged at their average by count, ${$(r.price)}.`;
+      + r.prices.map($2).join(', ')
+      + `), so its boxes are charged at their average by count, ${$2(r.price)}.`;
   }
+  const ap = apartSentences(recs);
+  if (ap) s += ` ${ap}`;
   return s;
 }
 

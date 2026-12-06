@@ -547,16 +547,81 @@ export function expandAssembly(m) {
 }
 
 /**
+ * What the reports count a drawn shape in (desktop REPORT_UNIT_BY_TYPE): a
+ * drawn item's unit is decided by its TYPE, so a price per something else
+ * cannot be multiplied by its quantity.
+ */
+export const REPORT_UNIT_BY_TYPE = Object.freeze({
+  area: 'SF', grid: 'SF', tile: 'SF', slope_area: 'SF',
+  distance: 'LF', polyline: 'LF',
+  count: 'EA', linear_count: 'EA',
+});
+// catalog units that mean the same thing as a report unit (desktop _UNIT_SAME)
+const UNIT_SAME = { SF: ['SF'], LF: ['LF'], EA: ['EA', 'PC'] };
+// desktop str(x or ""): a missing, null, 0, false or empty value is ''
+const pyStrOr = v => (v ? String(v) : '');
+
+/**
+ * desktop rate_is_usable: may a rate quoted per `catUnit` be multiplied by
+ * this kind of shape's quantity? Yes when nobody said what the price is per
+ * (a price he typed is a rate per what he measures), or when it is per the
+ * same thing ('PC' is each).
+ */
+export function rateIsUsable(mtype, catUnit) {
+  const want = REPORT_UNIT_BY_TYPE[pyStrOr(mtype)];
+  const cu = pyStrOr(catUnit).toUpperCase().trim();
+  if (!want || !cu) return true;
+  return (UNIT_SAME[want] || []).includes(cu);
+}
+
+/**
+ * desktop rate_for_report, whole: [rate, whyNot]. `rate` is 0 -- no money,
+ * the Rate and Total cells blank -- when the Unit Cost is zero or less (the
+ * estimator's decision 2026-12-05), or when it is a price per something
+ * this item is not measured in: a price per sheet on an area. `whyNot` says
+ * so for the row's Notes ('not priced: $30.00 is per SHT and this is
+ * measured in sq ft'), '' otherwise.
+ *
+ * What the price is per: the item's `rate_unit` when it has one at all --
+ * written empty, it means nobody said, a price per what he measures -- and
+ * only on an item that has none (saved before rate_unit existed) its
+ * `catalog_unit`, the unit of the catalog item it was picked from.
+ */
+export function rateForReport(m) {
+  const rate = finiteOrZero(m.unit_cost);
+  if (!(rate > 0)) return [0, ''];
+  const cu = ('rate_unit' in m ? pyStrOr(m.rate_unit) : pyStrOr(m.catalog_unit)).trim();
+  if (!cu || rateIsUsable(m.type, cu)) return [rate, ''];
+  const want = REPORT_UNIT_BY_TYPE[pyStrOr(m.type)] || '';
+  const pretty = { SF: 'sq ft', LF: 'LF', EA: 'each' }[want] || want;
+  return [0, `not priced: $${pyFixed(rate, 2)} is per ${cu.toUpperCase()} and this is measured in ${pretty}`];
+}
+
+/**
+ * An ITEM's own rate as every report and export prices it (desktop
+ * rate_for_report): its Unit Cost when that is above nothing and is a price
+ * per what the item is measured in, else 0 -- an item priced negative or
+ * zero is no money, its Rate and Total cells blank, never a credit (the
+ * estimator's decision 2026-12-05, as the desktop does), and so is one
+ * priced per a sheet, a bag or a box while it measures square feet
+ * (rateForReport says why). An item's LINES keep their own price: a line
+ * priced negative is a credit, on the desktop and here (assemblyCost).
+ */
+export function itemRate(m) {
+  return rateForReport(m)[0];
+}
+
+/**
  * The item's own cost line, before its associated materials, as the reports
  * price it (reports.js collectItems; desktop _collect: qty * rate): its
  * report quantity × rate -- a count by its points, an array by its whole
  * dots, a pin as one, an item on no sheet by its typed quantity, whose
  * `value` is not its quantity. A kind with no report quantity (a pitch line)
  * is value × rate, and no report lists it. The Items list's footer adds the
- * same.
+ * same. The rate is itemRate's: a negative or zero price is no money.
  */
 export function itemCost(m) {
-  const rate = finiteOrZero(m.unit_cost);
+  const rate = itemRate(m);
   const q = reportQty(m);
   return (q ? q.qty : finiteOrZero(m.value)) * rate;
 }

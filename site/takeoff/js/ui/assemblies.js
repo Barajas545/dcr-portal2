@@ -20,6 +20,7 @@ import { pyG, pyMoney } from '../core/pyformat.js';
 import {
   lineKey, lineRole, lineAddRoles, addRoleOf, numWords, extraWords, isApplied,
   rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
+  QTY_FROM_COUNT_KEY, pyFloat0, isLaborCost,
 } from '../core/framing-lines.js';
 import { pyFixed, pyRound } from '../core/pyformat.js';
 
@@ -44,6 +45,13 @@ const UNIT_OPTIONS = [
  * rides on, or the desktop's next recompute bought the line twice, never
  * boxed the nails, and lost the frozen line. A quantity typed over an
  * engine line is an override the next recompute respects.
+ *
+ * Boxes that came back from his count when he unticked 'Count nails and
+ * screws' on the desktop (box_qty_from_count) are his count only until he
+ * types over the line: a quantity or a Per/Total choice changed here is his
+ * own, and the record goes (desktop 3.10 _edit_item), so ticking Count again
+ * on the desktop does not bring the old count back. A price, a name or an
+ * untouched OK keeps it.
  */
 export function mergeEdit(old, patch) {
   const merged = { ...old, ...patch };
@@ -52,6 +60,15 @@ export function mergeEdit(old, patch) {
     const now = Number(merged.qty || 0);
     if (Number.isFinite(was) && Number.isFinite(now) && Math.abs(now - was) > 1e-9) {
       merged.qty_override = now;
+    }
+  }
+  if (QTY_FROM_COUNT_KEY in merged) {
+    // float(new or 0) - float(old or 0); a number that will not read counts as moved
+    const now = pyFloat0(merged.qty);
+    const was = pyFloat0(old.qty);
+    const moved = now === undefined || was === undefined || Math.abs(now - was) > 1e-9;
+    if (moved || (merged.qty_mode || 'total') !== (old.qty_mode || 'total')) {
+      delete merged[QTY_FROM_COUNT_KEY];
     }
   }
   return merged;
@@ -223,7 +240,7 @@ export function openAssemblyManager(item) {
           ? `${boxPriceWords(bp, countedBoxOf(l))} (this item: ${money((Number(l.unit_cost) || 0) * total)})`
           : l.unit_cost ? money(l.unit_cost) : ''));
         tr.appendChild(D.el('td', 'num', lineCost ? money(lineCost) : ''));
-        tr.appendChild(D.el('td', null, (l.cost_type || 'material') === 'labor' ? 'Labor' : 'Material'));
+        tr.appendChild(D.el('td', null, isLaborCost(l.cost_type) ? 'Labor' : 'Material'));
 
         const act = D.el('td');
         const edit = D.el('button', null, '✎');
