@@ -101,7 +101,7 @@ export function planFileOf(v) {
   return { id: v.id, name: v.name, folder, size, modified, version: v.version };
 }
 
-/** Below the project's own folder: "A068 - 12 Main St/Rev 2/Level 1" -> "Rev 2/Level 1"; the folder itself -> "". */
+/** Below the project's own folder: "A068 - 0000 Madeup Rd/Rev 2/Level 1" -> "Rev 2/Level 1"; the folder itself -> "". */
 export function folderLabel(folder) {
   const parts = String(folder || "").split("/").filter(Boolean);
   return parts.slice(1).join("/");

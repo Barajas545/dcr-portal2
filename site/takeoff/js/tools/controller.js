@@ -26,7 +26,7 @@ import {
 } from '../core/units.js';
 import { nextPaletteColor, peekPaletteColor } from '../render/theme.js';
 import { STANDALONE_PAGE } from '../core/takeoff-file.js';
-import { onThisVersion, itemRevId } from '../core/revisions.js';
+import { onThisVersion, itemRevId, isTakeoffType } from '../core/revisions.js';
 import { CountingModel, applyBooking } from '../core/counting.js';
 import {
   WEB_TAKEOFF, inTakeoffList, takeoffListLabel, takeoffListScoped, hasOtherTakeoffs,
@@ -41,6 +41,10 @@ import { wheelInOut } from '../render/zoom-floor.js';
 import { pinFiling, applyClassTool } from '../core/classify.js';
 import { pyFixed, pyG, pyIntStr, pyStrFloat } from '../core/pyformat.js';
 import { pitchLabel, pitchFromPoints } from '../core/measure.js';
+import {
+  workAreaShows, workAreaMarkShows, inListing, webAreaRecords, outlinesHere,
+  workAreaPainted, workAreaRecord, panTapTarget, outsideAreaWords, workAreaOf,
+} from '../core/work-areas.js';
 
 /** The takeoff tools — the ones that produce a quantity. */
 export const TAKEOFF_TOOLS = [
@@ -290,6 +294,22 @@ export class ToolController extends EventTarget {
     // in Main, and says so). What is painted, tapped, deleted, listed and
     // counted onto is this takeoff's (inActiveList).
     this.activeTakeoffList = WEB_TAKEOFF;
+    // The work area he is in (desktop GLPageWidget._work_area_active): ''
+    // is none. VIEW state only -- never saved, never an undo level; set by
+    // the app's enterWorkArea / leaveWorkArea (main.js) and put down with
+    // every job (_dropPerProject): a job always opens outside every area.
+    // The store reads it to file new work in it (Project.workAreaNow), and
+    // every reader that paints, taps, deletes, joins or lists asks it
+    // through inView / markInView / inListing.
+    this.activeWorkArea = '';
+    // Is the drawing on screen paper an area's outline fits (the sheet's
+    // own, or a reissue of its size)? The app's answer (desktop
+    // _work_area_paper_ok); true without one.
+    this.workAreaPaperOk = () => true;
+    // Where the renderer last painted each area's name tag, Map(id -> [l,
+    // t, w, h]) in canvas px: the tap rule reads the tags paint drew.
+    this.areaTagBoxes = () => null;
+    this.project.workAreaNow = () => this.activeWorkArea;
     this.hoverId = null;
     this.hoverVertex = null;
     this.dragVertex = null;
@@ -588,6 +608,8 @@ export class ToolController extends EventTarget {
    */
   _dropPerProject() {
     this._job += 1;
+    // A job opens outside every area (desktop _install_work_areas).
+    this.activeWorkArea = '';
     this._dropPress();
     this._endEraseSweep();
     const shown = String(this.options.pendingName || '').trim();
@@ -785,6 +807,11 @@ export class ToolController extends EventTarget {
 
     if (ev.pointerType === 'touch') {
       this._pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      this._touchDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      // A gesture that ever had two fingers down is a pinch (or a palm),
+      // never a tap: no finger of it may count toward a double-tap, until
+      // every finger is up (_onPointerUp).
+      if (this._pointers.size >= 2) { this._multiTouch = true; this._lastTap = null; }
       if (this._pointers.size === 2) { this._enterPinch(); return; }
       if (this._pointers.size > 2) return;   // a palm; ignore it
     }
@@ -1242,8 +1269,13 @@ export class ToolController extends EventTarget {
     this.canvas.releasePointerCapture?.(ev.pointerId);
 
     const wasTouch = ev.pointerType === 'touch';
+    const pinched = !!this._pinch || this._pointers.size > 1 || !!this._multiTouch;
+    const held = this._lpFired;
     if (wasTouch) {
       this._pointers.delete(ev.pointerId);
+      // The last finger of a two-finger gesture is up: the next touch is a
+      // new gesture (it was never a tap -- `pinched` above).
+      if (!this._pointers.size) this._multiTouch = false;
       // Either of the pinch's own fingers lifting ends it.
       if (this._pinch && this._pinch.ids.includes(ev.pointerId)) {
         this._pinch = null;
@@ -1299,6 +1331,30 @@ export class ToolController extends EventTarget {
         item: bubble.item, x: ev.clientX, y: ev.clientY,
         pointerType: ev.pointerType || 'mouse',
       });
+    }
+
+    // A finger's tap in Pan, the second within a moment of the first and
+    // where it was: a double-tap (the work area's way in, or Properties).
+    // A lift that ends (or follows) two fingers down is no tap, and forgets
+    // the one before it: two quick two-finger taps are not a double-tap.
+    if (wasTouch && pinched) this._lastTap = null;
+    if (wasTouch && this.mode === 'pan' && ev.type === 'pointerup' && !pinched && !held) {
+      const down = this._touchDown;
+      const now = Date.now();
+      if (down && down.id === ev.pointerId
+          && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= TAP_SLOP) {
+        const last = this._lastTap;
+        if (last && now - last.t <= 400 && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) <= 30) {
+          this._lastTap = null;
+          this._tapDouble = now;
+          this._onDoubleClick({ clientX: ev.clientX, clientY: ev.clientY, viaTap: true,
+            pointerType: 'touch' });
+        } else {
+          this._lastTap = { t: now, x: ev.clientX, y: ev.clientY };
+        }
+      } else {
+        this._lastTap = null;
+      }
     }
 
     if (this._lpFired) {
@@ -1390,17 +1446,27 @@ export class ToolController extends EventTarget {
   }
 
   _onDoubleClick(ev) {
+    // A finger's double-tap is told here by the lift (_onPointerUp), as no
+    // browser can be relied on to send it as a dblclick; the dblclick one
+    // may still send after it is the same gesture.
+    if (!ev.viaTap && Date.now() - (this._tapDouble || 0) < 600) return;
     if (this._refuseWhileOpening()) return;
     const pt = this.viewport.eventToPage(ev);
     if (this.mode === 'pan') {
+      // The smaller thing wins (desktop pan_click_target): an outline's
+      // tag or line, or inside it where no smaller item is, goes INTO the
+      // area -- a way of looking, so View Only goes in too; an item smaller
+      // than the area keeps its Properties.
+      const [sx, sy] = this._canvasXY(ev);
+      const t = this.panTarget(pt, sx, sy);
+      if (t.area) { this.host.enterWorkArea?.(t.area); return; }
       // The browser delivers a double-click as its OWN event, so the press
       // refusal above does not cover it. Properties is an edit dialog.
       if (this.readOnly) {
         this.emit('status', { text: this.readOnlyReason || READ_ONLY_DEFAULT });
         return;
       }
-      const hit = this.hitTest(pt);
-      if (hit) this.host.openProperties?.(hit.item);
+      if (t.item) this.host.openProperties?.(t.item);
       return;
     }
     // A double-click finishes a chain. The second click of the pair already
@@ -1432,6 +1498,17 @@ export class ToolController extends EventTarget {
       return;
     }
     if (this.mode === 'pan') {
+      // An outline's tag or line, or inside it where no smaller item is: the
+      // AREA's menu (desktop pan_click_target -> _show_work_area_menu),
+      // which offers the items it passed over too.
+      if (this.host.showWorkAreaMenu && ev.clientX !== undefined) {
+        const [sx, sy] = this._canvasXY(ev);
+        const t = this.panTarget(pt, sx, sy);
+        if (t.area) {
+          this.host.showWorkAreaMenu(t.area, ev, t.passed.map(([m]) => m));
+          return;
+        }
+      }
       const hit = this.hitTest(pt);
       // The desktop's right-click selects (or re-selects) the shape without
       // emitting selection_changed (_do_right_click), so its Items list never
@@ -1800,7 +1877,9 @@ export class ToolController extends EventTarget {
     const list = this.project.annotations[page] || [];
     if (!list.length) return;
     const radiusPage = ERASER_RADIUS_PX / Math.max(this.viewport.zoom, 0.001);
-    const hits = annotationsUnderEraser(list, pt, radiusPage);
+    // Only the marks on screen in the view he is in (desktop mark_in_view):
+    // another area's highlight is not painted, so it is not erasable.
+    const hits = annotationsUnderEraser(list.filter(a => this.markInView(a)), pt, radiusPage);
     if (!hits.length) return;
     const gone = new Set(hits);
     this.project.annotations[page] = list.filter(a => !gone.has(a));
@@ -1880,7 +1959,7 @@ export class ToolController extends EventTarget {
    * Vertices win over bodies, and among vertices the NEAREST wins rather than
    * the topmost — grabbing a vertex you can see is what a user expects.
    */
-  hitTest(pt) {
+  hitTest(pt, skip = null) {
     const s = this.uiScale;
     const z = this.viewport.zoom;
     const vrad = (VERTEX_GRAB * s) / z;
@@ -1893,7 +1972,7 @@ export class ToolController extends EventTarget {
     // it was never taken from. It deliberately matches what the renderer
     // paints, so nothing invisible is ever reachable.
     const items = (this.project.measurements[page] || [])
-      .filter(m => this.project.isVisible(m) && this._onScreen(m));
+      .filter(m => this.project.isVisible(m) && this._onScreen(m) && !(skip && skip.has(m)));
 
     let best = null;
     let bestDist = Infinity;
@@ -1983,13 +2062,16 @@ export class ToolController extends EventTarget {
 
   /** A selection made FOR the drawing -- the Items list's click, a jump to
    *  an item (desktop select_measurement): always said, and looked for.
-   *  Only an item of the takeoff he is in: another takeoff's is not
-   *  painted, so it is not selectable (in_active_list). The drawing is not
-   *  asked here -- a row's flip-then-select puts its drawing up first. */
+   *  Only an item that is painted: another takeoff's is not, and neither
+   *  is a work area's outside the area or ordinary work inside one -- the
+   *  Items list lists an area's items outside it (they are in the totals),
+   *  and a tap on that row selects nothing, as on the desktop (in_view).
+   *  The drawing is not asked here -- a row's flip-then-select puts its
+   *  drawing up first. */
   select(ids) {
     const want = (Array.isArray(ids) ? ids : [ids]).filter(id => {
       const f = this.project.findItem(id);
-      return !f || this.inActiveList(f.item);
+      return !f || this.inView(f.item);
     });
     this.selected = new Set(want);
     this.emit('selection-changed', { ids: [...this.selected], reveal: true });
@@ -2373,7 +2455,7 @@ export class ToolController extends EventTarget {
             color: nextPaletteColor(),
             value: 1,
             count_number: nextCountNumber(this.project),
-          }), { label: 'Count' });
+          }), { label: 'Count', noteOutside: false });
         }
       }
       if (existing) {
@@ -2419,7 +2501,7 @@ export class ToolController extends EventTarget {
           this._countGrew(page, it);
           existing = it;
         } else if (choice.spec) {
-          existing = this._file(page, this._countFrom(choice.spec, pt, cat), { label: 'Count' });
+          existing = this._file(page, this._countFrom(choice.spec, pt, cat), { label: 'Count', noteOutside: false });
           // Asked while the tool still holds what it held at the tap: the
           // armed framed count deleted or taken off is one of the reasons.
           bare = !!existing && !!this._framedNamesakeWords(existing.name, page);
@@ -2622,7 +2704,118 @@ export class ToolController extends EventTarget {
    *  and another takeoff's work is none of them. */
   _onScreen(m) {
     return onThisVersion(m, this.viewingVersion.revId, this.viewingVersion.revPage,
-      this.markOf) && this.inActiveList(m);
+      this.markOf) && this.inView(m);
+  }
+
+  // ── the work area he is in (desktop 3.11, v37 R6) ───────────────────
+
+  /** THE canvas test: is this item on screen in the view he is in -- his
+   *  takeoff AND his work area, or none? Painted == tappable == deletable
+   *  == joinable. (desktop GLPageWidget.in_view) */
+  inView(m) {
+    return this.inActiveList(m) && workAreaShows(m, this.activeWorkArea, true, this._areasKnown());
+  }
+
+  /** inView for markup: the work area test alone. (desktop mark_in_view) */
+  markInView(a) {
+    return workAreaMarkShows(a, this.activeWorkArea, this._areasKnown());
+  }
+
+  /** The ids of the areas the iPad shows (Project.workAreaIdsShown): a tag
+   *  naming any other area -- one the desktop's proof would not place, or
+   *  drop -- is ordinary work here, never hidden work no tap can reach. */
+  _areasKnown() {
+    return this.project.workAreaIdsShown ? this.project.workAreaIdsShown() : null;
+  }
+
+  /** Is this item in the Items list he is looking at? Every item of his
+   *  takeoff in the normal view (an area's included: it is in the totals);
+   *  in an area only that area's. (desktop in_listing) */
+  inListing(m) {
+    return inListing(m, this.activeWorkArea, x => this.inActiveList(x), this._areasKnown());
+  }
+
+  /** The job's areas, as the iPad reads them (work-areas.js webAreaRecords). */
+  workAreaRecords() {
+    // each on the sheet the desktop's proof places it on (Project.workAreasShown)
+    return this.project.workAreasShown ? this.project.workAreasShown()
+      : webAreaRecords(this.project.metadata, this.project.pageCount);
+  }
+
+  /** The record of the area he is in, or null. */
+  activeWorkAreaRecord() {
+    return this.activeWorkArea ? workAreaRecord(this.workAreaRecords(), this.activeWorkArea) : null;
+  }
+
+  /** The outlines the normal view draws on the sheet on screen: Main's
+   *  (the iPad's takeoff), on this sheet, on paper they fit; none in an
+   *  area. (desktop outlines_here) */
+  outlinesHere(recs = null) {
+    return outlinesHere(recs || this.workAreaRecords(), { active: this.activeWorkArea,
+      page: this.getCurrentPage(), listId: this.activeTakeoffList, paperOk: !!this.workAreaPaperOk() });
+  }
+
+  /** The record of the area he is in when its wash belongs on the drawing
+   *  on screen, else null. (desktop _work_area_painted) */
+  workAreaPainted(recs = null) {
+    return workAreaPainted(recs || this.workAreaRecords(), { active: this.activeWorkArea,
+      page: this.getCurrentPage(), paperOk: !!this.workAreaPaperOk() });
+  }
+
+  /**
+   * Going into or out of an area is a change of SCOPE (an area's marks are
+   * its own): whatever a tool holds goes -- the shape being traced, a
+   * stroke being drawn, the armed count and those held on other drawings,
+   * the selection (said). Returns whether a shape was half traced, so the
+   * app can say it was put down. (desktop drop_transient_for_work_area)
+   *
+   * `goingIn`: going INTO an area with Count up and the Item box showing the
+   * armed count's own name (the one the tool put there), the box is emptied
+   * too, so the next tap asks for the item's form. Kept, the name made his
+   * first tap inside a count with no form and no price ($0). The desktop
+   * means the same (enter_work_area's box.clear_name()), but asks after the
+   * count is forgotten, so in 3.11 its clear never runs: the iPad departs
+   * from 3.11 here on purpose (the estimator's decision of 2026-12-09; the
+   * desktop gets the same fix in 3.12). Leaving keeps the box, as there.
+   */
+  dropTransientForWorkArea({ goingIn = false } = {}) {
+    const had = this.current.length > 0 || !!this.markup.drawing
+      || !!(this.markup.stroke && this.markup.stroke.length);
+    const shown = String(this.options.pendingName || '').trim();
+    const boxIsCount = goingIn && this.mode === 'count' && !!shown
+      && shown === String(this.countNamed || '').trim();
+    this.cancel();
+    this.forgetArmedCount();
+    if (boxIsCount) this._syncToolName('');
+    if (this.selected.size) {
+      this.selected.clear();
+      this.emit('selection-changed', { ids: [] });
+    }
+    this.hoverId = null;
+    this.hoverVertex = null;
+    this.emit('changed');
+    return had;
+  }
+
+  /** Who a double-tap or a hold at canvas point (sx, sy), sheet point `pt`,
+   *  is for: an area or an item, the smaller thing winning (work-areas.js
+   *  panTapTarget, desktop pan_click_target). */
+  panTarget(pt, sx, sy) {
+    const recs = this.workAreaRecords();
+    const outlines = recs.length ? this.outlinesHere(recs) : [];
+    const [ox, oy] = this.viewport.toScreen(0, 0);
+    return panTapTarget({
+      active: this.activeWorkArea, outlines, page: pt, screen: [sx, sy],
+      tagBoxes: this.areaTagBoxes() || new Map(),
+      toScreen: (x, y) => this.viewport.toScreen(x, y),
+      origin: [ox, oy], zoom: this.viewport.zoom, reach: 7 * (this.uiScale || 1),
+      hitTest: skip => this.hitTest(pt, skip),
+    });
+  }
+
+  _canvasXY(ev) {
+    const rect = this.canvas.getBoundingClientRect();
+    return [ev.clientX - rect.left, ev.clientY - rect.top];
   }
 
   // ── the takeoff he is in (desktop 3.08) ─────────────────────────────
@@ -2685,8 +2878,14 @@ export class ToolController extends EventTarget {
    *
    * Then 'takeoff-filed' tells the app, which says the booking and asks —
    * once — when takeoff landed on a drawing that does not count.
+   *
+   * 3. In a work area, a takeoff shape filed in it that lies mostly outside
+   *    its outline is said ('outside-area': the grey is a focus, not a
+   *    fence -- desktop _add_measurement / _note_outside_area). `noteOutside`
+   *    false for a count the desktop files before its first point (by the
+   *    name in the box, or by the form): it has none to judge by there.
    */
-  _file(page, item, { label = 'Add item' } = {}) {
+  _file(page, item, { label = 'Add item', noteOutside = true } = {}) {
     const v = this.viewingVersion || {};
     const onSheet = page !== STANDALONE_PAGE && page >= 0;
     const stamped = (onSheet && v.revId)
@@ -2708,8 +2907,23 @@ export class ToolController extends EventTarget {
     if (booking) {
       this.project.tagBooking(level, { kind: 'first', page, was: booking.was, now: booking.rid });
     }
+    if (noteOutside) this._noteOutsideArea(page, created);
     this.emit('takeoff-filed', { page, item: created, booking, level });
     return created;
+  }
+
+  /** A takeoff shape just filed in the area he is in, mostly outside its
+   *  outline: 'outside-area' {text}, the words the app adds to the status
+   *  line once the tool has said its own (desktop _note_outside_area). */
+  _noteOutsideArea(page, item) {
+    const aid = this.activeWorkArea;
+    if (!aid || !item || !isTakeoffType(item) || workAreaOf(item) !== aid) return;
+    try {
+      const text = outsideAreaWords(workAreaRecord(this.workAreaRecords(), aid), page, item);
+      if (text) this.emit('outside-area', { text });
+    } catch (err) {
+      console.error(err);            // (his item is filed whatever this says)
+    }
   }
 
   /**

@@ -74,6 +74,13 @@ import {
   polygonArea, areaCentroid, pathLength, boundingBox, pointsAlongPath,
 } from '../core/geom.js';
 import { pyFixed, pyG, pyIntStr } from '../core/pyformat.js';
+import { workAreaPoints, workAreaColour, areaTagBox } from '../core/work-areas.js';
+
+// ── work areas on the canvas (desktop 3.11 GLPageWidget, v37 R6) ─────────
+/** The grey over everything outside the area he is in (WORK_AREA_WASH_RGBA). */
+const WORK_AREA_WASH = 'rgba(31,31,31,0.6)';
+/** The grey of "the rest, faded" (AREA_REST_RGBA). */
+const AREA_REST = [0.62, 0.62, 0.62, 0.22];
 
 export class Renderer {
   constructor(canvas, viewport) {
@@ -95,6 +102,10 @@ export class Renderer {
     // (_drawSavedOverlay): the size of the canvas on screen, kept for the
     // next frame -- a sheet-sized copy per tint would be a second sheet.
     this._tintScratch = null;
+    // Where each area's name tag was painted last, Map(id -> [l, t, w, h])
+    // in canvas px: the tap rule reads it (ToolController.panTarget), so a
+    // tap finds the tag where paint put it (desktop _area_tag_box).
+    this.areaTagBoxes = new Map();
   }
 
   /**
@@ -140,10 +151,24 @@ export class Renderer {
     const items = f.items || [];
     const visible = items.filter(m => (f.isVisible ? f.isVisible(m) : m.visible !== false));
 
+    // WORK AREAS (f.workAreas: {painted, outlines, faded}). In one, on its
+    // drawing, the wash greys everything outside the outline AFTER the
+    // takeoff, so what he is doing -- the selection, the tool's preview --
+    // is drawn after it and stays crisp (desktop paint order). Out of one,
+    // each outline's colour tints its inside under the takeoff and its
+    // dashed line goes over it. A job with no areas paints as before.
+    const wa = f.workAreas || null;
+    const late = !!(wa && wa.painted);
+    this.areaTagBoxes = new Map();
+
     // 3 + 4 — geometry, under the world transform.
     vp.applyTransform(ctx);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    if (wa && !late) {
+      for (const r of wa.outlines || []) this._drawAreaTint(ctx, r);
+      if (wa.faded) this._drawFadedRest(ctx, wa.faded);
+    }
     for (const m of visible) this._drawItemFills(ctx, m);
     for (const m of visible) this._drawItemGeometry(ctx, m);
     if (this.showMarkup) for (const a of (f.annotations || [])) this._drawAnnotation(ctx, a);
@@ -151,6 +176,18 @@ export class Renderer {
     // 5 — markers, in screen space.
     vp.applyScreenTransform(ctx);
     for (const m of visible) this._drawItemMarkers(ctx, m, ms);
+
+    if (late) {
+      // In an area: the takeoff's labels under the wash, then the wash, the
+      // rest faded, the outline and its name -- and then what he is doing.
+      this._selectedNow = f.selected || null;
+      if (this.showLabels) for (const m of visible) this._drawItemLabel(ctx, m, ms);
+      vp.applyTransform(ctx);
+      this._drawAreaWash(ctx, wa.painted);
+      if (wa.faded) this._drawFadedRest(ctx, wa.faded);
+      vp.applyScreenTransform(ctx);
+      this._drawAreaOutline(ctx, wa.painted, false);
+    }
 
     // 6 — selection.
     if (f.selected && f.selected.size) {
@@ -176,10 +213,11 @@ export class Renderer {
     // 8 — labels. The callout draws its own selection ring, so the label pass
     // is the one place that needs the selection.
     this._selectedNow = f.selected || null;
-    if (this.showLabels) {
+    if (this.showLabels && !late) {
       for (const m of visible) this._drawItemLabel(ctx, m, ms);
     }
     if (f.preview) this._drawPreviewLabel(ctx, f.preview, f.ppf ?? DEFAULT_PPF);
+    if (wa && !late) for (const r of wa.outlines || []) this._drawAreaOutline(ctx, r, true);
 
     // 9 — handles, marquee, snap.
     if (f.selected && f.selected.size) {
@@ -192,6 +230,95 @@ export class Renderer {
       const [sx, sy] = vp.toScreen(f.snap.point[0], f.snap.point[1]);
       drawSnapMarker(ctx, sx, sy, f.snap.kind);
     }
+  }
+
+  // ── work areas ──────────────────────────────────────────────────────
+
+  /** Normal view: a faint wash of an outline's colour inside it, under the
+   *  takeoff (desktop _paint_area_tints). World transform. */
+  _drawAreaTint(ctx, rec) {
+    const pts = workAreaPoints(rec);
+    if (pts.length < 3) return;
+    ctx.beginPath();
+    tracePath(ctx, pts, true);
+    ctx.fillStyle = rgba(workAreaColour(rec.color), 0.07);
+    ctx.fill('evenodd');
+  }
+
+  /** In an area: grey over everything on screen outside its outline (desktop
+   *  _paint_work_area_wash: the viewport minus the outline, even-odd).
+   *  World transform. */
+  _drawAreaWash(ctx, rec) {
+    const pts = workAreaPoints(rec);
+    if (pts.length < 3) return;
+    const vp = this.viewport;
+    const [x0, y0] = vp.toPage(0, 0);
+    const [x1, y1] = vp.toPage(vp.width, vp.height);
+    ctx.beginPath();
+    ctx.rect(Math.min(x0, x1) - 1, Math.min(y0, y1) - 1, Math.abs(x1 - x0) + 2, Math.abs(y1 - y0) + 2);
+    tracePath(ctx, pts, true);
+    ctx.fillStyle = WORK_AREA_WASH;
+    ctx.fill('evenodd');
+  }
+
+  /** "Show the rest faded": the hidden shapes of his takeoff on this
+   *  drawing, in grey, geometry only; never tapped (desktop
+   *  _paint_faded_rest). World transform. */
+  _drawFadedRest(ctx, items) {
+    for (const m of items || []) {
+      const g = { ...m, color: AREA_REST.slice() };
+      try {
+        this._drawItemFills(ctx, g);
+        this._drawItemGeometry(ctx, g);
+      } catch { /* a shape that cannot be drawn faded is not drawn */ }
+    }
+  }
+
+  /** An area's outline in its colour over a dark halo (dashed in the normal
+   *  view), and its name tag just outside its top-left edge (areaTagBox),
+   *  recorded for the tap rule. Screen transform. (desktop
+   *  _paint_area_outline) */
+  _drawAreaOutline(ctx, rec, dashed) {
+    const vp = this.viewport;
+    const spts = workAreaPoints(rec).map(([x, y]) => vp.toScreen(x, y));
+    if (spts.length < 3) return;
+    const c = workAreaColour(rec.color);
+    ctx.save();
+    ctx.beginPath();
+    tracePath(ctx, spts, true);
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.setLineDash([]);
+    ctx.stroke();
+    ctx.lineWidth = dashed ? 2.0 : 2.5;
+    ctx.strokeStyle = rgba(c, 1);
+    if (dashed) ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const name = String(rec.label || '').trim();
+    if (name) {
+      const u = this.uiScale || 1;
+      ctx.font = `bold ${Math.round(12 * u)}px "Segoe UI", system-ui, sans-serif`;
+      const tw = ctx.measureText(name).width;
+      const size = [Math.max(tw + 14, 20), Math.round(16 * u) + 14];
+      const box = areaTagBox(spts, size, [vp.width, vp.height]);
+      if (box) {
+        const [l, t, w, h] = box;
+        this.areaTagBoxes.set(String(rec.area_id), box);
+        ctx.fillStyle = 'rgba(24,24,24,0.92)';
+        ctx.strokeStyle = rgba(c, 0.92);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.rect(l + 0.5, t + 0.5, w - 1, h - 1);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = rgba(c, 1);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(name, l + w / 2, t + h / 2);
+      }
+    }
+    ctx.restore();
   }
 
   _drawPage(img) {

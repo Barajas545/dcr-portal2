@@ -20,7 +20,7 @@
  * fails when one main.js can reach is missing, and when an entry names a
  * file that does not exist — that would fail every install.
  */
-const CACHE = 'ptt-web-v36';
+const CACHE = 'ptt-web-v37';
 
 /**
  * The program, precached on install: the page, the stylesheet, and every
@@ -72,6 +72,7 @@ const PROGRAM = [
   'js/core/takeoff-file.js',
   'js/core/takeoff-lists.js',
   'js/core/units.js',
+  'js/core/work-areas.js',
   'js/core/xlsx.js',
   'js/core/zlib.js',
   'js/render/callouts.js',

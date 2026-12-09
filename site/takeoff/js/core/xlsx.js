@@ -158,22 +158,58 @@ export const STYLES = {
   // ...and a counted nail line's price per nail, to its 6 places (desktop
   // 3.09: $55 a box of 3,000 is $0.018333 a nail)
   money6: { numFmt: '"$"#,##0.00####' },
+
+  // The desktop's own workbook palette (TakeoffReportDialog._export_excel):
+  // its head row, its LABOR / MATERIAL, Floor Level, Category and
+  // Sub-Category bands, an item's row and its lines' rows (blue), and the
+  // alternating rows of the Materials and All Items sheets. Each is written
+  // only into a workbook a cell of which uses it. The head row is centred;
+  // every band and data cell is set to the left, as the desktop's
+  // data_cell and section_row set them -- a number too (the desktop's is
+  // text), and the Rate and Total $ cells that wear the row's style.
+  dHead: { bold: true, size: 9, color: 'FFFFFFFF', fill: 'FF37474F', align: 'center' },
+  dLabor: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF5A4410', align: 'left' },
+  dMatl: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF173A5E', align: 'left' },
+  dFloor: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF1F5F8B', align: 'left' },
+  dCat: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FF2E7D32', align: 'left' },
+  dSub: { bold: true, size: 10, color: 'FFFFFFFF', fill: 'FFBF360C', align: 'left' },
+  dItem: { size: 9, fill: 'FFF5F5F5', align: 'left' },
+  dLine: { size: 9, color: 'FF1565C0', fill: 'FFE3F2FD', align: 'left' },
+  dAlt0: { size: 9, fill: 'FFFFFFFF', align: 'left' },
+  dAlt1: { size: 9, fill: 'FFF0F4F8', align: 'left' },
+  dAlt0Line: { size: 9, color: 'FF1565C0', fill: 'FFFFFFFF', align: 'left' },
+  dAlt1Line: { size: 9, color: 'FF1565C0', fill: 'FFF0F4F8', align: 'left' },
 };
 
-const STYLE_ORDER = Object.keys(STYLES);
-const STYLE_INDEX = Object.fromEntries(STYLE_ORDER.map((k, i) => [k, i]));
-// Styles at the END of the list, written only into a workbook a cell of
-// which uses them: a workbook with no such cell is byte for byte what it
-// was before they were added (the indexes before them never move).
-const WHEN_USED = ['money6'];
+/**
+ * A style by name: one of STYLES, or several joined with '+' -- each one's
+ * settings over the one before ('dItem+fixed2' is an item row's fill and
+ * font with the 0.00 format), so a band's colours and a number's format need
+ * no style of their own for every pair. Unknown names add nothing.
+ */
+export function styleOf(name) {
+  return String(name || '').split('+').reduce((s, k) => Object.assign(s, STYLES[k] || {}), {});
+}
 
-function buildStyles(used = new Set()) {
-  const order = STYLE_ORDER.filter(k => !WHEN_USED.includes(k) || used.has(k));
+const STYLE_ORDER = Object.keys(STYLES);
+// The styles every workbook carries, in this order; every other style -- one
+// added later, or two or more joined with '+' -- is written after them, only
+// into a workbook a cell of which uses it, in the order the cells first use
+// it: a workbook with no such cell is byte for byte what it was before they
+// were added (the indexes before them never move).
+const ALWAYS = STYLE_ORDER.slice(0, STYLE_ORDER.indexOf('money6'));
+
+/** The styles a workbook writes, in order: ALWAYS, then the rest it uses. */
+function styleOrder(used) {
+  return [...ALWAYS, ...[...used].filter(k => !ALWAYS.includes(k))];
+}
+
+function buildStyles(order) {
   const numFmts = [];
   const numFmtIds = {};
   let nextFmt = 164;
   for (const key of order) {
-    const f = STYLES[key].numFmt;
+    const f = styleOf(key).numFmt;
     if (f && !(f in numFmtIds)) {
       numFmtIds[f] = nextFmt++;
       numFmts.push(`<numFmt numFmtId="${numFmtIds[f]}" formatCode="${esc(f)}"/>`);
@@ -181,7 +217,7 @@ function buildStyles(used = new Set()) {
   }
 
   const fonts = order.map(key => {
-    const s = STYLES[key];
+    const s = styleOf(key);
     return `<font><sz val="${s.size || 11}"/><name val="Calibri"/>` +
       (s.bold ? '<b/>' : '') +
       (s.color ? `<color rgb="${s.color}"/>` : '') +
@@ -192,7 +228,7 @@ function buildStyles(used = new Set()) {
                  '<fill><patternFill patternType="gray125"/></fill>'];
   const fillIndex = {};
   for (const key of order) {
-    const c = STYLES[key].fill;
+    const c = styleOf(key).fill;
     if (c && !(c in fillIndex)) {
       fillIndex[c] = fills.length;
       fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`);
@@ -200,12 +236,14 @@ function buildStyles(used = new Set()) {
   }
 
   const xfs = order.map((key, i) => {
-    const s = STYLES[key];
+    const s = styleOf(key);
     const fillId = s.fill ? fillIndex[s.fill] : 0;
     const numId = s.numFmt ? numFmtIds[s.numFmt] : 0;
     const align = s.indent
       ? `<alignment indent="${s.indent}"/>`
-      : '<alignment vertical="center" wrapText="0"/>';
+      : s.align
+        ? `<alignment horizontal="${s.align}" vertical="center" wrapText="0"/>`
+        : '<alignment vertical="center" wrapText="0"/>';
     return `<xf numFmtId="${numId}" fontId="${i}" fillId="${fillId}" borderId="0" xfId="0"` +
       ` applyFont="1"${s.fill ? ' applyFill="1"' : ''}${s.numFmt ? ' applyNumberFormat="1"' : ''}` +
       ` applyAlignment="1">${align}</xf>`;
@@ -234,7 +272,7 @@ export function cell(v, s = 'plain', span = 0) {
   return { v, s, span };
 }
 
-function sheetXml(rows, { cols = [], freeze = 0, header = null } = {}) {
+function sheetXml(rows, { cols = [], freeze = 0, header = null, index = {} } = {}) {
   const merges = [];
   const body = rows.map((row, r) => {
     const cells = [];
@@ -242,7 +280,7 @@ function sheetXml(rows, { cols = [], freeze = 0, header = null } = {}) {
     for (const raw of row) {
       const cellObj = raw && typeof raw === 'object' && 'v' in raw ? raw : { v: raw, s: 'plain', span: 0 };
       const ref = `${colName(c)}${r + 1}`;
-      const sIdx = STYLE_INDEX[cellObj.s] ?? 0;
+      const sIdx = index[cellObj.s] ?? 0;
       const v = cellObj.v;
       if (v === null || v === undefined || v === '') {
         cells.push(`<c r="${ref}" s="${sIdx}"/>`);
@@ -342,9 +380,11 @@ ${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.open
       for (const c of row || []) if (c && typeof c === 'object' && 'v' in c) used.add(c.s);
     }
   }
-  push('xl/styles.xml', buildStyles(used));
+  const order = styleOrder(used);
+  const index = Object.fromEntries(order.map((k, i) => [k, i]));
+  push('xl/styles.xml', buildStyles(order));
   sheets.forEach((s, i) => {
-    push(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows, { cols: s.cols, freeze: s.freeze, header }));
+    push(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows, { cols: s.cols, freeze: s.freeze, header, index }));
   });
   if (title) {
     // No date in it: the same workbook writes the same bytes.

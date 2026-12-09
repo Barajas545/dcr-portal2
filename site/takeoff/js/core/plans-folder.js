@@ -3,7 +3,7 @@
  *
  * When the plans leave SharePoint they are kept in a synced OneDrive folder:
  * one folder per project, named by the project's number ("A249", or
- * "A249 - 12 Main St - Paso Robles - Smith" the way the office's desktop
+ * "A249 - 0000 Madeup Rd - Sampletown - Doe" the way the office's desktop
  * program names them), with the .takeoff files in it and the older copies in
  * a Backups folder below. This module is everything about that folder that
  * is not a screen: finding the projects in it, listing one project's plan
@@ -69,7 +69,7 @@ export function projectCodeOf(name) {
   return PROJECT_NUMBER.test(code) ? code : '';
 }
 
-/** "A249 - 12 Main St - Paso Robles" → "12 Main St - Paso Robles": the name after the number. */
+/** "A249 - 0000 Madeup Rd - Sampletown" → "0000 Madeup Rd - Sampletown": the name after the number. */
 export function restOfName(name) {
   return String(name || '').trim().replace(/^\S+\s*(?:[-–—]\s*)?/, '').trim();
 }

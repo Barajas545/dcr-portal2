@@ -10,7 +10,7 @@ import { FLOOR_LEVEL_PRESETS, CATEGORY_PRESETS } from './items-panel.js';
 import { UNIT_CODES, UNITS, parseFeet, formatFtIn, DISTANCE_PRECISIONS } from '../core/units.js';
 import { TILE_PATTERNS, TILE_SIZE_PRESETS, tilePatternWaste } from '../tools/controller.js';
 import { classChoicesFrom, classClean, classNameProblem } from '../core/classify.js';
-import { pyFixed, pyIntStr } from '../core/pyformat.js';
+import { pyFixed, pyIntStr, qtBoxRead, qtBoxTyped } from '../core/pyformat.js';
 import { isLaborCost } from '../core/framing-lines.js';
 
 const host = () => document.getElementById('modal');
@@ -148,6 +148,175 @@ function input(value = '', type = 'text', attrs = {}) {
   i.value = value;
   for (const [k, v] of Object.entries(attrs)) i.setAttribute(k, v);
   return i;
+}
+
+// ── a price box that takes the keys the desktop's takes ───────────────────
+//
+// Every price box on the desktop is a QDoubleSpinBox of 2 places: a key it
+// cannot take is refused as he types it -- a third decimal (0.125 stays
+// 0.12), a seventh whole digit past $999,999 (5000000 stays 500000), a minus
+// on a box that stops at $0.00, a letter. The iPad's boxes do the same, so
+// what he sees is what is kept (qtBoxRead decides; tests/dialogs-price
+// checks it against a real box by real keys).
+
+/**
+ * Hold `box` (an <input type=number>) to what a desktop price box of lo..hi
+ * would take, key by key: a key that makes a text the desktop's validator
+ * refuses is undone, and the box shows the number it showed before -- the
+ * last one he typed, or the one the program put there (a catalog pick sets
+ * the box without a key, and a refused key goes back to THAT price, not to
+ * the one the form opened with).
+ *
+ * The number box cannot show what its text is when it is no number ('-',
+ * '.', '12-' all read as nothing), nor where the caret or the selection
+ * was. So a '-' or a '.' that makes no number is let stand: it is how a
+ * price typed OVER a selected one begins (Tab into the box, or select it,
+ * and type -5 or .75 -- the desktop's box takes those as on the way to a
+ * number). Any other key that makes no number is undone. Leaving the box
+ * (or Enter) with no number in it shows the last number again, as the
+ * desktop's box does when it loses the keyboard (so a stray '-' after 3 is
+ * 3, as there).
+ */
+export function holdAsDesktopBox(box, lo, hi) {
+  let last = String(box.value ?? '');
+  const noNumber = () => String(box.value ?? '') === '' && !!(box.validity && box.validity.badInput);
+  box.addEventListener('beforeinput', e => {
+    // a letter, 'e', a space or a comma: never part of a price here; nor
+    // '+' (the desktop's box takes a leading one, which means nothing; the
+    // number box cannot be read with one in it)
+    if (typeof e.data === 'string' && /[^0-9.-]/.test(e.data)) {
+      e.preventDefault();
+      return;
+    }
+    // what the box shows before this key -- typed, or put there by the
+    // program -- is the number a refused key goes back to
+    const v = String(box.value ?? '');
+    if (v !== '') last = v;
+  });
+  box.addEventListener('input', e => {
+    const text = String(box.value ?? '');
+    if (text !== '') {
+      if (qtBoxRead(text, lo, hi).state === 'invalid') box.value = last;
+      else last = text;
+      return;
+    }
+    if (!noNumber()) {
+      last = '';                     // emptied: nothing to go back to
+      return;
+    }
+    const inserted = String(e.inputType || 'insert').startsWith('insert');
+    if (!inserted) return;           // a deletion that leaves '-' or '.'
+    if (e.data === '-' || e.data === '.') return;    // on the way (see above)
+    if (last !== '') box.value = last;
+  });
+  // leaving the box, or Enter, with no number in it: the last number again
+  // (the box's own keydown runs before the form's, which reads it)
+  const settle = () => { if (noNumber()) box.value = last; };
+  box.addEventListener('blur', settle);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter') settle(); });
+  // ...and the form's OK, which a tap on the iPad may reach with the
+  // keyboard still in the box
+  box.settleKeys = settle;
+  return box;
+}
+
+// ── an item's own price ───────────────────────────────────────────────────
+//
+// The price box on every item form (area, roof, tile, count, measurement,
+// item not on a sheet) holds what the desktop's holds when the same keys are
+// typed: to the cent, $0.00 to $999,999.00 (ItemPropertiesDialog's
+// QDoubleSpinBox, 0..999999, 2 places). Two things the web does on top, his
+// decision of 2026-12-07:
+//   · a price typed below zero is REFUSED, with a line under the box saying
+//     where a credit goes -- the desktop's box cannot take a minus at all,
+//     and a minus item price left the item unpriced in every report without
+//     a word;
+//   · a box left as it opened keeps the stored price exactly, so renaming an
+//     item never rewrites its money (a -3 or a 12.345 another reader wrote).
+
+/** The most an item's own price may be (the desktop's box). */
+export const ITEM_PRICE_MAX = 999999;
+
+/** What the line under the price box says when a minus price is typed. */
+export const ITEM_PRICE_BELOW_ZERO =
+  "An item's own price stops at $0.00; put a credit on a line in its materials instead.";
+
+/** The price box of an item form, remembering what it opened with. */
+function priceBox(form, stored) {
+  const box = input(String(stored ?? 0), 'number', { step: '0.01', min: '0' });
+  // the box and the line that refuses a minus price share one cell of the
+  // form, so the line, appearing, sits under the box and moves no other
+  // field (as a grid cell of its own it made a column on the iPad)
+  const cell = field(form, 'Unit cost', el('div', 'price-cell'));
+  cell.appendChild(box);
+  // what the box SHOWS, after the browser's own reading of the text: the
+  // test of "left as it opened"
+  box.dataset.shown = box.value;
+  // the desktop's keys -- with a minus let in, so that it can be refused on
+  // OK with a line saying why (his decision) rather than vanish at the key
+  holdAsDesktopBox(box, -ITEM_PRICE_MAX, ITEM_PRICE_MAX);
+  const why = el('div', 'hint');
+  why.dataset.role = 'price-refused';
+  why.style.color = 'var(--warn)';
+  why.hidden = true;
+  cell.appendChild(why);
+  box.addEventListener('input', () => { why.hidden = true; });
+  box.why = why;
+  return box;
+}
+
+/** Was the box left as it opened? */
+function priceUntouched(box) {
+  const shown = box.dataset ? box.dataset.shown : undefined;
+  return shown !== undefined && String(box.value ?? '') === shown;
+}
+
+/** The number the keys in an item's price box make (the desktop's keys,
+ *  a minus let in), or null when they make none ('', '-', '.'). */
+function itemPriceTyped(box) {
+  return qtBoxTyped(box.value, -ITEM_PRICE_MAX, ITEM_PRICE_MAX, null);
+}
+
+/** Is a price below zero typed in the box? (A box left as it opened is
+ *  never refused: it keeps what is stored.) */
+export function itemPriceBelowZero(box) {
+  if (priceUntouched(box)) return false;
+  const v = itemPriceTyped(box);
+  return v !== null && v < 0;
+}
+
+/**
+ * The price an item form keeps for its box: the stored price exactly when
+ * the box was left as it opened, or when the keys typed in it make no number
+ * (emptied, a lone '-': the desktop's box keeps what it held); else what the
+ * desktop's box holds after the same keys -- a typed 1.239 is 1.23 and 0.125
+ * is 0.12 (the third decimal is refused, not rounded), 5000000 is 500000
+ * (the seventh digit is refused), $0.00 to $999,999.00.
+ */
+export function itemPriceOut(box, stored) {
+  const kept = () => {
+    if (typeof stored === 'number') return stored;
+    const s = Number(stored ?? 0);
+    return Number.isFinite(s) ? s : 0;
+  };
+  if (priceUntouched(box)) return kept();
+  const v = itemPriceTyped(box);
+  if (v === null) return kept();
+  return Math.min(Math.max(v, 0), ITEM_PRICE_MAX) + 0;
+}
+
+/** The third check on OK (beside the name's): a minus price keeps the form
+ *  open, says why under the box and puts the finger back in it. */
+function priceTaken(box) {
+  box.settleKeys?.();
+  if (!itemPriceBelowZero(box)) return true;
+  if (box.why) {
+    box.why.textContent = ITEM_PRICE_BELOW_ZERO;
+    box.why.hidden = false;
+  }
+  box.focus?.();
+  box.select?.();
+  return false;
 }
 
 function select(options, value) {
@@ -291,8 +460,7 @@ export function askItem(opts = {}) {
     }
 
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || color));
 
     const notes = document.createElement('textarea');
@@ -300,6 +468,7 @@ export function askItem(opts = {}) {
     field(form, 'Notes', notes);
 
     const accept = () => {
+      if (!priceTaken(unitCost)) return;
       const out = {
         name: name.value.trim(),
         purpose: purpose.value.trim(),
@@ -307,7 +476,7 @@ export function askItem(opts = {}) {
         category: cat.value_().trim(),
         sub_category: sub.value.trim(),
         cost_type: costType.value_(),
-        unit_cost: Number(unitCost.value) || 0,
+        unit_cost: itemPriceOut(unitCost, ex.unit_cost),
         color: colorPick.value_(),
         notes: notes.value,
       };
@@ -373,21 +542,20 @@ export function askSlopeRoof({ flatArea, suggestedName = '', color, existing = n
       combo(ex.category || 'Roofing', classChoices('category'), 'catPresets2'));
     const sub = field(form, 'Sub-group', input(ex.sub_category || ''));
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || color));
     const notes = document.createElement('textarea');
     notes.value = ex.notes || '';
     field(form, 'Notes', notes);
 
-    const accept = () => close({
+    const accept = () => priceTaken(unitCost) && close({
       name: name.value.trim(),
       pitch: Number(pitch.value) || 0,
       floor_level: floor.value_().trim(),
       category: cat.value_().trim(),
       sub_category: sub.value.trim(),
       cost_type: costType.value_(),
-      unit_cost: Number(unitCost.value) || 0,
+      unit_cost: itemPriceOut(unitCost, ex.unit_cost),
       color: colorPick.value_(),
       notes: notes.value,
     });
@@ -481,11 +649,10 @@ export function askTile(setup) {
     const cat = field(form, 'Group / Trade',
       combo(ex.category || 'Flooring', classChoices('category'), 'catPresets3'));
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || setup.color));
 
-    const accept = () => close({
+    const accept = () => priceTaken(unitCost) && close({
       name: name.value.trim(),
       tileWIn: Number(tw.value) || 12,
       tileHIn: Number(th.value) || 12,
@@ -496,7 +663,7 @@ export function askTile(setup) {
       floor_level: floor.value_().trim(),
       category: cat.value_().trim(),
       cost_type: costType.value_(),
-      unit_cost: Number(unitCost.value) || 0,
+      unit_cost: itemPriceOut(unitCost, ex.unit_cost),
       color: colorPick.value_(),
     });
 
@@ -548,20 +715,21 @@ export function askCountItem({ existing = [], note = '' }) {
     const cat = field(form, 'Group / Trade', combo('', classChoices('category'), 'catPresets4'));
     const floor = field(form, 'Floor / Level', combo('', classChoices('floor_level'), 'floorPresets4'));
     const costType = field(form, 'Type', costRadios('material'));
-    const unitCost = field(form, 'Unit cost', input('0', 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, 0);
     const colorPick = field(form, 'Colour', swatches(null));
     body.appendChild(form);
 
     const accept = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
+      if (!priceTaken(unitCost)) return;
       close({
         spec: {
           name: n, label: n,
           category: cat.value_().trim(),
           floor_level: floor.value_().trim(),
           cost_type: costType.value_(),
-          unit_cost: Number(unitCost.value) || 0,
+          unit_cost: itemPriceOut(unitCost, 0),
           color: colorPick.value_(),
         },
       });
@@ -632,8 +800,7 @@ export function askStandalone(existing = null) {
       combo(ex.category || '', classChoices('category'), 'catPresets5'));
     const sub = field(form, 'Sub-group', input(ex.sub_category || ''));
     const costType = field(form, 'Type', costRadios(ex.cost_type));
-    const unitCost = field(form, 'Unit cost',
-      input(String(ex.unit_cost ?? 0), 'number', { step: '0.01', min: '0' }));
+    const unitCost = priceBox(form, ex.unit_cost);
     const colorPick = field(form, 'Colour', swatches(ex.color || null));
     const notes = document.createElement('textarea');
     notes.value = ex.notes || '';
@@ -642,6 +809,7 @@ export function askStandalone(existing = null) {
     const accept = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
+      if (!priceTaken(unitCost)) return;
       const q = Number(qty.value) || 0;
       close({
         type: 'standalone',
@@ -652,7 +820,7 @@ export function askStandalone(existing = null) {
         category: cat.value_().trim(),
         sub_category: sub.value.trim(),
         cost_type: costType.value_(),
-        unit_cost: Number(unitCost.value) || 0,
+        unit_cost: itemPriceOut(unitCost, ex.unit_cost),
         color: colorPick.value_(),
         notes: notes.value,
         points: [],

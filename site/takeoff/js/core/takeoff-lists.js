@@ -134,7 +134,7 @@ function pyStrOf(v) {
 
 /** A tag or a takeoff's id, read as the desktop reads every one of them:
  *  Python's `str(x or "").strip()` (pyStrOf, then Python's strip). */
-function idStr(v) {
+export function idStr(v) {
   return classStrip(pyStrOf(v));
 }
 

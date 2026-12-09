@@ -32,6 +32,11 @@ import {
 import { CountingModel, pySum } from './counting.js';
 import { setTakeoffList, takeoffListOf, WEB_TAKEOFF } from './takeoff-lists.js';
 import { pinFloorRoomEdits, isFramed, framedChangeWords } from './framing-lines.js';
+import {
+  setWorkArea, workAreaOf, sheetLabelRaw, sheetDeleteJudge,
+  dropWorkAreaTags, restampSheetLabels, areaRecords, newWorkAreaFor, areasTouched,
+  webAreaRecords, workAreaProof, writeProvenPages, workAreaMoveFact,
+} from './work-areas.js';
 
 export { STANDALONE_PAGE };
 
@@ -149,7 +154,193 @@ function stripRuntimeKeys(store, keepPpf = null) {
 export class Project extends EventTarget {
   constructor() {
     super();
+    // The work area he is in (desktop 3.11 work areas, v37): VIEW state,
+    // owned by the canvas (ToolController.activeWorkArea) and only READ
+    // here -- by the two writers, which file new work in it, and by every
+    // undo level, which remembers where it was made. Never saved, never in
+    // a snapshot. A Project with no canvas is in no area.
+    this.workAreaNow = () => '';
+    // A sheet's TRUE pixel size for the desktop's proof of where each work
+    // area is (workAreaProof): p -> [w, h], null (could not be read) or
+    // undefined (not read yet -- the app reads it and calls noteSheetSizes).
+    // Set by the app, which has the page store; with none (a Project with
+    // no sheets to read) the records are taken as they are.
+    this.sheetSizeOf = null;
+    this._waSizes = 0;
+    this._waShown = null;
     this.reset();
+  }
+
+  /** A sheet size the proof asked for has been read: ask it again. */
+  noteSheetSizes() { this._waSizes += 1; }
+
+  /**
+   * The work areas as the iPad shows them and files work in them: the
+   * records (work-areas.js webAreaRecords), each on the sheet desktop
+   * 3.11's open-time proof placed it on -- a record it cannot place yet, or
+   * would drop, is not shown. Asked by every frame and every tap, so kept
+   * until anything it reads changes (every edit moves changeCount; an undo
+   * puts back new store objects; a sheet size read).
+   *
+   * The proof is the desktop's OPEN-time proof, and it is asked once per
+   * area per job (_waSettle), as the desktop asks it once when it opens a
+   * job: the sheet it finds is written into the record and the job marked
+   * unsaved, and from then on the record is the truth -- a sheet operation
+   * moves it (remapPageIndices), nothing else does. Asked again after every
+   * edit, an area placed by its work moved to another sheet when its last
+   * item was deleted, under his feet while he was in it, and the file kept
+   * the stale page for the desktop to put it on the wrong sheet in silence
+   * (v37 review WA-1).
+   */
+  workAreasShown() { return this._waProven().recs; }
+
+  /** The proof itself (Map area id -> verdict), or null with no sizes hook. */
+  workAreaProofNow() { return this._waProven().proof; }
+
+  _waProven() {
+    const md = this.metadata;
+    const k = this._waShown;
+    if (k && k.changes === this.changeCount && k.md === md && k.ms === this.measurements
+        && k.an === this.annotations && k.pc === this.pageCount && k.sz === this._waSizes
+        && k.hook === this.sheetSizeOf) return k;
+    let recs = [];
+    let proof = null;
+    let moved = 0;
+    if (md && Array.isArray(md.work_areas) && md.work_areas.length) {
+      if (this.sheetSizeOf) ({ proof, moved } = this._waSettle(md));
+      recs = webAreaRecords(md, this.pageCount, proof);
+    }
+    this._waShown = { changes: this.changeCount, md, ms: this.measurements, an: this.annotations,
+      pc: this.pageCount, sz: this._waSizes, hook: this.sheetSizeOf, recs, proof,
+      ids: new Set(recs.map(r => r.area_id)) };
+    // Anything the proof put right is an edit the next save must keep
+    // (desktop _work_area_sheet_proof: self._unsaved = True). No undo level.
+    if (moved) {
+      const shown = this._waShown;
+      this.markDirty();
+      shown.changes = this.changeCount;
+    }
+    return this._waShown;
+  }
+
+  /**
+   * The proof's verdict on each record, asked of an area only until it has
+   * one (_waFrozen, per job): {proof: Map id -> verdict, moved: count}. A
+   * record placed on another sheet than its page says has that sheet
+   * written into it -- and into every undo level that still holds the page
+   * it said, so no Ctrl+Z puts the stale sheet back, and into any older
+   * picture of the job the canvas still holds, when it comes back in
+   * (_waCatchUp). One it cannot place ('check', 'gone') stays unshown for
+   * the job, as it was; one waiting on a sheet size is asked again.
+   */
+  _waSettle(md) {
+    const frozen = this._waFrozen;
+    const recs = areaRecords(md);
+    let asked = null;
+    if (recs.some(r => !frozen.has(r.area_id))) {
+      const hook = this.sheetSizeOf;
+      asked = workAreaProof(md, this.measurements, this.annotations, this.pageCount, p => hook(p));
+    }
+    const proof = new Map();
+    const moves = [];
+    let at = -1;
+    for (const r of recs) {
+      at += 1;
+      if (frozen.has(r.area_id)) {
+        const v = frozen.get(r.area_id);
+        proof.set(r.area_id, v === 'placed' ? { page: r.page } : v);
+        continue;
+      }
+      const v = asked.get(r.area_id);
+      if (v && typeof v === 'object' && Number.isInteger(v.page)) {
+        frozen.set(r.area_id, 'placed');
+        if (v.page !== r.page) {
+          moves.push([r.area_id, r.page, v.page]);
+          // ...and said, as the desktop says it (takeWorkAreaMoves)
+          this._waMovedSaid.push(workAreaMoveFact(md, r.area_id, v.page, v.by, at));
+        }
+        proof.set(r.area_id, { page: v.page });
+      } else if (v && typeof v === 'object') {
+        proof.set(r.area_id, v);                 // {need}: asked again once read
+      } else {
+        frozen.set(r.area_id, v || 'gone');
+        proof.set(r.area_id, v || 'gone');
+      }
+    }
+    let moved = 0;
+    if (moves.length) {
+      moved = writeProvenPages(md, moves);
+      this._waMoveLog.push(...moves);
+      for (const step of [...this._undo, ...this._redo]) {
+        if (step && step.state) this._waCatchUp(step.state, moves);
+      }
+      if (this._txSnapshot) this._waCatchUp(this._txSnapshot, moves);
+    }
+    return { proof, moved };
+  }
+
+  /**
+   * A picture of the job (snapshot()) taken before the open-time proof
+   * wrote an area's sheet gets the sheets written since -- the undo levels
+   * when the proof writes them, and a picture the canvas holds while a
+   * gesture is under way (a drag's, the eraser's: out of _waSettle's reach)
+   * on its way back in, through pushUndo() or restore(). The sizes the
+   * proof needs are read in the background, so a drag can straddle it; its
+   * picture put back the stale sheet under a verdict never asked again, and
+   * the area was drawn, entered, filed in and saved on the wrong sheet (v37
+   * review R2-FTD-1). A picture taken AFTER a sheet was written is left as
+   * it is: a sheet added or deleted since may have moved its record onto
+   * the very page the proof moved it from. One this Project did not take
+   * (another job's) gets `moves` alone, the old rule.
+   */
+  _waCatchUp(state, moves = null) {
+    if (!state || !state.metadata) return;
+    const log = this._waMoveLog;
+    if (!this._waSnapGen.has(state)) {
+      if (moves) writeProvenPages(state.metadata, moves);
+      return;
+    }
+    const gen = this._waSnapGen.get(state);
+    if (gen >= log.length) return;
+    writeProvenPages(state.metadata, log.slice(gen));
+    this._waSnapGen.set(state, log.length);
+  }
+
+  /**
+   * The areas the open-time proof found on another sheet and wrote there
+   * (_waSettle) that have not been said yet, in the job's order: handed
+   * over once, for the sentence the job opens with -- the desktop says
+   * "Work area X: its sheet A2 had moved — found it." when it opens the
+   * job, and the job is unsaved because of it (work-areas.js
+   * workAreaMovedWords). The proof is asked first, so nothing it would
+   * move now is left out.
+   */
+  takeWorkAreaMoves() {
+    this._waProven();
+    const out = this._waMovedSaid.slice().sort((a, b) => a.at - b.at);
+    this._waMovedSaid.length = 0;
+    return out;
+  }
+
+  /** Where the proof places each area now: Map(area id -> page), or null
+   *  with no proof (no sizes hook). A renumber reads it BEFORE it changes a
+   *  number: a record left on an out-of-date page is the area of the sheet
+   *  it is shown on (work-areas.js restampSheetLabels). */
+  workAreasPlaced() {
+    const proof = this.workAreaProofNow();
+    if (!proof) return null;
+    const out = new Map();
+    for (const [id, v] of proof) if (v && typeof v === 'object' && Number.isInteger(v.page)) out.set(id, v.page);
+    return out;
+  }
+
+  /** The ids of the areas shown (workAreasShown): a tag naming another is
+   *  ordinary work to the view (work-areas.js knownTag). */
+  workAreaIdsShown() { return this._waProven().ids; }
+
+  /** The area he is in now ('' none): the canvas's answer, never a throw. */
+  _areaNow() {
+    try { return String(this.workAreaNow() || ''); } catch { return ''; }
   }
 
   reset() {
@@ -201,6 +392,14 @@ export class Project extends EventTarget {
 
     this._undo = [];
     this._redo = [];
+    // the work areas the proof has placed in this job (_waSettle), and
+    // those it moved that are still to be said (takeWorkAreaMoves)
+    this._waFrozen = new Map();
+    this._waMovedSaid = [];
+    // every sheet the proof wrote in this job, in order, and how many of
+    // them each picture of the job (snapshot()) already holds (_waCatchUp)
+    this._waMoveLog = [];
+    this._waSnapGen = new WeakMap();
     this._dirty = false;
     this._txDepth = 0;
     this._txSnapshot = null;
@@ -465,6 +664,11 @@ export class Project extends EventTarget {
     let created = null;
     this.transact(label, () => {
       created = { visible: true, ...annot, _uid: newId('a') };
+      // ...filed in the work area he is in, on its sheet (desktop
+      // _add_annotation; a callout pin or an overlay picture never carries
+      // one: setWorkArea pops it). Written, never kept from the dict.
+      setWorkArea(created, newWorkAreaFor(this.metadata, this.pageCount, this._areaNow(),
+        pageKey, STANDALONE_PAGE, this.workAreasShown()));
       this.annotationsOn(pageKey).push(created);
     });
     this.emit('annotations-changed', { pageKey });
@@ -507,6 +711,12 @@ export class Project extends EventTarget {
       // tag at all (desktop _add_measurement stamping the active takeoff). A
       // dict copied from another takeoff's item does not carry it in.
       setTakeoffList(created, WEB_TAKEOFF);
+      // ...and in the work area he is in (desktop _add_measurement /
+      // add_standalone): set on its sheet or on no sheet, popped otherwise
+      // and on a callout pin -- set-or-pop, so a dict copied from an area's
+      // item does not carry its tag into another view (heal rules 2-6).
+      setWorkArea(created, newWorkAreaFor(this.metadata, this.pageCount, this._areaNow(),
+        pageKey, STANDALONE_PAGE, this.workAreasShown()));
       created._uid = created._uid || newId('m');
       list.push(created);
     });
@@ -786,14 +996,49 @@ export class Project extends EventTarget {
    * just typing it back.
    */
   setPageLabel(index, label) {
+    // where each area is shown, read before the number changes
+    const placed = this.workAreasPlaced();
     this.transact('Rename sheet', () => {
+      const was = { [String(index)]: sheetLabelRaw(this.metadata, index) };
       const custom = { ...(this.metadata.page_labels_custom || {}) };
       const text = String(label || '').trim();
       if (!text || text === this.detectedLabel(index)) delete custom[String(index)];
       else custom[String(index)] = text;
       this.metadata.page_labels_custom = custom;
+      // A work area on this sheet that was in step with its old number takes
+      // the new one, in this same step (one Undo takes both back): left with
+      // the old number, the desktop's open-time proof could not match an
+      // area with no work to its sheet (js/core/work-areas.js). "On this
+      // sheet": where it is shown (a stale record's own page may be another).
+      restampSheetLabels(this.metadata, was, placed);
     });
     this.emit('pages-changed', {});
+  }
+
+  /**
+   * Review Sheet Numbers' Apply: `rows[i]` = [typed number, typed title] for
+   * sheet i, every sheet. Only a number that differs from the detected one
+   * (and from the "Pag: n" stand-in) is stored as an override, so re-typing
+   * what the drawing says clears it. One undo step, the work areas' numbers
+   * (restampSheetLabels) in it.
+   */
+  applySheetNumbers(rows) {
+    const placed = this.workAreasPlaced();
+    this.transact('Rename sheets', () => {
+      const was = {};
+      for (let i = 0; i < this.pageCount; i++) was[String(i)] = sheetLabelRaw(this.metadata, i);
+      const custom = {}, names = {};
+      rows.forEach(([lab, nm], i) => {
+        const label = String(lab || '').trim();
+        const name = String(nm || '').trim();
+        if (label && label !== this.detectedLabel(i)
+            && label !== `Pag: ${i + 1}`) custom[String(i)] = label;
+        if (name) names[String(i)] = name;
+      });
+      this.metadata.page_labels_custom = custom;
+      this.metadata.page_names = names;
+      restampSheetLabels(this.metadata, was, placed);
+    });
   }
 
   setPageName(index, name) {
@@ -838,9 +1083,30 @@ export class Project extends EventTarget {
     this.emit('pages-changed', { at, delta: count });
   }
 
-  /** Record that one page was removed. Its items go with it. */
-  notePageRemoved(index) {
+  /**
+   * Record that one page was removed. Its items go with it.
+   *
+   * `sizes` = {page: [w, h]} the TRUE pixel sizes (the PNG's own,
+   * js/core/work-areas.js workAreaDeleteSizes) of the sheets the work
+   * areas' judge needs, read before the delete; `size` = this sheet's alone.
+   * A size not handed in is unknown. The judge (sheetDeleteJudge, the
+   * desktop proof's steps on the job as it is before the delete): a desktop
+   * work area goes with this sheet only when the proof places it here; this
+   * sheet's record proven on another sheet moves there; one not proven is
+   * kept for the desktop to place. The tags of an area that went come off the
+   * work it left elsewhere (an item on no sheet), as the desktop's
+   * save-time heal takes them off.
+   */
+  notePageRemoved(index, { size = null, sizes = null } = {}) {
     const last = index >= this.pageCount - 1;
+    let judge = null;
+    if (Array.isArray(this.metadata.work_areas) && this.metadata.work_areas.length) {
+      const known = { ...(sizes || {}) };
+      if (Array.isArray(size) && size.length >= 2) known[String(index)] = size;
+      // before anything moves: the numbers, the work and the sizes of now
+      judge = sheetDeleteJudge(this.metadata, this.measurements, this.annotations,
+        this.pageCount, index, known);
+    }
     // A multi-shape item whose MASTER is on this sheet lives on through its
     // runs on other sheets: one of them takes the item over first, exactly
     // as the desktop does (_promote_masters_leaving). Without it the runs
@@ -856,8 +1122,17 @@ export class Project extends EventTarget {
       delete d[String(index)];
       this.metadata[key] = shiftIndexDict(d, index, -1);
     }
-    remapPageIndices(this.metadata, this.measurements, deleteMapper(index),
-      { reordered: !last });
+    const { droppedWorkAreas } = remapPageIndices(this.metadata, this.measurements,
+      deleteMapper(index), {
+        reordered: !last,
+        workAreaJudge: judge,
+      });
+    if (droppedWorkAreas.length) {
+      const live = new Set(areaRecords(this.metadata).map(r => r.area_id));
+      const gone = droppedWorkAreas.map(r => workAreaOf({ work_area: r.area_id }))
+        .filter(a => a && !live.has(a));
+      dropWorkAreaTags([this.measurements, this.annotations], gone);
+    }
     this.pageCount = Math.max(0, this.pageCount - 1);
     // What is left of each multi-shape item is added up again: a run that
     // went with the sheet is no longer in its item's total (_resync_groups).
@@ -905,15 +1180,20 @@ export class Project extends EventTarget {
   // never reaches into it, and an undo never hands back an object the redo
   // stack still keeps. Only the strings are shared -- see copySharingStrings.
   snapshot() {
-    return {
+    const snap = {
       measurements: copySharingStrings(this.measurements),
       annotations: copySharingStrings(this.annotations),
       metadata: copySharingStrings(this.metadata),
       pageCount: this.pageCount,
     };
+    // the work-area sheets the open-time proof has written so far
+    this._waSnapGen.set(snap, this._waMoveLog.length);
+    return snap;
   }
 
   restore(snap) {
+    // a picture from before the proof wrote an area's sheet: that sheet
+    this._waCatchUp(snap);
     const before = this.measurements;
     this.measurements = copySharingStrings(snap.measurements);
     this.annotations = copySharingStrings(snap.annotations);
@@ -934,14 +1214,19 @@ export class Project extends EventTarget {
    * so a compound edit built from smaller ones lands on the undo stack once.
    */
   transact(label, fn) {
-    if (this._txDepth === 0) this._txSnapshot = this.snapshot();
+    if (this._txDepth === 0) {
+      this._txSnapshot = this.snapshot();
+      this._txArea = this._areaNow();
+    }
     this._txDepth += 1;
     try {
       return fn();
     } finally {
       this._txDepth -= 1;
       if (this._txDepth === 0) {
-        this._undo.push({ label, state: this._txSnapshot });
+        // The level remembers the work area it was made in (desktop
+        // _note_made_in): an undo of it from elsewhere goes there.
+        this._undo.push({ label, state: this._txSnapshot, area: this._txArea });
         if (this._undo.length > UNDO_DEPTH) this._undo.shift();
         this._redo.length = 0;
         this._txSnapshot = null;
@@ -960,8 +1245,11 @@ export class Project extends EventTarget {
    * _undo bypassed it, and a long editing session grew the stack without
    * bound, every entry a full clone of the project.
    */
-  pushUndo(label, state) {
-    this._undo.push({ label, state });
+  pushUndo(label, state, { area } = {}) {
+    // a picture from before the proof wrote an area's sheet: that sheet
+    this._waCatchUp(state);
+    // made where he is now, unless the caller took the picture elsewhere
+    this._undo.push({ label, state, area: area === undefined ? this._areaNow() : String(area || '') });
     if (this._undo.length > UNDO_DEPTH) this._undo.shift();
     this._redo.length = 0;
     this.markDirty();
@@ -983,7 +1271,9 @@ export class Project extends EventTarget {
   undo() {
     const step = this._undo.pop();
     if (!step) return false;
-    const back = { label: step.label, state: this.snapshot(), booking: step.booking };
+    const back = { label: step.label, state: this.snapshot(), booking: step.booking,
+      area: step.area };
+    const touched = this._areasTouchedBy(step);
     this._redo.push(back);
     const scales = this._scalesNow();
     this._restoreKeepingBook(step, 'undo');
@@ -1000,13 +1290,16 @@ export class Project extends EventTarget {
     // or they keep showing the scale the sheet no longer has -- and picking
     // that scale again would fire no change, so it could not be asked for.
     if (this._scalesNow() !== scales) this.emit('scale-changed', { undo: true });
+    this.emit('undo-area', { direction: 'undo', touched, madeIn: step.area ?? null });
     return true;
   }
 
   redo() {
     const step = this._redo.pop();
     if (!step) return false;
-    const back = { label: step.label, state: this.snapshot(), booking: step.booking };
+    const back = { label: step.label, state: this.snapshot(), booking: step.booking,
+      area: step.area };
+    const touched = this._areasTouchedBy(step);
     this._undo.push(back);
     const scales = this._scalesNow();
     this._restoreKeepingBook(step, 'redo');
@@ -1017,7 +1310,26 @@ export class Project extends EventTarget {
     this.emit('items-changed', {});
     this.emit('pages-changed', {});
     if (this._scalesNow() !== scales) this.emit('scale-changed', { redo: true });
+    this.emit('undo-area', { direction: 'redo', touched, madeIn: step.area ?? null });
     return true;
+  }
+
+  /**
+   * The work areas whose work an undo or redo of `step` changes (desktop
+   * _areas_touched): read BEFORE its picture is put back. null when the job
+   * has no work areas and he is in none -- nothing is followed then (and no
+   * store is scanned). Said after the step as 'undo-area' {direction,
+   * touched, madeIn}: the app follows it into (or out of) its area.
+   */
+  _areasTouchedBy(step) {
+    try {
+      const recs = this.metadata.work_areas;
+      if (!this._areaNow() && !(Array.isArray(recs) && areaRecords(this.metadata).length)) return null;
+      return areasTouched(this.measurements, this.annotations,
+        step.state.measurements, step.state.annotations);
+    } catch {
+      return null;
+    }
   }
 
   // ── which drawing counts, across an undo ────────────────────────────
@@ -1392,7 +1704,9 @@ function sortedObj(o) {
 // there, an in_group the doomed main shape does NOT have is popped off the
 // heir (promoteChild, set-or-pop). The two programs write the same store,
 // and tests/revision-counting.mjs compares the heirs: change it in both or
-// in neither.
+// in neither. Desktop 3.11 hands the work area on too (set or popped, like
+// the takeoff, D:44420-44422); so does promoteChild now, held to the
+// desktop's own _promote_child by tests/work-areas-keep.mjs.
 const PROMOTE_KEYS = ['name', 'label', 'notes', 'floor_level', 'category', 'layer',
   'sub_category', 'cost_type', 'sort_order', 'associated_items', 'color', 'visible',
   'pitch', 'purpose', 'catalog_code', 'catalog_unit', 'framing', 'framing_suppressed',
@@ -1408,6 +1722,8 @@ function promoteChild(doomed, heir) {
   // shape its first) hands on nothing: the shape keeps its own tag.
   if (doomed && typeof doomed === 'object' && Object.keys(doomed).length) {
     setTakeoffList(heir, takeoffListOf(doomed));
+    // ...and its work area (desktop 3.11), the same way: set or popped.
+    setWorkArea(heir, workAreaOf(doomed));
     // ...and so does its Group, "in no Group" included, for the same reason
     // (desktop 3.08's round 3 fixes, R3RF-2): the loop hands a Group on but
     // never its absence, so a run a 3.07 (or kept-aside) put-back left filed

@@ -109,6 +109,7 @@
   --grp-h: 0px;
   --cost-pad: 3px 6px;
   --form-cols: 128px 1fr;
+  --form-hint-col: 2;
 }
 
 @media (pointer: coarse) {
@@ -125,6 +126,7 @@
     --grp-h: 36px;
     --cost-pad: 8px 10px;
     --form-cols: 1fr;
+    --form-hint-col: 1;
   }
 }
 
@@ -141,6 +143,7 @@
   --grp-h: 36px;
   --cost-pad: 8px 10px;
   --form-cols: 1fr;
+  --form-hint-col: 1;
 }
 
 /* Written out rather than left to inherit block 1, so that "standard" is a
@@ -158,6 +161,7 @@
   --grp-h: 0px;
   --cost-pad: 3px 6px;
   --form-cols: 128px 1fr;
+  --form-hint-col: 2;
 }
 
 * { box-sizing: border-box; }
@@ -675,6 +679,37 @@ button { font-family: inherit; }
   background: var(--filter-bg); flex-shrink: 0;
 }
 .filter-bar select { flex: 1; min-width: 0; }
+/* The AREA row: Whole takeoff or the work area he is in (desktop 3.11's
+   AREA row, its words), the area's colour in the square beside it, and
+   ⋯ the area's menu -- a finger's size in the touch layout. */
+.area-bar {
+  display: flex; gap: 5px; align-items: center; padding: 2px 6px; min-height: var(--filter-h);
+  background: #101010; border-bottom: 1px solid #252525; flex-shrink: 0;
+}
+.area-bar[hidden] { display: none; }
+.area-bar .area-lbl { color: #5a5a5a; font-size: 9px; font-weight: 700; letter-spacing: .5px; }
+.area-bar select { flex: 1; min-width: 0; }
+.area-swatch { width: 10px; height: 10px; flex-shrink: 0; border: 1px solid #000; }
+.area-swatch[hidden] { display: none; }
+.area-more {
+  flex-shrink: 0; background: none; border: 0; color: #909090; cursor: pointer; border-radius: 4px;
+  font-size: 14px; min-height: var(--rowact-h); min-width: var(--rowact-h);
+}
+.area-more:disabled { color: #404040; cursor: default; }
+/* An item of a work area, listed outside it: a square in the area's colour. */
+.row .wa-chip {
+  width: 8px; height: 8px; flex-shrink: 0; align-self: center; border: 1px solid #000; cursor: pointer;
+}
+/* ...and a tap on it is the only way an iPad reads its words: a finger's
+   reach round the same 8 px square (the desktop's size), an invisible pad
+   in the room a margin makes, so it takes no tap from the name beside it. */
+:root[data-ui="touch"] .row .wa-chip { position: relative; margin: 0 6px; }
+:root[data-ui="touch"] .row .wa-chip::before { content: ''; position: absolute; inset: -13px -11px; }
+/* ...and the pad stops at its own row's edges: drawn on top (it is
+   positioned), what reached past the row took the heading or row above
+   from a finger at the square's x. A row clips what reaches out of it up
+   and down (never sideways: nothing is drawn there). */
+:root[data-ui="touch"] #itemList .row { overflow-y: clip; }
 /* The SHEET chip: the list shows only what is drawn on the drawing on
    screen. A toggle styled like the ALL / LAB / MAT chips, and a finger's
    size in the touch layout (--rowact-h). */
@@ -842,16 +877,56 @@ button { font-family: inherit; }
    auto margin takes only free space and is nothing when there is none, so a
    card that fits sits in the middle and one that does not starts at the top
    and overflows downwards, where scrolling reaches it -- centred alignment
-   would push the top of the card out of reach above the scroll origin. */
+   would push the top of the card out of reach above the scroll origin.
+
+   The card keeps the room its Plans Archive part needs from the first paint
+   (v37): that part (#esArchive) is filled after the page loads -- 0.2 to
+   18 s after it on a fresh profile -- and a card centred by its own height
+   grew then and moved "Open a .takeoff project" up under the finger about to
+   tap it. So what is centred is a card of --es-keep (the iPad's card with
+   the archive's words in it), not the card as it is: an empty first row
+   holds half of the room left over, the card starts below it and grows
+   downwards, and the last row takes the rest. Neither the fill, nor "Plans
+   on this device", nor the foot bar (--mbar-h, added back: the room is the
+   stage's) moves where the card starts; the card is as wide as it will be
+   with them (width 100%, up to 460px) from the first paint too, beside the
+   room a scroll bar takes where it takes any (scrollbar-gutter: a card
+   grown past the stage no longer narrows, and wraps its buttons). A stage
+   too short for it gives the first row nothing: the card starts at the top
+   and scrolls, as before.
+
+   --es-keep is the card as it is once filled, on the device that fills it.
+   On an iPad or a phone the archive part is its words alone (460px). On a
+   computer -- the one place it fills late -- it is the search row and up to
+   six "Recently opened" plans, a list that stops at min(380px, 40vh): the
+   card is then 358px and the list (470px and the list where a window under
+   500px wide makes the card narrower and its lines wrap; measured in
+   Chrome on Windows, in the touch layout the app starts in). Kept at the iPad's
+   460px there, a laptop's 1366x657 window put the end of the list under the
+   fold, where the card centred by its own height had fitted (v37 review
+   COR-1). Centring the card as it will be filled is what makes it fit:
+   where the stage holds it, it ends inside the stage; where it does not,
+   the first row is nothing and the card starts at the top. */
 .empty-state[hidden] { display: none; }
 .empty-state {
+  --es-keep: 460px;
   position: absolute; top: 0; left: 0; right: 0; bottom: var(--mbar-h, 0px);
   display: grid; padding: 12px;
+  grid-template-rows: max(0px, calc((100% + var(--mbar-h, 0px) - var(--es-keep)) / 2)) auto 1fr;
   overflow-x: hidden; overflow-y: auto;
+  scrollbar-gutter: stable;
   pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .empty-state { --es-keep: calc(358px + min(380px, 40vh)); }
+}
+@media (hover: hover) and (pointer: fine) and (max-width: 499px) {
+  .empty-state { --es-keep: calc(470px + min(380px, 40vh)); }
 }
 .es-card {
   margin: auto;
+  grid-row: 2;
+  width: 100%;
   pointer-events: auto; text-align: center; max-width: 460px; padding: 32px 36px;
   background: #1a1a1a; border: 1px solid var(--border);
   border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.5);
@@ -1143,7 +1218,18 @@ button.es-lib-manage { background: none; border: 0; cursor: pointer; font-family
   padding: 6px 8px; font-size: max(var(--field-fs), 12.5px); font-family: inherit;
 }
 .form textarea { min-height: 62px; resize: vertical; }
-.form .hint { font-size: 11px; color: var(--text-faint); grid-column: 2; margin-top: -4px; }
+/* A hint goes under its field: in the field's column, which is column 2 of
+   the standard layout's two and column 1 of the touch layout's one. Column 2
+   there made a second column the form has not got, and every field moved
+   into it beside its label. */
+.form .hint { font-size: 11px; color: var(--text-faint); grid-column: var(--form-hint-col); margin-top: -4px; }
+/* An item form's price box and the line that refuses a minus price
+   (dialogs.js priceBox) are one cell: the line appears under the box, and
+   is as wide as the box without ever widening the cell -- on the iPad a
+   form's second column is sized to what is in it, so a line that sized it
+   moved every field of the form. */
+.form .price-cell { min-width: 0; }
+.form .price-cell .hint { width: 0; min-width: 100%; margin-top: 4px; }
 .form .err { font-size: 11.5px; color: var(--err); grid-column: 1 / -1; min-height: 15px; }
 .radio-row { display: flex; gap: 14px; align-items: center; font-size: 12.5px; }
 .radio-row label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
@@ -1366,6 +1452,7 @@ input, select, textarea { font-size: max(var(--field-fs), 12px); }
 
 @media (max-width: 480px) {
   .form { grid-template-columns: 1fr; }
+  .form .hint { grid-column: 1; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -1763,3 +1850,21 @@ body.view-only .tool-btn[data-mode="pan"].on { background: var(--accent); }
    reads as armed rather than as an invitation. */
 #mbarMode.on b { color: var(--accent); }
 #mbarMode.on { color: var(--text); }
+
+/* ── the work area bar (desktop 3.11's banner; v37 R6) ─────────────────────
+   Floats over the top-left of the sheet while he works in an area (the
+   desktop's sits bottom-left; here the saved overlay's bar is there). */
+.wabar { position: absolute; left: 10px; top: 10px; z-index: 31;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .45);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  max-width: calc(100% - 20px); box-sizing: border-box;
+  padding: 4px 6px 4px 10px; border: 1px solid #666; border-radius: 6px;
+  background: rgba(24,24,24,0.9); color: #ddd; font-size: 12.5px; }
+.wabar[hidden] { display: none; }
+.wabar .wa-name { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wabar .wa-what { color: #ddd; }
+.wabar .wa-faded.on { background: #4772b3; color: #fff; border-color: #4772b3; }
+@media (max-width: 720px) {
+  .wabar .wa-what { display: none; }
+}

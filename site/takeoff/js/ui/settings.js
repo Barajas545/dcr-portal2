@@ -90,6 +90,23 @@ export function resolveUiMode(values) {
   return (values && values.ui_mode === 'standard') ? 'standard' : 'touch';
 }
 
+/**
+ * The company's letterhead as saved on this device (Settings ▸ Company):
+ * company_name, company_address, company_phone, company_email,
+ * company_license -- what the Material List prints at its top, as the
+ * desktop's reads its own Settings. Blank ones when nothing is saved or the
+ * store cannot be read.
+ */
+export function savedCompany() {
+  const keys = ['company_name', 'company_address', 'company_phone', 'company_email', 'company_license'];
+  let stored = {};
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) stored = JSON.parse(raw) || {};
+  } catch { /* nothing saved here: no company lines */ }
+  return Object.fromEntries(keys.map(k => [k, typeof stored[k] === 'string' ? stored[k] : '']));
+}
+
 export const PAGE_NAV_PRESETS = [
   ['pageupdown', 'Page Up / Page Down'],
   ['leftright', 'Left / Right arrows'],

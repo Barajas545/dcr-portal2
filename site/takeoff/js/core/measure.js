@@ -16,6 +16,7 @@ import {
 } from './units.js';
 import { pyFixed, pyG, pyIntStr, pyRound, pyRoundInt } from './pyformat.js';
 import { valueStr, PIN_TYPES } from './counting.js';
+import { classStrip } from './classify.js';
 
 /**
  * What each item type measures, and the unit its value is in.
@@ -62,11 +63,15 @@ export function finiteOrZero(v) {
  * ReportCenterDialog._collect: `elif mtype in PIN_TYPES: qty, unit = 1.0,
  * "EA"`, priced and its materials listed). With window and door only, a
  * priced header and its materials were in no report and no footer total.
+ * An item not on a sheet has its typed unit, stripped as Python strips it
+ * (desktop _collect and takeoff_qty: `(m.get("unit") or "each").strip()`):
+ * a unit of only spaces, from a hand-edited or foreign file, is a blank Unit
+ * cell, never the spaces.
  */
 export function reportQty(m) {
   const t = m.type;
   if (t === 'standalone') {
-    return { qty: finiteOrZero(m.qty), unit: String(m.unit || 'each') };
+    return { qty: finiteOrZero(m.qty), unit: classStrip(m.unit || 'each') };
   }
   if (t === 'count') return { qty: (m.points || []).length, unit: 'EA' };
   if (t === 'linear_count') return { qty: Math.trunc(finiteOrZero(m.value)), unit: 'EA' };
@@ -504,8 +509,10 @@ export function valueString(m) {
 
 /** The notes line with the purpose leading it. One helper, so nothing drifts. */
 export function notesWithPurpose(m) {
-  const notes = String(m.notes || '').trim();
-  const purpose = String(m.purpose || '').trim();
+  // (m.get("notes") or "").strip(): Python's strip, which takes U+001C..U+001F
+  // and leaves U+FEFF, as JS's trim() does not
+  const notes = classStrip(m.notes);
+  const purpose = classStrip(m.purpose);
   if (purpose) return notes ? `${purpose} — ${notes}` : purpose;
   return notes;
 }

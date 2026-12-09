@@ -16,7 +16,8 @@
 // price list overrides the generic figures without editing the shipped file.
 
 import * as D from './dialogs.js';
-import { pyRound, pyMoney, pyIntStr, pyFixed } from '../core/pyformat.js';
+import { pyRound, pyMoney, pyIntStr, pyFixed, qtCents, qtBoxTyped } from '../core/pyformat.js';
+import { isLaborCost } from '../core/framing-lines.js';
 
 const CATALOG_URL = new URL('../../data/materials_catalog.json', import.meta.url);
 const USER_KEY = 'ptt.catalog.user.v1';
@@ -159,6 +160,39 @@ export function catalogPrice(v) {
   if (!s) return 0;
   const f = parseFloat(s);
   return Number.isFinite(f) ? pyRound(f, 2) : 0;
+}
+
+/** The catalog item form's price box: $0.00 to $999,999.00, 2 places
+ *  (desktop catalog_item_form e_price). */
+export const CATALOG_PRICE_MAX = 999999;
+
+/**
+ * The price the catalog's own item form keeps (desktop catalog_item_form:
+ * round(e_price.value(), 2)). The box opens on the row's price as the
+ * desktop's box holds a price put in it (setValue: to the cent, a half cent
+ * away from zero, within $0.00..$999,999.00); left as it opened (`typed` ==
+ * `shown`), or typed into with keys that make no number, that is the price.
+ * Typed, it is what the desktop's box holds after the same keys: a third
+ * decimal and a seventh whole digit refused, a minus not taken. The import
+ * keeps catalogPrice as it is (_catalog_price does not clamp).
+ */
+export function catalogFormPrice(typed, stored = 0, shown = undefined) {
+  const n = typeof stored === 'number' ? stored : catalogPrice(stored);   // float(price) on the desktop
+  const opened = Math.min(Math.max(qtCents(n), 0), CATALOG_PRICE_MAX) + 0;
+  const text = String(typed ?? '');
+  if (shown !== undefined && text === String(shown)) return opened;
+  return qtBoxTyped(text, 0, CATALOG_PRICE_MAX, opened);
+}
+
+/** A catalog row's kind as stored by this app: 'labor' or 'material', read
+ *  by the one rule (isLaborCost: 'labor' in any capitals, spaces aside). */
+export function kindValue(v) {
+  return isLaborCost(v) ? 'labor' : 'material';
+}
+
+/** ...and as the catalog's Kind column says it (desktop C_KIND). */
+export function kindWord(v) {
+  return isLaborCost(v) ? 'Labor' : 'Material';
 }
 
 /** Match confidence: Low, Medium or High — anything else is blank. */
@@ -402,6 +436,9 @@ export async function openCatalog() {
           // The desktop's catalog table (MaterialsCatalogDialog._fill_row):
           // f"{price:.2f}" -- half to even, no thousands commas -- after the web's '$'.
           if (key === 'price') v = catalogPrice(v) ? `$${pyFixed(catalogPrice(v), 2)}` : '—';
+          // ...and its Kind column: "Labor" for 'labor' in any capitals (the
+          // one rule, isLaborCost), else "Material" -- never the raw word
+          if (key === 'kind') v = kindWord(v);
           const td = D.el('td', key === 'price' ? 'num' : null, String(v ?? ''));
           if (it._user) td.style.color = '#c8d98f';
           tr.appendChild(td);
@@ -448,10 +485,15 @@ async function editItem(existing, refresh) {
     const unit = D.field(form, 'Unit', D.input(ex.unit || 'EA'));
     const price = D.field(form, 'Price',
       D.input(String(catalogPrice(ex.price) || ''), 'number', { step: '0.01', min: '0' }));
+    const priceOpened = price.value;
+    D.holdAsDesktopBox(price, 0, CATALOG_PRICE_MAX);
     const trade = D.field(form, 'Trade', D.input(ex.trade || ''));
     const group = D.field(form, 'Group', D.input(ex.group || ''));
+    // 'Labor', 'LABOR' or ' labor ' opens on Labor (the one rule): a
+    // select given a value none of its options has shows nothing, and Save
+    // then wrote '' -- a material row
     const kind = D.field(form, 'Kind',
-      D.select([['material', 'Material'], ['labor', 'Labor']], ex.kind || 'material'));
+      D.select([['material', 'Material'], ['labor', 'Labor']], kindValue(ex.kind)));
     const dims = D.field(form, 'Dimensions', D.input((ex.dims || []).join(' x ')),
       'Numbers separated by x — 2 x 4 x 8. Used by the shorthand search.');
     const tags = D.field(form, 'Tags', D.input((ex.tags || []).join(', ')),
@@ -465,11 +507,12 @@ async function editItem(existing, refresh) {
         D.button('Save', 'primary', () => {
           const n = name.value.trim();
           if (!n) { name.focus(); return; }
+          price.settleKeys?.();
           close({
             name: n,
             code: code.value.trim().toUpperCase(),
             unit: unit.value.trim().toUpperCase() || 'EA',
-            price: catalogPrice(price.value),
+            price: catalogFormPrice(price.value, ex.price, priceOpened),
             trade: trade.value.trim(),
             group: group.value.trim(),
             kind: kind.value,
@@ -555,7 +598,7 @@ async function importUser(refresh) {
 }
 
 /** A forgiving CSV reader: any column order, header names matched loosely. */
-function parseCsv(text) {
+export function parseCsv(text) {
   const lines = text.split(/\r?\n/).filter(l => l.trim());
   if (!lines.length) return [];
   const split = line => {
@@ -595,7 +638,7 @@ function parseCsv(text) {
       price: catalogPrice(c[iPrice]),
       trade: (c[iTrade] || '').trim(),
       group: (c[iGroup] || '').trim(),
-      kind: /labor/i.test(c[iKind] || '') ? 'labor' : 'material',
+      kind: kindValue(c[iKind]),
       dims: [], tags: [],
     });
   }

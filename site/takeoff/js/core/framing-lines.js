@@ -30,16 +30,31 @@ import { pyFixed, pyG, pyIntStr, pyRound, pyRoundInt, pyStrFloat } from './pyfor
 // U+FEFF and lacks U+001C-U+001F and U+0085.
 const PY_WS = '\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const WS_RUN = new RegExp(`[${PY_WS}]+`, 'u');
-const WS_EDGE = new RegExp(`^[${PY_WS}]+|[${PY_WS}]+$`, 'gu');
 
 /** str.split() with no argument. */
 function pySplit(s) {
   return String(s).split(WS_RUN).filter(Boolean);
 }
 
-/** str.strip() with no argument. */
+/** Is the one UTF-16 unit `c` (a char code) whitespace to Python's
+ *  str.strip()? The PY_WS set, one character at a time. */
+function isPyWs(c) {
+  return (c >= 0x09 && c <= 0x0d) || c === 0x20 || (c >= 0x1c && c <= 0x1f) || c === 0x85
+    || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028
+    || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+}
+
+/** str.strip() with no argument -- walked in from both ends, so a long
+ *  run of spaces INSIDE a name costs one look per character (a regex
+ *  `[ws]+$` tried it again from every space of the run: 100,000 spaces
+ *  between two letters took seconds). */
 function pyStrip(s) {
-  return String(s).replace(WS_EDGE, '');
+  s = String(s);
+  let a = 0;
+  let b = s.length;
+  while (a < b && isPyWs(s.charCodeAt(a))) a += 1;
+  while (b > a && isPyWs(s.charCodeAt(b - 1))) b -= 1;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
 }
 
 /** Python's truth for a stored value: '', 0, null, false, [] and {} are false. */
@@ -568,9 +583,12 @@ export function poolBoxes(entries, plan = null) {
     const first = g[0];
     const mk = first._mk;
     const names = [];
+    const namesK = new Set();
     for (const a of g) {
       for (const x of a.names) {
-        if (names.every(y => pySplit(y).join(' ').toLowerCase() !== pySplit(x).join(' ').toLowerCase())) {
+        const kx = pySplit(x).join(' ').toLowerCase();
+        if (!namesK.has(kx)) {
+          namesK.add(kx);
           names.push(x);
         }
       }
@@ -606,15 +624,30 @@ export function poolBoxes(entries, plan = null) {
   }
   // ...and what keeps two products of one nail apart: said by the reports
   const r2 = ps => ps.map(p => pyRound(p, 2));
+  // (the records of each nail, in order, and each one's prices to the cent
+  // said once: the same pairs as every record against every other, without
+  // the n x n pass over records of other nails)
+  const ofNail = new Map();
+  const cents2 = new Map();
   for (const r of out) {
     if (!r.nail) continue;
-    for (const o of out) {
-      if (o === r || o.nail !== r.nail || Math.abs(o.per_box - r.per_box) > 1e-9) continue;
+    if (!ofNail.has(r.nail)) ofNail.set(r.nail, []);
+    ofNail.get(r.nail).push(r);
+  }
+  const said2 = r => {
+    let v = cents2.get(r);
+    if (v === undefined) { v = JSON.stringify(r2(r.prices)); cents2.set(r, v); }
+    return v;
+  };
+  for (const r of out) {
+    if (!r.nail) continue;
+    for (const o of ofNail.get(r.nail)) {
+      if (o === r || Math.abs(o.per_box - r.per_box) > 1e-9) continue;
       let pair = '';
       if (!r.why.length && !o.why.length) {
         const rk = r._jk;
         const ok = o._jk;
-        const here = JSON.stringify(r2(r.prices)) !== JSON.stringify(r2(o.prices));
+        const here = said2(r) !== said2(o);
         if (r.ctype !== o.ctype || (rk && ok && rk[3] !== ok[3])) pair = 'ctype';
         else if (here && (!r.prices.length) !== (!o.prices.length)) pair = 'unpriced';
         else if (here) pair = 'price';
@@ -654,7 +687,9 @@ function pyFloat(v) {
   const s = pyStrip(v).replace(/_/g, '');
   if (/^[+-]?(inf|infinity)$/i.test(s)) return s.startsWith('-') ? -Infinity : Infinity;
   if (/^[+-]?nan$/i.test(s)) return NaN;
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
+  // (\d+(\.\d*)? and not \d+\.?\d*: the same numbers, but a long run of
+  // digits that is not one is refused in one pass, not tried at every split)
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
   return Number(s);
 }
 
@@ -811,16 +846,18 @@ function aloneReasons(name, why) {
  *  phrase once, the prices that are not whole cents said together. */
 function whyPhrases(named) {
   let out = [];
+  const outK = new Set();
   const cents = [];
+  const centsK = new Set();
   for (const [name, why] of named) {
     for (const w of why || []) {
       if (w[0] === 'cents') {
         const p = w.length > 1 && typeof w[1] !== 'string' ? Number(w[1] || 0) : 0;
         const job = w[w.length - 1] === 'job';
-        if (cents.every(x => x[0] !== name)) cents.push([name, p, job]);
+        if (!centsK.has(name)) { centsK.add(name); cents.push([name, p, job]); }
         continue;
       }
-      for (const ph of aloneReasons(name, [w])) if (!out.includes(ph)) out.push(ph);
+      for (const ph of aloneReasons(name, [w])) if (!outK.has(ph)) { outK.add(ph); out.push(ph); }
     }
   }
   if (cents.length === 1) {
@@ -828,7 +865,12 @@ function whyPhrases(named) {
   } else if (cents.length) {
     const names = cents.map(([n]) => `“${n}”`);
     const ps = [];
-    for (const [, p] of cents) if (p > 0 && !ps.includes(boxMoneySaid(p))) ps.push(boxMoneySaid(p));
+    const psK = new Set();
+    for (const [, p] of cents) {
+      if (!(p > 0)) continue;
+      const w = boxMoneySaid(p);
+      if (!psK.has(w)) { psK.add(w); ps.push(w); }
+    }
     out = [`the box prices of ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
       + (ps.length ? `, ${ps.join(' and ')},` : '')
       + ' are not a whole number of cents'
@@ -862,10 +904,11 @@ export function apartWords(r) {
   const me = ((r.names && r.names.length) ? r.names : [pyTruthy(r.name) ? r.name : '?'])[0];
   const why = whyPhrases([[me, r.why]].concat(ap.map(o => [first(o), o.why])));
   const pairs = [];
+  const pairsK = new Set();
   for (const o of ap) {
     if (o.pair) {
       const p = pairReason(me, r, first(o), o, o.pair);
-      if (!pairs.includes(p)) pairs.push(p);
+      if (!pairsK.has(p)) { pairsK.add(p); pairs.push(p); }
     }
   }
   if (!why.length && pairs.length === 1 && pairs[0] === 'priced differently') {
@@ -877,37 +920,74 @@ export function apartWords(r) {
 /** The desktop's _apart_sentences: one sentence per nail whose lines are
  *  boxed apart ('' for none). */
 export function apartSentences(recs) {
-  const seen = [];
+  const seen = new Set();
   const out = [];
   const PAIR_SAID = { price: 'are priced differently', price_job: 'are priced differently on the job',
     unpriced_job: 'are not both priced on the job' };
+  const SHORT = 'are priced differently';
+  // (the records of each nail, in order: `same` without a pass over all)
+  const ofNail = new Map();
+  for (const x of recs || []) {
+    if (!ofNail.has(x.nail)) ofNail.set(x.nail, []);
+    ofNail.get(x.nail).push(x);
+  }
+  // x's FIRST apart record naming each name -- what find() over x.apart
+  // answers for (x, y) -- built once per record, not once per pair
+  const naming = new Map();
+  const firstNaming = x => {
+    let m = naming.get(x);
+    if (!m) {
+      m = new Map();
+      for (const o2 of x.apart || []) {
+        for (const nm of o2.names || []) if (!m.has(nm)) m.set(nm, o2);
+      }
+      naming.set(x, m);
+    }
+    return m;
+  };
+  const pairOf = (x, y) => (x.name !== y.name ? firstNaming(x).get(y.name) : undefined);
+  const said = (x, y, o) => (o.pair === 'ctype' ? pairReason(x.name, x, y.name, y, o.pair)
+    : `“${x.name}” and “${y.name}” ${PAIR_SAID[o.pair] || 'are not both priced'}`);
   for (const r of recs || []) {
     if (!(r.apart && r.apart.length) || !r.nail) continue;
     const k = JSON.stringify([r.nail, Number(r.per_box)]);
-    if (seen.includes(k)) continue;
-    seen.push(k);
-    const same = recs.filter(x => x.nail === r.nail
-      && Math.abs(Number(x.per_box) - Number(r.per_box)) < 1e-9);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const same = ofNail.get(r.nail).filter(x => Math.abs(Number(x.per_box) - Number(r.per_box)) < 1e-9);
     const bits = same.slice(0, 4).map(x => `“${x.name}” (${boxPriceSaid(x)})`);
     if (same.length > 4) bits.push(`${same.length - 4} more`);
     const why = whyPhrases(same.map(x => [x.name, x.why]));
-    const pairs = [];
     const clean = same.filter(x => !(x.why && x.why.length));
+    const list = `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}`;
+    // One nail priced differently and nothing else: the short sentence,
+    // which names no pair -- decided without saying every pair (a 'price'
+    // pair always ends 'are priced differently'; any other is said to see).
+    let short = !why.length;
+    for (let i = 0; short && i < clean.length; i++) {
+      const x = clean[i];
+      for (let j = i + 1; j < clean.length; j++) {
+        const y = clean[j];
+        const o = pairOf(x, y);
+        if (!o || !o.pair || o.pair === 'price') continue;
+        if (!said(x, y, o).endsWith(SHORT)) { short = false; break; }
+      }
+    }
+    if (short) {
+      out.push(`${list} are one nail priced differently, so each buys its own boxes.`);
+      continue;
+    }
+    const pairs = [];
+    const pairsK = new Set();
     clean.forEach((x, i) => {
-      for (const y of clean.slice(i + 1)) {
-        const o = (x.apart || []).find(o2 => x.name !== y.name && (o2.names || []).includes(y.name));
+      for (let j = i + 1; j < clean.length; j++) {
+        const y = clean[j];
+        const o = pairOf(x, y);
         if (!o || !o.pair) continue;
-        const p = o.pair === 'ctype' ? pairReason(x.name, x, y.name, y, o.pair)
-          : `“${x.name}” and “${y.name}” ${PAIR_SAID[o.pair] || 'are not both priced'}`;
-        if (!pairs.includes(p)) pairs.push(p);
+        const p = said(x, y, o);
+        if (!pairsK.has(p)) { pairsK.add(p); pairs.push(p); }
       }
     });
-    const list = `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}`;
-    if (!why.length && pairs.every(p => p.endsWith('are priced differently'))) {
-      out.push(`${list} are one nail priced differently, so each buys its own boxes.`);
-    } else {
-      out.push(`${list} are one nail, but ${why.concat(pairs).join('; ')}, so each buys its own boxes.`);
-    }
+    out.push(`${list} are one nail, but ${why.concat(pairs).join('; ')}, so each buys its own boxes.`);
   }
   return out.join(' ');
 }

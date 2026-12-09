@@ -56,7 +56,10 @@
 // half not yet initialised).
 
 import { isTakeoffType } from './revisions.js';
-import { inTakeoffList } from './takeoff-lists.js';
+import { inTakeoffList, takeoffListScoped } from './takeoff-lists.js';
+// work-areas.js imports this module too: read inside functions only (as
+// with takeoff-lists.js above).
+import { workAreaOf } from './work-areas.js';
 
 /** The three fields a heading can be (GLPageWidget.CLASS_FIELDS). */
 export const CLASS_FIELDS = Object.freeze(['floor_level', 'category', 'sub_category']);
@@ -66,12 +69,25 @@ export const CLASS_FIELDS = Object.freeze(['floor_level', 'category', 'sub_categ
 // would clean differently -- spelled out instead.
 const PY_WS_CHARS = ' \\t\\n\\r\\x0b\\x0c\\x1c-\\x1f\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const PY_WS = new RegExp(`[${PY_WS_CHARS}]+`);
-const PY_EDGE_WS = new RegExp(`^[${PY_WS_CHARS}]+|[${PY_WS_CHARS}]+$`, 'g');
 
 /** Python's `str(x or "")`: 0, false, null and '' are all blank. */
 const pyStr = v => (v ? String(v) : '');
-/** Python's `str.strip()`. */
-const pyStrip = s => s.replace(PY_EDGE_WS, '');
+/** Is the one UTF-16 unit `c` (a char code) one of PY_WS_CHARS? */
+function isPyWs(c) {
+  return (c >= 0x09 && c <= 0x0d) || c === 0x20 || (c >= 0x1c && c <= 0x1f) || c === 0x85
+    || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028
+    || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+}
+/** Python's `str.strip()`, walked in from both ends: one look per
+ *  character, where a regex `[ws]+$` tried a long run of spaces inside a
+ *  name again from every space of it. */
+const pyStrip = s => {
+  let a = 0;
+  let b = s.length;
+  while (a < b && isPyWs(s.charCodeAt(a))) a += 1;
+  while (b > a && isPyWs(s.charCodeAt(b - 1))) b -= 1;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
+};
 const isDict = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A name as it is kept: no leading or trailing spaces, one space where he
@@ -158,6 +174,29 @@ export function cmpSortKey(a, b) {
  *  U+FEFF and leaves \x1c-\x1f and U+0085, so a name with one at an edge
  *  would be one heading and another rename.) */
 export const classStrip = v => pyStrip(pyStr(v));
+
+/**
+ * A name retyped freehand takes the item off the catalog row it was picked
+ * from: its catalog_code and catalog_unit go, its rate_unit stays (desktop
+ * _edit_selected_properties and _edit_standalone_item: no catalog pick and
+ * name.strip() != (m.get("name") or "").strip()). The iPad's item forms
+ * pick no catalog row, so every rename here is freehand; a name left as it
+ * was -- spaces at its ends aside -- keeps the stamp. `newName` is what the
+ * form hands back (trimmed by the form): the old name as the form trims it
+ * is the name left alone, whatever odd character sits at its end. Call it
+ * inside the edit's own undo level, BEFORE the new name is written. Not for
+ * a slope roof, a window or door pin, or a material line: the desktop keeps
+ * theirs. Returns true when the name changed.
+ */
+export function dropCatalogStampOnRename(item, newName) {
+  if (!item) return false;
+  const was = item.name ? String(item.name) : '';
+  const now = newName ? String(newName) : '';
+  if (now === was.trim() || classStrip(now) === classStrip(was)) return false;
+  delete item.catalog_code;
+  delete item.catalog_unit;
+  return true;
+}
 
 /** GLPageWidget._class_val: the field as a stripped string. */
 const classVal = (d, field) => classStrip((d || {})[field]);
@@ -413,6 +452,10 @@ export function classificationPlan(store, field, old, scope = null) {
   const sGrp = pyStr(sc.group);
   // (the desktop's `None if s_tl is None else str(s_tl or "")`)
   const sTl = sc.takeoff === undefined || sc.takeoff === null ? null : pyStr(sc.takeoff);
+  // {work_area: id} (desktop 3.11): a heading renamed inside a work area
+  // reaches only that area's items -- what is listed is what changes. The
+  // marks every view shares (rulers, notes) are not an area's.
+  const sWa = sc.work_area === undefined || sc.work_area === null ? null : pyStr(sc.work_area);
   let outside = false;          // another takeoff's item keeps the old name
   const masters = new Map();
   for (const lst of Object.values(store || {})) {
@@ -436,7 +479,8 @@ export function classificationPlan(store, field, old, scope = null) {
       if (pyTrue(m.group_child)) own = masters.get(m.group_id) || m;
       if (sGrp && !(pyStr(own.in_group) === sGrp
           || (isGroupItem(own) && pyStr(own.group_item_id) === sGrp))) continue;
-      if (sTl !== null && !inTakeoffList(own, sTl)) {
+      if ((sTl !== null && !inTakeoffList(own, sTl))
+          || (sWa !== null && takeoffListScoped(own) && workAreaOf(own) !== sWa)) {
         if (!outside) {
           outside = (classVal(m, field) === old && (sCat === null || classVal(own, 'category') === sCat))
             || listOf(m.associated_items).some(ai => isDict(ai) && classVal(ai, field) === old);

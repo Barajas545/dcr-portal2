@@ -22,7 +22,7 @@ import {
   rolesOf, roleWords, isPlainRole, EXCLUDED_MARK, LINE_OUT_PREFIX, countedBoxOf, countedBoxPrice, boxPriceWords, countWords, catalogBoxSize,
   QTY_FROM_COUNT_KEY, pyFloat0, isLaborCost,
 } from '../core/framing-lines.js';
-import { pyFixed, pyRound } from '../core/pyformat.js';
+import { pyFixed, qtCents, qtBoxTyped } from '../core/pyformat.js';
 
 /** The "Per <hint>" label, by what the parent measures. */
 const UNIT_HINT = {
@@ -297,13 +297,34 @@ export function openAssemblyManager(item) {
   });
 }
 
+/** The line form's price box: $0.00 to $999,999.00 on a counted line's box
+ *  price, -$999,999.00 to $999,999.00 on any other line, which may be a
+ *  credit (desktop AssociatedItemDialog _cost_spin setRange). */
+export function lineBoxRange(boxOf) {
+  return [boxOf ? 0 : -999999, 999999];
+}
+
+/**
+ * A number as a line form's price box holds it when the PROGRAM puts it
+ * there (desktop _cost_spin.setValue: the box opening on the line's price, a
+ * catalog pick): to the cent, a half cent away from zero as Qt rounds
+ * (qtCents), within the box's range.
+ */
+export function lineBox(v, boxOf) {
+  const [lo, hi] = lineBoxRange(boxOf);
+  return Math.min(Math.max(qtCents(v), lo), hi);
+}
+
 /**
  * The price box on a line's form: what it shows (desktop AssociatedItemDialog:
  * a counted nail or screw line shows the price of ONE BOX, to the cent as
  * its box holds it; any other line its own price).
  */
 export function priceShown(ex) {
-  return countedBoxOf(ex) ? pyFixed(countedBoxPrice(ex), 2) : String(ex.unit_cost ?? 0);
+  // (as the box holds it: to the cent, $0.00 to $999,999.00 -- 500 a nail in
+  // boxes of 2,500 shows $999,999.00 there, not $1,250,000.00)
+  const boxOf = countedBoxOf(ex);
+  return boxOf ? pyFixed(lineBox(countedBoxPrice(ex), boxOf), 2) : String(ex.unit_cost ?? 0);
 }
 
 /**
@@ -311,17 +332,40 @@ export function priceShown(ex) {
  * and `unit` in the Unit box (desktop _unit_cost_out / _by_box): per nail on
  * a counted line priced by the box (the box price / the box size); a box
  * left as it was shown keeps the line's own price exactly, so a per-nail
- * price written elsewhere is not rounded through two places.
+ * price written elsewhere is not rounded through two places. Any other line
+ * left as shown keeps its own price too (a credit of -$250.005 is not
+ * rounded by the box's two places), and a price typed on it is held as the
+ * desktop's box holds it: to the cent, -$999,999.00 to $999,999.00 (a line
+ * may be a credit; a box price never goes below $0.00).
+ *
+ * "As shown" is the desktop's test: the box's value against the value it
+ * opened with, both as the box holds them -- so a box price over $999,999
+ * (500 a nail in boxes of 2,500 shows $999,999.00 there) left alone keeps
+ * the line's price, and is not re-priced at $999,999 / 2,500.
  */
 export function priceOut(ex, typed, unit) {
   const boxOf = countedBoxOf(ex);
   const ucIn = Number(ex.unit_cost || 0) || 0;
   const byBox = !!boxOf && String(unit || '').trim().toUpperCase() === 'EA';
-  // a box price is held as the desktop's box holds it: to the cent, 0 to 999,999
-  const v = boxOf ? Math.min(Math.max(pyRound(Number(typed) || 0, 2), 0), 999999) : Number(typed) || 0;
-  if (boxOf && Math.abs(v - Number(priceShown(ex))) < 1e-9 && (byBox || !ucIn)) return ucIn;
+  // what the box opened holding (set by the program), and what it holds on
+  // OK: the same when he left it; else what the desktop's box holds after
+  // the same keys (a third decimal and a seventh whole digit refused, not
+  // rounded or capped; keys that make no number leave it as it opened)
+  const shown = lineBox(boxOf ? countedBoxPrice(ex) : ucIn, boxOf);
+  const text = String(typed ?? '').trim();
+  const v = text === priceShown(ex) ? shown : qtBoxTyped(text, ...lineBoxRange(boxOf), shown);
+  if (boxOf && Math.abs(v - shown) < 1e-9 && (byBox || !ucIn)) return ucIn;
+  if (!boxOf && Math.abs(v - shown) < 1e-9) return ucIn;
   if (byBox) return v / boxOf;
   return v;
+}
+
+/** A catalog pick ticks Labor or Material by the row's kind, read by the
+ *  one rule (desktop _mcat_fill: _is_labor(it.get("kind"))): a row stored
+ *  'Labor' or 'LABOR' is labor, as every report reads it. */
+export function pickKind(radios, kind) {
+  const want = isLaborCost(kind) ? 'labor' : 'material';
+  for (const r of radios.querySelectorAll('input')) r.checked = r.value === want;
 }
 
 /** One material line. Resolves with the line, or null on cancel. */
@@ -388,28 +432,21 @@ export function editLine(parent, existing, hint) {
           price = 0;
         }
         // (to the cent, as the desktop's box holds it)
-        if (price > 0 && unitUp === 'BOX') unitCostRef.node.value = pyFixed(price, 2);
+        if (price > 0 && unitUp === 'BOX') unitCostRef.node.value = pyFixed(lineBox(price, boxOf), 2);
         else if (price > 0 && (unitUp === 'EA' || unitUp === 'PC')) {
-          unitCostRef.node.value = pyFixed(price * boxOf, 2);
+          unitCostRef.node.value = pyFixed(lineBox(price * boxOf, boxOf), 2);
         }
-        if (kindRef.node) {
-          for (const r of kindRef.node.querySelectorAll('input')) {
-            r.checked = r.value === (it.kind === 'labor' ? 'labor' : 'material');
-          }
-        }
+        if (kindRef.node) pickKind(kindRef.node, it.kind);
         updateReadout();
         qty.focus();
         qty.select();
         return;
       }
       const price = price0;
-      if (price > 0 && unitCostRef.node) unitCostRef.node.value = String(price);
+      // (as the desktop's box holds a price put in it: setValue)
+      if (price > 0 && unitCostRef.node) unitCostRef.node.value = String(lineBox(price, boxOf));
       if (unitRef.node) unitRef.node.value = String(it.unit || 'each').toLowerCase();
-      if (kindRef.node) {
-        for (const r of kindRef.node.querySelectorAll('input')) {
-          r.checked = r.value === (it.kind === 'labor' ? 'labor' : 'material');
-        }
-      }
+      if (kindRef.node) pickKind(kindRef.node, it.kind);
       qty.focus();
       qty.select();
     });
@@ -445,6 +482,8 @@ export function editLine(parent, existing, hint) {
     const unitCost = D.field(form, boxOf ? 'Box price' : 'Unit cost',
       D.input(priceShown(ex), 'number', { step: '0.01', min: '0' }));
     unitCostRef.node = unitCost;
+    // ...and takes the keys the desktop's box takes
+    D.holdAsDesktopBox(unitCost, ...lineBoxRange(boxOf));
     const costLabel = unitCost.previousElementSibling;
     if (boxOf) {
       // A counted line's unit is the count's (EA): a unit typed over it
@@ -512,6 +551,7 @@ export function editLine(parent, existing, hint) {
     const accept = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
+      unitCost.settleKeys?.();
       detach();
       close({
         name: n,

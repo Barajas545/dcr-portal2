@@ -92,11 +92,108 @@ export function pyFixed(x, nd, commas = false) {
   return (neg ? '-' : '') + intPart + (nd ? `.${frac}` : '');
 }
 
+/**
+ * A number to the cent as a Qt QDoubleSpinBox of 2 decimals holds it when
+ * the PROGRAM puts it there (setValue: a box opening on a stored price, a
+ * catalog pick): the nearest cent of the number's exact value, an exact half
+ * going AWAY from zero (0.125 -> 0.13, -0.625 -> -0.63) -- where Python's
+ * round() and '%.2f' go to the even cent (0.12). JS toFixed reads the exact
+ * value and sends a half up in size: the same, checked against a real
+ * QDoubleSpinBox on 200,000 numbers (tests/dialogs-price). What the box
+ * holds when he TYPES is another thing: qtBoxKeys.
+ */
+export function qtCents(x) {
+  const n = Number(x);
+  if (!Number.isFinite(n)) return 0;
+  return Number(n.toFixed(2));
+}
+
+/**
+ * How a desktop price box -- a QDoubleSpinBox of `places` decimals, lo..hi
+ * -- reads the text in it (Qt 5 QDoubleSpinBoxPrivate::validateAndInterpret,
+ * English locale): { state: 'invalid' } when its validator refuses the key
+ * that made the text; { state: 'intermediate' } on the way to a number
+ * (nothing, '-', '.', '-.': OK leaves the box's value as it was); else
+ * { state: 'acceptable', value }. Prefix and outer spaces are not the
+ * text's; group separators and other keys are left to qtBoxKeys.
+ */
+export function qtBoxRead(text, lo, hi, places = 2) {
+  const s = String(text ?? '').trim();
+  const plus = hi >= 0;
+  const minus = lo <= 0;
+  if (s === '') return { state: lo !== hi ? 'intermediate' : 'invalid' };
+  if (s === '.' || (plus && s === '+') || (minus && s === '-')) return { state: 'intermediate' };
+  if (s.length === 2 && s[1] === '.' && ((plus && s[0] === '+') || (minus && s[0] === '-'))) {
+    return { state: 'intermediate' };
+  }
+  const dot = s.indexOf('.');
+  if (dot !== -1 && s.length - dot > places + 1) return { state: 'invalid' };
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s)) return { state: 'invalid' };
+  const n = Number(s);
+  if (n >= lo && n <= hi) return { state: 'acceptable', value: n };
+  if ((n >= 0 && n > hi) || (n < 0 && n < lo)) return { state: 'invalid' };
+  return { state: 'intermediate' };
+}
+
+/**
+ * The text a desktop price box shows when `text` is typed into it, emptied,
+ * key by key: each key its validator refuses is not taken (qtBoxRead). So a
+ * typed 1.239 is 1.23 and 0.125 is 0.12 (the third decimal is refused, not
+ * rounded); 5000000 is 500000 on a box that stops at 999,999 (the seventh
+ * digit is refused); -5 is '-' on a box that cannot go below $0.00. A
+ * leading '+' is taken, as the desktop's box takes it (and a '-' after it
+ * is then refused). Other keys that are no part of a number here (a letter,
+ * 'e', a space, a comma) are dropped: the desktop's box refuses 'e' and the
+ * letters, and reads a comma or a space as nothing -- the same number,
+ * which tests/dialogs-price checks against a real box by real keys.
+ */
+export function qtBoxKeys(text, lo, hi, places = 2) {
+  let t = '';
+  for (const ch of String(text ?? '')) {
+    if (!/[0-9.+-]/.test(ch)) continue;
+    if (qtBoxRead(t + ch, lo, hi, places).state !== 'invalid') t += ch;
+  }
+  return t;
+}
+
+/**
+ * ...and the price the box holds when OK is pressed after `text` was typed:
+ * the number its keys made, or -- when they made none ('', '-', '.') -- the
+ * value it held before (`before`: the box keeps it). Never -0.
+ */
+export function qtBoxTyped(text, lo, hi, before, places = 2) {
+  const r = qtBoxRead(qtBoxKeys(text, lo, hi, places), lo, hi, places);
+  return r.state === 'acceptable' ? r.value + 0 : before;
+}
+
+const POW10 = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+
+/**
+ * pyRound's quick answer, or null when only the exact digits can tell.
+ * x * 10^nd is off the true product by at most half an ulp; unless that
+ * puts it within reach of a half (where the side of the tie matters), the
+ * nearest whole number of it IS the nearest of the true product, and
+ * dividing that whole number by 10^nd (both exact doubles) is correctly
+ * rounded: the double nearest the decimal, as Number(pyFixed(...)) is.
+ */
+function quickRound(x, nd) {
+  if (!(nd >= 0 && nd <= 15 && nd === Math.trunc(nd))) return null;
+  const f = POW10[nd];
+  const s = x * f;
+  const a = Math.abs(s);
+  if (!(a < 2 ** 50)) return null;
+  const fl = Math.floor(s);
+  const d = s - fl;
+  if (Math.abs(d - 0.5) <= a * 1e-15 + 1e-12) return null;
+  return (d > 0.5 ? fl + 1 : fl) / f;
+}
+
 /** Python round(x, nd) -- the double nearest the half-even decimal. */
 export function pyRound(x, nd = 0) {
   x = Number(x);
   if (!Number.isFinite(x)) return x;
-  const r = Number(pyFixed(x, nd));
+  const q = quickRound(x, nd);
+  const r = q !== null ? q : Number(pyFixed(x, nd));
   // round() keeps the sign of a zero (round(-0.4) is -0.0)
   return r === 0 && (x < 0 || Object.is(x, -0)) ? -0 : r;
 }

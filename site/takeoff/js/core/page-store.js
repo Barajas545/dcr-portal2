@@ -290,6 +290,30 @@ export class PageStore {
   }
 
   /**
+   * nativeSize, from the PNG's HEAD: a 4 KB prefix of the sheet inflated
+   * just far enough to reach its IHDR, as revisionPageSize reads one --
+   * never the whole sheet. Asked for many sheets at once (each work area's
+   * sheet when a job opens, up to 24 at a Delete Sheet), where nativeSize
+   * would read and inflate every one of them whole: megabytes each, over
+   * the portal's range reads. null when the head does not tell (the caller
+   * then asks nativeSize).
+   */
+  async headerSize(index) {
+    const src = this.sources[index];
+    if (!src) return null;
+    // A ReducedPage reports its sheet's TRUE size, which is what this is.
+    const live = this._lru.get(index);
+    if (live && live.width && live.height) return { width: live.width, height: live.height };
+    if (src.width && src.height) return { width: src.width, height: src.height };
+    let nat = null;
+    try { nat = pngSize(await this.pngHead(index, 4096)); } catch { nat = null; }
+    if (nat && this.sources[index] === src) {
+      src.width = nat.width; src.height = nat.height;
+    }
+    return nat;
+  }
+
+  /**
    * The full-resolution page, decoded. Repeated calls for the same page while
    * one decode is in flight all await that single decode.
    */
@@ -766,12 +790,6 @@ export async function decodeReduces(width, height) {
 }
 
 /**
- * Downscale a bitmap the decoder refused to downscale for us.
- *
- * `closeSource` says whether the input is ours to release — a thumbnail we
- * just decoded is, a page the caller still owns is not.
- */
-/**
  * A sheet decoded smaller than it really is.
  *
  * It reports the sheet's TRUE width and height, because the page rect and
@@ -833,6 +851,12 @@ export function pngSize(bytes) {
   return { width, height };
 }
 
+/**
+ * Downscale a bitmap the decoder refused to downscale for us.
+ *
+ * `closeSource` says whether the input is ours to release — a thumbnail we
+ * just decoded is, a page the caller still owns is not.
+ */
 async function shrinkBitmap(bmp, width, closeSource) {
   const scale = width / bmp.width;
   const w = Math.max(1, Math.round(bmp.width * scale));

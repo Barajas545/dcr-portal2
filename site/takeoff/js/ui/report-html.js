@@ -12,6 +12,7 @@
 // shown only when costs are switched on.
 
 import { notesWithPurpose } from '../core/measure.js';
+import { classStrip } from '../core/classify.js';
 import { pyMoney, pyQty, pyRound } from '../core/pyformat.js';
 import {
   countWords, boxPriceWords, jobBoxMoney, jobBoxSaid, poolKey, pooledNamesWords, apartWords,
@@ -54,39 +55,14 @@ function rowSortName(e) {
   return rowName(e).toLowerCase();
 }
 
-export const PRINT_CSS = `
-<style>
- .rpt { font: 12px/1.5 'Segoe UI', system-ui, sans-serif; color:#111; }
- .rpt h1 { font-size:19px; margin:0 0 2px; }
- .rpt .sub { color:#666; font-size:12px; margin:0 0 2px; }
- .rpt .meta { color:#666; font-size:11px; margin:0 0 14px; }
- .rpt table { width:100%; border-collapse:collapse; }
- .rpt th { text-align:left; font-size:10.5px; text-transform:uppercase;
-           letter-spacing:.4px; color:#fff; background:#1f3864; padding:5px 7px; }
- .rpt td { padding:4px 7px; border-bottom:1px solid #e6e6e6; vertical-align:top; }
- .rpt td.n, .rpt th.n { text-align:right; white-space:nowrap;
-                        font-variant-numeric:tabular-nums; }
- .rpt tr.band td { font-weight:700; padding:5px 7px; }
- .rpt tr.labor td { background:#5a4410; color:#f5c97a; }
- .rpt tr.material td { background:#173a5e; color:#7ab8f5; }
- .rpt tr.floor td { background:#005580; color:#fff; }
- .rpt tr.cat td { background:#2d5a27; color:#fff; }
- .rpt tr.sub td { background:#3d3d00; color:#fff; }
- .rpt tr.sub2 td { background:#eef1f6; text-align:right; font-size:10.5px;
-                   font-style:italic; color:#334; }
- .rpt tr.sub1 td { background:#dde4ee; text-align:right; font-weight:700;
-                   color:#1d3a5f; }
- .rpt tr.sect td { text-align:right; font-weight:700; color:#fff; }
- .rpt tr.sect.labor td { background:#5a4410; color:#fff; }
- .rpt tr.sect.material td { background:#1f3864; color:#fff; }
- .rpt tr.grand td { background:#1f3864; color:#fff; font-weight:700; }
- .rpt tr.mat td { color:#555; }
- .rpt tr.mat td:first-child { padding-left:26px; }
- .rpt .note { color:#666; font-size:11px; }
- .rpt .dim { color:#8a8a8a; font-size:10.5px; }
- .rpt .warn { color:#a33; font-weight:600; }
- @media print { .rpt tr { page-break-inside: avoid; } .rpt thead { display: table-header-group; } }
-</style>`;
+/** str(v) of a stored value, as the desktop's _esc and f-strings print it:
+ *  a null is None, true/false True/False. */
+export function pyStrOf(v) {
+  if (v === null) return 'None';
+  if (v === true) return 'True';
+  if (v === false) return 'False';
+  return v === undefined ? '' : String(v);
+}
 
 /**
  * Text as HTML, for an element's text OR an attribute's value: quotes too, so
@@ -165,7 +141,11 @@ export function countedIn(entries, mats = false) {
  */
 export function unitTotals(entries, boxed = false, mats = false, boxLines = null, awayTo = '',
   boxGroups = null, plan = null) {
-  const tot = {};
+  // a Map, as the desktop's dict, keeps the order the units came in: a
+  // plain object puts a unit of digits ('12', from a hand-edited item not
+  // on a sheet) before every other, and equal totals then printed in
+  // another order than the desktop's
+  const tot = new Map();
   const here = countedIn(entries, mats);
   // the job's boxes are shared only where the price matches (desktop
   // 3.10): the box price, the nail and the cost type go with every line
@@ -177,15 +157,19 @@ export function unitTotals(entries, boxed = false, mats = false, boxLines = null
   }
   for (const e of entries) {
     if (e.boxOf) continue;
-    const u = e.unit || '';
-    if (!u) continue;
-    tot[u] = (tot[u] || 0) + (Number(e.qty) || 0);
+    // a blank unit is a unit (desktop: tot[e["unit"]], any unit): an item
+    // not on a sheet whose unit is stripped to nothing adds "2.5 " to the
+    // total, as the desktop's does
+    // (a line's unit stored null is Python's None: "2 None")
+    if (e.unit === undefined) continue;
+    const u = pyStrOf(e.unit);
+    tot.set(u, (tot.get(u) || 0) + (Number(e.qty) || 0));
   }
   let tail = '';
   if (counted.length && boxed) {
     // `plan`: the job's (jobPoolPlan), as every report boxes them
     for (const grp of boxGroups ? boxGroups.map(g => g.map(poolEntry)) : [counted]) {
-      for (const r of jobBoxMoney(grp, plan)) tot.BOX = (tot.BOX || 0) + r.boxes;
+      for (const r of jobBoxMoney(grp, plan)) tot.set('BOX', (tot.get('BOX') || 0) + r.boxes);
     }
   } else if (counted.length) {
     tail = `${countWords(counted.reduce((n, c) => n + c[2], 0))} nails & screws counted`;
@@ -194,7 +178,7 @@ export function unitTotals(entries, boxed = false, mats = false, boxLines = null
     tail = `${countWords(away.reduce((n, a) => n + (Number(a.qty) || 0), 0))} nails & `
       + `screws counted, boxed in the ${awayTo} total`;
   }
-  let s = Object.entries(tot)
+  let s = [...tot]
     .sort((a, b) => b[1] - a[1])
     .map(([u, v]) => `${fmtQty(v)} ${u}`)
     .join('   ·   ');
@@ -231,6 +215,15 @@ export function poolEntry(a) {
 /** desktop _job_box_money of counted report entries, with the job's plan. */
 export function boxesMoney(lines, plan = null) {
   return lines.length ? jobBoxMoney(lines.map(poolEntry), plan) : [];
+}
+
+/** Python's s.rstrip('.'): the dots at the end of a sentence, counted off
+ *  from the end -- a regex /\.+$/ tried a long run of dots inside the text
+ *  again from every dot of it. */
+function rstripDots(s) {
+  let b = s.length;
+  while (b > 0 && s.charCodeAt(b - 1) === 46) b -= 1;
+  return s.slice(0, b);
 }
 
 /** The key an older item's own box line is said under (desktop _pool_key):
@@ -446,7 +439,11 @@ export function grandBoxOf(boxHome, plan = null) {
  * as they print, added up (sectionsAddedUp) -- each item and line, a
  * counted nail or screw line's share of a box replaced by the whole boxes
  * at the box price, pooled as the job's plan pools them. The Items list's
- * footer says this money, so the footer and the Estimate agree.
+ * footer says this money (reports.js footMoney), so the footer and the
+ * Estimate agree: unfiltered, and under the list's floor or group filter
+ * the Estimate filtered to that floor and trade, the lines filed there
+ * under items not listed too. Under its Labor or Material filter no
+ * report is filtered that way, and the footer's hover text says so.
  */
 export function grandMoney(items, plan = null) {
   const { boxHome } = boxHomeOf(items, true);
@@ -475,39 +472,133 @@ export function totalMoney(entries, { materials }, boxed = false, box = null) {
   return mv;
 }
 
-/**
- * A report's letterhead. `takeoffName` (a job of several takeoffs, desktop
- * 3.08): the takeoff the report is of, the FIRST piece of the meta line, as
- * the desktop's filter line leads "Takeoff: Deck   ·   ..." -- null in a job
- * with Main alone, whose header is as it always was. The <p class="meta">
- * stays: the Report Center hangs its versions line after it.
- */
-export function docHeader(md, title, subtitle, takeoffName = null) {
-  const pieces = [md.internal_id_number, md.client_name, md.project_address]
-    .filter(Boolean).join('   ·   ');
-  const meta = [
-    takeoffName ? `Takeoff: ${takeoffName}` : '',
-    md.estimator_name ? `Estimator: ${md.estimator_name}` : '',
-    md.bid_date ? `Bid date: ${md.bid_date}` : '',
-    `Printed ${new Date().toLocaleDateString('en-US')}`,
-  ].filter(Boolean).join('   ·   ');
-  return `${PRINT_CSS}<div class="rpt">
-    <h1>${esc(md.project_name || '(Untitled project)')}</h1>
-    ${pieces ? `<p class="sub">${esc(pieces)}</p>` : ''}
-    <p class="sub"><strong>${esc(title)}</strong>${subtitle ? ` — ${esc(subtitle)}` : ''}</p>
-    <p class="meta">${esc(meta)}</p>`;
+// ── the desktop's page (ReportCenterDialog, 3.11) ─────────────────────────
+//
+// Since v37 every printed report is the desktop's own page, word for word
+// and in the same markup (the estimator's decisions of 2026-12-05 and
+// 2026-12-07: the words match, the money stays where it helps):
+// _doc_header, _grouped_html, _rollup_html, _schedule_html and
+// _matlist_html, with the desktop's print palette. tests/report-center.mjs
+// holds every report to the desktop's own _build_html, run offscreen.
+// What the web adds, and only that: the GRAND TOTAL under the Estimate
+// Summary (its Items-list footer's money), its own "Generated by" words,
+// and no logo.
+
+const C_DARK = '#1d3a5f';
+const C_ACCENT = '#4772b3';
+export const C_MUTED = '#6a7480';
+export const C_ROW = '#f2f5f9';
+export const C_LABOR = '#7a5c14';
+const SECT_NAME = { labor: 'LABOR', material: 'MATERIAL' };
+const SECT_COL = { labor: C_LABOR, material: '#1d4f7a' };
+// the Material List's palette (desktop ML_*)
+const ML_BLACK = '#000000';
+const ML_FLOOR = '#595959';
+const ML_ROOM = '#d9d9d9';
+const ML_QTY = '#c00000';
+export const ML_RULE = '#b3b3b3';
+
+/** The foot of every report but the Material List (desktop _build_html's
+ *  "Generated by ... v3.11 — ..."): the web never claims the desktop's
+ *  version number. */
+export const GENERATED_BY = 'Generated by Professional Takeoff Tools iPad v37 — Smart Takeoff. Better Estimates.';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+  'September', 'October', 'November', 'December'];
+
+/** Today as the desktop's header writes it: strftime("%B %d, %Y"),
+ *  "December 07, 2026". */
+export function reportDate(d = new Date()) {
+  return `${MONTHS[d.getMonth()]} ${String(d.getDate()).padStart(2, '0')}, ${d.getFullYear()}`;
 }
 
 /**
- * The engine behind Estimate Summary, Material Takeoff and Labor Estimate.
+ * The line under the letterhead (desktop _doc_header's flt_line): "All
+ * floors · all trades", or "Floor: Level 1   ·   Trade: Framing" as the
+ * combos read ('' is "(No Floor Level)" / "(Uncategorized)"; null or
+ * undefined no filter), led by "Takeoff: Deck   ·   " in a job of several
+ * takeoffs.
+ */
+export function filterLine(floor = null, trade = null, takeoffName = null) {
+  const flt = [];
+  if (floor != null) flt.push(`Floor: ${floor || '(No Floor Level)'}`);
+  if (trade != null) flt.push(`Trade: ${trade || '(Uncategorized)'}`);
+  let line = flt.length ? flt.join('   ·   ') : 'All floors · all trades';
+  if (takeoffName) line = `Takeoff: ${takeoffName}   ·   ${line}`;
+  return line;
+}
+
+/**
+ * A report's letterhead (desktop _doc_header): the job's name and
+ * "42  ·  Client  ·  0000 Madeup Rd" on the left, the report's title and
+ * "subtitle — December 07, 2026" on the right, the filter line under them,
+ * then `band` (the versions line, as the desktop hangs it there) and the
+ * rule. `takeoffName` (a job of several takeoffs, desktop 3.08): the
+ * takeoff the report is of, leading the filter line -- null in a job with
+ * Main alone.
+ */
+export function docHeader(md, title, subtitle, { takeoffName = null, floor = null, trade = null, band = '' } = {}) {
+  const pname = md.project_name || '(Untitled project)';
+  const line2 = [md.internal_id_number, md.client_name, md.project_address]
+    .filter(Boolean).join('  ·  ');
+  return '<table width="100%" cellpadding="0" cellspacing="0"><tr>'
+    + `<td><span style="font-size:15pt; color:${C_DARK};"><b>${esc(pname)}</b></span><br>`
+    + `<span style="font-size:8pt; color:${C_MUTED};">${esc(line2)}</span></td>`
+    + `<td align="right"><span style="font-size:12pt; color:${C_ACCENT};"><b>${esc(title)}</b></span><br>`
+    + `<span style="font-size:8pt; color:${C_MUTED};">${esc(subtitle)} — ${reportDate()}</span></td>`
+    + '</tr></table>'
+    + `<p style="font-size:8pt; color:${C_MUTED}; margin-top:2px;">${esc(filterLine(floor, trade, takeoffName))}</p>`
+    + `${band}<hr>`;
+}
+
+/** The desktop's body font, and where a device has no Segoe UI (an iPad, a
+ *  Mac, an Android tablet) the device's own sans-serif: a page that names
+ *  only a font the device lacks is printed in the browser's default, which
+ *  is a serif (Times on Safari) -- the desktop's Qt falls back to a sans
+ *  itself. */
+export const PAGE_FONT = "font-family:'Segoe UI', system-ui, sans-serif;";
+
+/** The page a report is printed on: the desktop's body style (its font with
+ *  the fallback above), and its rows kept whole across a page break. */
+const PAGE_OPEN = '<style>@media print { .ptt-report tr { page-break-inside: avoid; } }</style>'
+  + `<div class="ptt-report" style="${PAGE_FONT} font-size:9pt; color:#222;">`;
+
+/**
+ * A whole report (desktop _build_html): the letterhead, the body, `tail`
+ * (the work not counted, desktop _not_counted_html's place) and the
+ * "Generated by" foot -- none on the Material List (`foot` false), which
+ * goes to the lumber yard.
+ */
+export function reportPage(header, body, tail = '', foot = true) {
+  return `${PAGE_OPEN}${header}${body}${tail}`
+    + (foot ? `<hr><p style="font-size:7.5pt; color:${C_MUTED};">${GENERATED_BY}</p>` : '')
+    + '</div>';
+}
+
+/** desktop _grouped_html's head cell: white bold words on the dark row. */
+const headCell = (attrs, word) => `<td${attrs}><b><font color="white">${word}</font></b></td>`;
+
+/** A section's badge over its table (LABOR / MATERIAL). */
+const badge = ctv => '<p style="margin-top:10px;"><span style="font-size:11pt; color:#ffffff;'
+  + ` background-color:${SECT_COL[ctv]};"><b>&nbsp;&nbsp;${SECT_NAME[ctv]}&nbsp;&nbsp;</b></span></p>`;
+
+/**
+ * The engine behind Estimate Summary, Material Takeoff and Labor Estimate
+ * (desktop _grouped_html, 3.11): a badge and a table of its own per
+ * section, each with its head row (Item, Qty, Unit, [Rate, Total $],
+ * [Sheet], [Notes]); in it the floor band, the trade band (or the other
+ * way round), a Sub-group band, the rows by name in small letters, each
+ * item's lines under it ("↳ 2x10 joist", no Sheet of their own), a line
+ * reported on its own row "(material of Floor A)", the Subtotal and Total
+ * rows, the section's TOTAL and the sentence under it.
  *
- * Bands run cost type → g1 → g2, where g1/g2 are Floor then Trade, or Trade
- * then Floor. A blank floor or trade is a group of its own, as on the
- * desktop (_grouped_html's g1_lbl/g2_lbl): its band reads "(No Floor Level)"
- * or "(Uncategorized)", and it has its subtotal and total like any other --
- * "Total (No Floor Level): ...", "Subtotal (Uncategorized): ...". Until v36
- * a blank level printed no band and no total, so those items' money was in
- * the section total but in no floor's.
+ * A blank floor or trade is a group of its own, as on the desktop
+ * (g1_lbl/g2_lbl): its band reads "(No Floor Level)" or "(Uncategorized)",
+ * with its Subtotal and Total like any other.
+ *
+ * `options.grand` (the Estimate Summary alone: the estimator's decision of
+ * 2026-12-07): the GRAND TOTAL under the sections, the Items list's footer
+ * money -- the desktop prints none.
  */
 export function groupedHtml(items, options) {
   // The money columns, and money in any total, only when the costs are
@@ -521,12 +612,20 @@ export function groupedHtml(items, options) {
     costs: !!options.costs && items.some(e => priced(e) || (e.materials || []).some(priced)),
   };
   const byFloorFirst = options.groupBy !== 'tf';
-  const g1 = e => (byFloorFirst ? e.floor : e.category) || '';
-  const g2 = e => (byFloorFirst ? e.category : e.floor) || '';
-  const g1Label = byFloorFirst ? 'Floor' : 'Trade';
-  const g2Label = byFloorFirst ? 'Trade' : 'Floor';
+  let g1 = e => (byFloorFirst ? e.floor : e.category) || '';
+  let g2 = e => (byFloorFirst ? e.category : e.floor) || '';
   // a blank level's own words (desktop g1_lbl / g2_lbl)
-  const BLANK = { Floor: '(No Floor Level)', Trade: '(Uncategorized)' };
+  let g1Lbl = v => v || (byFloorFirst ? '(No Floor Level)' : '(Uncategorized)');
+  let g2Lbl = v => v || (byFloorFirst ? '(Uncategorized)' : '(No Floor Level)');
+  if (options.groupBy === 'wa' && options.areaNames) {
+    // Grouped by work area (desktop 3.11): each area's work under its name,
+    // the rest under "Not in a work area" -- the same rows and totals.
+    // `wa`: the entry's area by name, '' none (collectItems' areaNames).
+    g1 = e => e.wa || '';
+    g2 = e => e.category || '';
+    g1Lbl = v => (v ? `Work area ${v}` : 'Not in a work area');
+    g2Lbl = v => v || '(Uncategorized)';
+  }
 
   // desktop _grouped_html's order: cost type, the two groups, the Sub-group,
   // then the row's name in small letters -- compared as Python compares
@@ -541,25 +640,14 @@ export function groupedHtml(items, options) {
     return 0;
   });
 
-  const cols = ['Item', 'Qty', 'Unit'];
-  if (options.sheets) cols.push('Sheet');
-  if (options.costs) cols.push('Unit Cost', 'Total');
-  if (options.notes) cols.push('Notes');
-  const nCols = cols.length;
-  const numCol = i => i === 1 || (options.costs && cols[i] && /Cost|Total/.test(cols[i]));
-
-  const out = [`<table><thead><tr>${cols.map((c, i) =>
-    `<th${numCol(i) ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>`];
-
-  const span = (cls, html) => out.push(`<tr class="${cls}"><td colspan="${nCols}">${html}</td></tr>`);
-
-  // ksub: the Sub-group band printed last under the current trade (or floor)
-  let ct = null, k1 = null, k2 = null, ksub = null;
-  let sectAcc = [], acc1 = [], acc2 = [];
-  // each section's money as its TOTAL comes to it, for the GRAND TOTAL
-  const sectMoney = [];
-  const opts = { costs: options.costs, materials: options.materials };
+  const incCosts = options.costs;
+  const incSheets = !!options.sheets;
+  const incNotes = !!options.notes;
   const incMats = !!options.materials;
+  const incSubs = !!options.subtotals;
+  const ncols = 3 + (incCosts ? 2 : 0) + (incSheets ? 1 : 0) + (incNotes ? 1 : 0);
+  const opts = { costs: incCosts, materials: incMats };
+  const out = [];
 
   // The counted nail and screw lines on this report share ONE set of boxes,
   // charged once (desktop _grouped_html, 3.09): in the section of the line's
@@ -582,25 +670,10 @@ export function groupedHtml(items, options) {
   // which names of one nail share boxes: the job's decision (desktop 3.10
   // _job_pool_plan), the same on every report and under every filter
   const plan = options.plan || null;
-  const SECT = { labor: 'LABOR', material: 'MATERIAL' };
   const otherOf = c => (c === 'labor' ? 'material' : 'labor');
   const boxOf = c => ({ lines: boxHome[c], money: pyFloatSum(boxesMoney(boxHome[c], plan).map(r => r.money)),
-    awayTo: SECT[otherOf(c)], plan });
+    awayTo: SECT_NAME[otherOf(c)], plan });
 
-  const flush2 = () => {
-    if (options.subtotals && acc2.length) {
-      span('sub2', `<i>Subtotal ${esc(k2 || BLANK[g2Label])}: &nbsp;${esc(totalString(acc2, opts))}</i>`);
-    }
-    acc2 = [];
-  };
-  const flush1 = () => {
-    flush2();
-    if (options.subtotals && acc1.length) {
-      span('sub1', `Total ${k1 ? `${esc(g1Label)} ${esc(k1)}` : esc(BLANK[g1Label])}: &nbsp;`
-        + `${esc(totalString(acc1, opts))}`);
-    }
-    acc1 = [];
-  };
   // desktop _grouped_html's sentence under a section's total
   const boxSentence = (ctv, sect) => {
     const home = boxHome[ctv];
@@ -613,12 +686,12 @@ export function groupedHtml(items, options) {
     const away = pyFloatSum(home.filter(a => !sits.includes(a)).map(a => a.cost || 0).filter(c => c > 0));
     const credit = pyFloatSum(home.map(a => a.cost || 0).filter(c => c < 0));
     const other = otherOf(ctv);
-    let said = jobBoxSaid(boxesMoney(home, plan), away, SECT[other], olderBoxes, credit);
+    let said = jobBoxSaid(boxesMoney(home, plan), away, SECT_NAME[other], olderBoxes, credit);
     const goneOut = sits.filter(a => !home.includes(a)).map(a => a.cost || 0);
     let gone = pyFloatSum(goneOut.filter(c => c > 0));
     if (gone > 0.004) {
       said = `${said ? `${said} ` : ''}The ${money(gone)} that the counted nails and screws of these `
-        + `items carry is charged in the ${SECT[other]} total, with `
+        + `items carry is charged in the ${SECT_NAME[other]} total, with `
         + 'the boxes, so this total is that much less than its items add up to.';
     }
     gone = pyFloatSum(goneOut.filter(c => c < 0));
@@ -626,109 +699,161 @@ export function groupedHtml(items, options) {
       // priced below zero (desktop 3.11 review): its boxes are bought in the
       // other total, where the money is not charged
       said = `${said ? `${said} ` : ''}The ${money(gone)} that the counted nails and screws of these `
-        + `items carry goes to the ${SECT[other]} total, with `
+        + `items carry goes to the ${SECT_NAME[other]} total, with `
         + `the boxes, so this total is ${money(-gone)} more than its items add up to.`;
     }
     return said;
   };
-  const flushSection = () => {
-    flush1();
-    if (sectAcc.length && ct) {
-      // The section total is always printed, subtotals switch or not: it is
-      // the number the reader came for.
-      const ctv = costClass(ct);
-      sectMoney.push(totalMoney(sectAcc, opts, true, boxOf(ctv)));
-      out.push(`<tr class="sect ${ctv}"><td colspan="${nCols}">` +
-        `${ctv === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: &nbsp;` +
-        // a section's total: counted nails and screws as the report's
-        // boxes, charged whole at the box price in place of the shares
-        `${esc(totalString(sectAcc, opts, true, boxOf(ctv)))}</td></tr>`);
-      const said = options.costs ? boxSentence(ctv, sectAcc) : '';
-      // why the total is more than the items' subtotals add up to
-      // (styled on the row itself: the stylesheet of a report with no
-      // counted boxes stays as it was)
-      if (said) {
-        out.push(`<tr class="boxsaid"><td colspan="${nCols}" style="text-align:right;font-size:10.5px;`
-          + `font-style:italic;color:#6a7480">${esc(said)}</td></tr>`);
+
+  // each section's money as its TOTAL comes to it, for the GRAND TOTAL
+  const sectMoney = [];
+  const ind = '&nbsp;'.repeat(6);
+  for (const ctv of ['labor', 'material']) {
+    const sect = sorted.filter(r => costClass(r.costType) === ctv);
+    if (!sect.length) continue;
+    out.push(badge(ctv));
+    out.push('<table width="100%" cellpadding="3" cellspacing="0">');
+    const hdr = [headCell(' width="38%"', 'Item'), headCell(' align="right" width="10%"', 'Qty'),
+      headCell(' width="8%"', 'Unit')];
+    if (incCosts) hdr.push(headCell(' align="right" width="10%"', 'Rate'), headCell(' align="right" width="12%"', 'Total $'));
+    if (incSheets) hdr.push(headCell(' width="10%"', 'Sheet'));
+    if (incNotes) hdr.push(headCell('', 'Notes'));
+    out.push(`<tr bgcolor="${C_DARK}">${hdr.join('')}</tr>`);
+
+    let acc2 = [];
+    let acc1 = [];
+    let parity = 0;
+    const flush2 = prev2 => {
+      if (incSubs && acc2.length) {
+        out.push(`<tr bgcolor="#eef1f6"><td colspan="${ncols}" align="right" `
+          + `style="font-size:8pt;"><i>Subtotal ${esc(g2Lbl(prev2))}: `
+          + `&nbsp;${esc(totalString(acc2, opts))}</i></td></tr>`);
       }
-    }
-    sectAcc = [];
-  };
+    };
+    const flush1 = prev1 => {
+      if (incSubs && acc1.length) {
+        out.push(`<tr bgcolor="#dde4ee"><td colspan="${ncols}" align="right">`
+          + `<b><font color="${C_DARK}">Total ${esc(g1Lbl(prev1))}: `
+          + `&nbsp;${esc(totalString(acc1, opts))}</font></b></td></tr>`);
+      }
+    };
+    let prev1 = null;
+    let prev2 = null;
+    let cursub = null;
+    let first = true;
+    for (const r of sect) {
+      const v1 = g1(r);
+      const v2 = g2(r);
+      const sub = r.sub || '';
+      // a new floor (or trade) closes the group under it too, also when the
+      // next one has the same name: Level 1's Framing and Level 2's Framing
+      // are two subtotals (desktop 3.10)
+      if (!first && (v2 !== prev2 || v1 !== prev1)) { flush2(prev2); acc2 = []; }
+      if (!first && v1 !== prev1) { flush1(prev1); acc1 = []; }
+      if (v1 !== prev1 || first) {
+        out.push(`<tr><td colspan="${ncols}" style="font-size:10pt; color:${C_DARK};">`
+          + `<b>${esc(g1Lbl(v1))}</b></td></tr>`);
+        prev1 = v1; prev2 = null; cursub = null;
+      }
+      if (v2 !== prev2) {
+        out.push(`<tr><td colspan="${ncols}" style="font-size:9pt; color:${C_ACCENT};">`
+          + `&nbsp;&nbsp;<b>${esc(g2Lbl(v2))}</b></td></tr>`);
+        prev2 = v2; cursub = null;
+      }
+      // a Sub-group band under the trade (or floor) band each time the
+      // Sub-group changes, none for a row without one
+      if (sub !== cursub) {
+        if (sub) {
+          out.push(`<tr><td colspan="${ncols}" style="font-size:8.5pt; color:${C_MUTED};">`
+            + `&nbsp;&nbsp;&nbsp;&nbsp;<b>${esc(sub)}</b></td></tr>`);
+        }
+        cursub = sub;
+      }
+      first = false;
 
-  for (const it of sorted) {
-    if (it.costType !== ct) {
-      flushSection();
-      ct = it.costType;
-      k1 = null; k2 = null;
-      span(`band ${costClass(ct)}`, ct === 'labor' ? 'LABOR' : 'MATERIAL');
-    }
-    if (g1(it) !== k1) {
-      flush1();
-      k1 = g1(it); k2 = null;
-      span('band floor', `&nbsp;&nbsp;${k1 ? `${esc(g1Label)}: ${esc(k1)}` : esc(BLANK[g1Label])}`);
-    }
-    if (g2(it) !== k2) {
-      flush2();
-      k2 = g2(it); ksub = null;
-      span('band cat', `&nbsp;&nbsp;&nbsp;&nbsp;${k2 ? `${esc(g2Label)}: ${esc(k2)}` : esc(BLANK[g2Label])}`);
-    }
-    // a Sub-group band under the trade (or floor) band, as the desktop prints
-    // it: each time the Sub-group changes, none for a row without one
-    if ((it.sub || '') !== ksub) {
-      ksub = it.sub || '';
-      if (ksub) span('band sub', `&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${esc(ksub)}`);
-    }
+      if (!options.totalsOnly) {
+        const bg = parity ? ` bgcolor="${C_ROW}"` : '';
+        parity ^= 1;
+        let nm = esc(rowName(r));
+        if (r.standaloneMat) {
+          // a line reported on a row of its own names its item (desktop
+          // _grouped_html: "(material of Floor A)")
+          nm += ` <font color="${C_MUTED}" style="font-size:7.5pt;">(material of ${esc(r.ofName || '')})</font>`;
+        }
+        if (r.selfIntersects) {
+          // A crossed outline reads as a small or zero area under the
+          // shoelace formula. Flagged rather than quietly totalled (the web's
+          // own word: the desktop flags it on the sheet)
+          nm += ` <font color="#aa3333"><b>⚠ outline crosses itself</b></font>`;
+        }
+        const cells = [`<td>${ind}${nm}</td>`, `<td align="right">${fmtQty(r.qty)}</td>`,
+          `<td>${esc(pyStrOf(r.unit))}</td>`];
+        if (incCosts) {
+          // a counted nail or screw line: the price of ONE BOX (desktop _rate_text)
+          cells.push(`<td align="right">${r.rate ? esc(rateText(r)) : ''}</td>`);
+          // (moneyCell: a credit that rounds to nothing reads $0.00, never $-0.00)
+          cells.push(`<td align="right"><b>${moneyCell(r.cost)}</b></td>`);
+        }
+        if (incSheets) cells.push(`<td>${esc(r.sheet || '')}</td>`);
+        if (incNotes) {
+          cells.push(`<td style="font-size:8pt; color:${C_MUTED};">${esc(r.reportNotes ?? r.notes ?? '')}</td>`);
+        }
+        out.push(`<tr${bg}>${cells.join('')}</tr>`);
 
-    sectAcc.push(it); acc1.push(it); acc2.push(it);
-    if (options.totalsOnly) continue;
-
-    out.push(itemRow(it, options, cols, numCol));
-    if (options.materials) {
-      for (const m of it.materials) out.push(itemRow(m, options, cols, numCol, true));
+        if (incMats && !r.standaloneMat) {
+          for (const a of r.materials || []) {
+            const mc = [`<td>${ind}&nbsp;&nbsp;&nbsp;↳ <font color="${C_MUTED}">${esc(rowName(a))}</font></td>`,
+              `<td align="right"><font color="${C_MUTED}">${fmtQty(a.qty)}</font></td>`,
+              `<td><font color="${C_MUTED}">${esc(pyStrOf(a.unit))}</font></td>`];
+            if (incCosts) {
+              mc.push(`<td align="right"><font color="${C_MUTED}">${a.rate ? esc(rateText(a)) : ''}</font></td>`);
+              mc.push(`<td align="right"><font color="${C_MUTED}">${moneyCell(a.cost)}</font></td>`);
+            }
+            // a line has no Sheet of its own: its item's is the row above
+            if (incSheets) mc.push('<td></td>');
+            if (incNotes) mc.push(`<td style="font-size:7.5pt; color:${C_MUTED};">${esc(a.notes || '')}</td>`);
+            out.push(`<tr>${mc.join('')}</tr>`);
+          }
+        }
+      }
+      acc2.push(r); acc1.push(r);
     }
+    flush2(prev2);
+    flush1(prev1);
+    // The section total is always printed, subtotals switch or not: it is
+    // the number the reader came for -- counted nails and screws as the
+    // report's boxes, charged whole at the box price in place of the shares
+    sectMoney.push(totalMoney(sect, opts, true, boxOf(ctv)));
+    out.push(`<tr bgcolor="${SECT_COL[ctv]}"><td colspan="${ncols}" align="right">`
+      + `<b><font color="white">${SECT_NAME[ctv]} TOTAL: &nbsp;`
+      + `${esc(totalString(sect, opts, true, boxOf(ctv)))}</font></b></td></tr>`);
+    const said = incCosts ? boxSentence(ctv, sect) : '';
+    if (said) {
+      // why the total is more than the items' subtotals add up to
+      out.push(`<tr><td colspan="${ncols}" align="right" style="font-size:8pt;">`
+        + `<i><font color="${C_MUTED}">${esc(said)}</font></i></td></tr>`);
+    }
+    out.push('</table>');
   }
-  flushSection();
-
-  if (!sorted.length) {
-    return '<p style="color:#6a7480"><i>No matching items.</i></p></div>';
+  if (!out.length) {
+    return `<p style="color:${C_MUTED};"><i>No matching items.</i></p>`;
   }
 
-  // The grand total is the whole selection, per unit, and the money -- and,
-  // a job's total too, counted nails and screws as the job's boxes.
-  // Each section's boxes, charged once: the sections' sets added up. Its
-  // money is the section totals above it AS PRINTED added up, a credit too
-  // (a section that comes to $-250.00 prints it: the page adds up as
-  // printed, to the cent -- $10.01 and $-5.00 make $5.01, where the raw
-  // lines, rounded once, made $5.00: 3.11 review).
-  const grandBox = grandBoxOf(boxHome, plan);
-  out.push(`<tr class="grand"><td colspan="${nCols}">GRAND TOTAL: &nbsp;` +
-    `${esc(totalString(sorted, opts, true, grandBox, sectionsAddedUp(sectMoney)))}</td></tr>`);
-  out.push('</tbody></table></div>');
+  if (options.grand) {
+    // The GRAND TOTAL (the Estimate Summary's alone, the estimator's
+    // decision of 2026-12-07: the Items list's footer says this money):
+    // the whole selection, per unit, and the money -- each section's boxes
+    // charged once, the sections' sets added up. Its money is the section
+    // totals above it AS PRINTED added up, a credit too (a section that
+    // comes to $-250.00 prints it: the page adds up as printed, to the cent
+    // -- $10.01 and $-5.00 make $5.01, where the raw lines, rounded once,
+    // made $5.00: 3.11 review).
+    const grandBox = grandBoxOf(boxHome, plan);
+    out.push(`<table class="grand" width="100%" cellpadding="3" cellspacing="0"><tr bgcolor="${C_DARK}">`
+      + '<td align="right"><b><font color="white">GRAND TOTAL: &nbsp;'
+      + `${esc(totalString(sorted, opts, true, grandBox, sectionsAddedUp(sectMoney)))}</font></b></td></tr></table>`);
+  }
   return out.join('');
-}
-
-function itemRow(e, options, cols, numCol, isMaterial = false) {
-  const cells = [];
-  let name = esc(rowName(e));
-  if (e.detail) name += ` <span class="dim">${esc(e.detail)}</span>`;
-  if (e.selfIntersects) {
-    // A crossed outline reads as a small or zero area under the shoelace
-    // formula. Flag it rather than quietly totalling a number nobody drew.
-    name += ' <span class="warn">⚠ outline crosses itself</span>';
-  }
-  cells.push(name);
-  cells.push(fmtQty(e.qty));
-  cells.push(esc(e.unit || ''));
-  if (options.sheets) cells.push(esc(e.sheet || ''));
-  if (options.costs) {
-    // a counted nail or screw line: the price of ONE BOX (desktop _rate_text)
-    cells.push(e.rate ? esc(rateText(e)) : '');
-    // (moneyCell: a credit that rounds to nothing reads $0.00, never $-0.00)
-    cells.push(moneyCell(e.cost));
-  }
-  if (options.notes) cells.push(`<span class="note">${esc(e.notes || '')}</span>`);
-  return `<tr class="${isMaterial ? 'mat' : ''}">${cells.map((c, i) =>
-    `<td${numCol(i) ? ' class="n"' : ''}>${c}</td>`).join('')}</tr>`;
 }
 
 /**
@@ -859,7 +984,7 @@ export function rollupHtml(items, options, plan = null) {
     }).join('; ');
     // ...and why lines of this nail are not in one set of boxes
     const ap = apartSentences(pooled);
-    if (ap) said += `. ${ap.replace(/\.+$/, '')}`;
+    if (ap) said += `. ${rstripDots(ap)}`;
     if (listed) {
       // the row's own name, and every name the counted lines carry, need no
       // saying; another name on an older box line does
@@ -892,22 +1017,30 @@ export function rollupHtml(items, options, plan = null) {
   // the money column when anything carries money, a credit too (desktop
   // _rollup_html, 3.11: a credit-only summary gets its column)
   const showCost = options.costs && list.some(b => carriesMoney(b.cost));
-  const nCols = showCost ? 5 : 4;
-  const out = [`<table><thead><tr><th>Item</th><th class="n">Qty</th><th>Unit</th>` +
-    `<th class="n">Lines</th>${showCost ? '<th class="n">Total</th>' : ''}</tr></thead><tbody>`];
-
+  const out = [];
   for (const ct of ['labor', 'material']) {
     // by name in small letters, as Python's sorted() orders them (desktop
     // _rollup_html): letter by letter by its number, not by language rules
     const sec = list.filter(b => b.costType === ct)
       .sort((a, b) => pyStrCmp(String(a.name).toLowerCase(), String(b.name).toLowerCase()));
     if (!sec.length) continue;
-    out.push(`<tr class="band ${ct}"><td colspan="${nCols}">${ct === 'labor' ? 'LABOR' : 'MATERIAL'}</td></tr>`);
+    // a badge and a table of its own per section, its head row Item, Total
+    // Qty, Unit, [Total $], Line Items (desktop _rollup_html)
+    out.push(badge(ct));
+    out.push('<table width="100%" cellpadding="3" cellspacing="0">');
+    out.push(`<tr bgcolor="${C_DARK}">${headCell(' width="48%"', 'Item')}`
+      + `${headCell(' align="right" width="14%"', 'Total Qty')}${headCell(' width="12%"', 'Unit')}`
+      + `${showCost ? headCell(' align="right" width="14%"', 'Total $') : ''}`
+      + `${headCell(' align="right"', 'Line Items')}</tr>`);
+    let parity = 0;
     for (const b of sec) {
-      const said = b.said ? ` <span class="dim">(${esc(b.said)})</span>` : '';
-      out.push(`<tr><td>${esc(b.name)}${said}</td><td class="n">${fmtQty(b.qty)}</td>` +
-        `<td>${esc(b.unit)}</td><td class="n">${b.n}</td>` +
-        (showCost ? `<td class="n">${moneyCell(b.cost)}</td>` : '') + '</tr>');
+      const bg = parity ? ` bgcolor="${C_ROW}"` : '';
+      parity ^= 1;
+      const said = b.said ? ` <font color="${C_MUTED}" style="font-size:7.5pt;">(${esc(b.said)})</font>` : '';
+      out.push(`<tr${bg}><td>${esc(b.name)}${said}</td>`
+        + `<td align="right">${fmtQty(b.qty)}</td><td>${esc(pyStrOf(b.unit))}</td>`
+        + (showCost ? `<td align="right"><b>${moneyCell(b.cost)}</b></td>` : '')
+        + `<td align="right">${b.n}</td></tr>`);
     }
     // The section's total is its money alone, and only when the costs are
     // shown (desktop _rollup_html): "MATERIAL TOTAL: $1,234.50". Its rows
@@ -917,53 +1050,104 @@ export function rollupHtml(items, options, plan = null) {
     // rounded as printed, as the desktop 3.11 rounds it: rows that cancel to
     // the cent read $0.00, never "$-0.00"; a credit reads "$-250.00".)
     if (showCost) {
-      out.push(`<tr class="sect ${ct}"><td colspan="${nCols}">` +
-        `${ct === 'labor' ? 'LABOR' : 'MATERIAL'} TOTAL: ${money(pyRound(pyFloatSum(sec.map(b => b.cost)), 2) + 0)}` +
-        `</td></tr>`);
+      out.push(`<tr bgcolor="${SECT_COL[ct]}"><td colspan="5" align="right"><b><font color="white">`
+        + `${SECT_NAME[ct]} TOTAL: ${money(pyRound(pyFloatSum(sec.map(b => b.cost)), 2) + 0)}`
+        + '</font></b></td></tr>');
     }
+    out.push('</table>');
   }
-  out.push('</tbody></table></div>');
+  if (!out.length) return `<p style="color:${C_MUTED};"><i>No matching items.</i></p>`;
   return out.join('');
 }
 
-/** The window and door schedules. */
-export function scheduleHtml(items, kind) {
-  const pre = kind === 'window' ? 'win_' : 'door_';
-  const noun = kind === 'window' ? 'windows' : 'doors';
-  const recs = items.filter(i => i.type === kind)
-    .sort((a, b) => (Number(a.src?.[pre + 'seq']) || 0) - (Number(b.src?.[pre + 'seq']) || 0));
-  if (!recs.length) {
-    return `<p style="color:#6a7480"><i>No ${noun} in this project.</i></p></div>`;
-  }
-  const out = [`<table><thead><tr><th>Pin #</th>` +
-    `<th>${kind === 'window' ? 'Window' : 'Door'} No.</th>` +
-    `<th>Width</th><th>Height</th><th>Sheet</th><th>Notes</th></tr></thead><tbody>`];
-  let noSize = 0;
-  for (const r of recs) {
-    const s = r.src || {};
-    const w = s[pre + 'width'] || '';
-    const h = s[pre + 'height'] || '';
-    if (!w && !h) noSize += 1;
-    out.push(`<tr><td>${esc(s[pre + 'seq'] ?? '')}</td><td>${esc(s[pre + 'number'] || '')}</td>` +
-      `<td>${esc(w)}</td><td>${esc(h)}</td><td>${esc(r.sheet)}</td>` +
-      `<td class="note">${esc(r.notes || '')}</td></tr>`);
-  }
-  out.push(`<tr class="grand"><td colspan="6">GRAND TOTAL: ${recs.length} ${noun}` +
-    (noSize ? `  (${noSize} without size yet)` : '') + '</td></tr>');
-  out.push('</tbody></table></div>');
-  return out.join('');
+/** A value as Python's str() writes it in a schedule cell: '' for none. */
+function pinText(v) {
+  return v === undefined || v === null ? '' : String(v);
 }
 
 /**
- * The yard sheet: banded by floor and room, in FIRST-SEEN order rather than
- * sorted, so it reads in the order the estimator worked. `takeoffName` (a
- * job of several takeoffs): the takeoff it lists, after the project's name in
- * its title -- the desktop's band "Project - Deck"; null with Main alone.
+ * The window and door schedules (desktop _schedule_html): Pin #, Window
+ * No., Width, Height, [Sheet], Floor, [Notes] -- "—" for a mark or a size
+ * not typed yet, "TOTAL: 3 windows  (1 without size yet)", and "No window
+ * pins found." with none. `rows`: the schedule's own rows (scheduleRows).
  */
-export function matListHtml(md, items, options, takeoffName = null, filtered = [], plan = null) {
-  // The caller has already promoted every material to a row of its own, so
-  // these ARE the lines — flattening again here would drop the parents that
-  // carry no materials.
+export function scheduleHtml(rows, kind, options = {}) {
+  const noun = kind === 'window' ? 'Window' : 'Door';
+  const srows = rows.slice().sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+  if (!srows.length) return `<p style="color:${C_MUTED};"><i>No ${noun.toLowerCase()} pins found.</i></p>`;
+  const hdr = ['Pin #', `${noun} No.`, 'Width', 'Height'];
+  if (options.sheets) hdr.push('Sheet');
+  hdr.push('Floor');
+  if (options.notes) hdr.push('Notes');
+  const out = ['<table width="100%" cellpadding="3" cellspacing="0">',
+    `<tr bgcolor="${C_DARK}">${hdr.map(h => headCell('', h)).join('')}</tr>`];
+  let parity = 0;
+  let noSize = 0;
+  for (const r of srows) {
+    if (!(r.w || r.h)) noSize += 1;
+    const bg = parity ? ` bgcolor="${C_ROW}"` : '';
+    parity ^= 1;
+    const cells = [esc(pinText(r.seq)), esc(r.mark) || '—', esc(r.w) || '—', esc(r.h) || '—'];
+    if (options.sheets) cells.push(esc(r.sheet));
+    cells.push(esc(r.floor));
+    if (options.notes) cells.push(esc(r.notes));
+    out.push(`<tr${bg}>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`);
+  }
+  let summary = `TOTAL: ${srows.length} ${noun.toLowerCase()}s`;
+  if (noSize) summary += `  (${noSize} without size yet)`;
+  out.push(`<tr bgcolor="${C_DARK}"><td colspan="${hdr.length}" align="right">`
+    + `<b><font color="white">${summary}</font></b></td></tr>`);
+  out.push('</table>');
+  return out.join('');
+}
+
+/** A full-width colour band of the Material List (desktop _matlist_band). */
+function mlBand(text, bg, fg, size, pad = 5) {
+  return `<table width="100%" cellpadding="${pad}" cellspacing="0" border="0"><tr><td bgcolor="${bg}" align="center">`
+    + `<span style="font-size:${size}pt;color:${fg};font-weight:bold;">${esc(text)}</span></td></tr></table>`;
+}
+
+/** Python's str.strip() of a metadata or settings value ('' for none). */
+const mdStrip = v => classStrip(v || '');
+
+/**
+ * The Material List's letterhead (desktop _matlist_header): the company's
+ * name and "address  ·  phone  ·  email  ·  Lic. #" (this device's
+ * Settings), then "Project: #42 - Job" and "Address: 0000 Madeup Rd".
+ */
+function matListHeader(md, company) {
+  const co = company || {};
+  const cname = mdStrip(co.company_name);
+  const cbits = ['company_address', 'company_phone', 'company_email'].map(k => mdStrip(co[k])).filter(Boolean);
+  const lic = mdStrip(co.company_license);
+  if (lic) cbits.push(`Lic. ${lic}`);
+  const num = mdStrip(md.internal_id_number);
+  const pname = mdStrip(md.project_name) || '(Untitled project)';
+  const proj = num ? `#${num} - ${pname}` : pname;
+  const addr = mdStrip(md.project_address);
+  const left = [];
+  if (cname) left.push(`<span style="font-size:13pt;font-weight:bold;">${esc(cname)}</span><br>`);
+  if (cbits.length) left.push(`<span style="font-size:8pt;color:#555555;">${esc(cbits.join('  ·  '))}</span><br>`);
+  if (cname || cbits.length) left.push('<br>');
+  left.push(`<span style="font-size:10.5pt;"><b>Project:</b>&nbsp;${esc(proj)}</span><br>`);
+  if (addr) left.push(`<span style="font-size:10.5pt;"><b>Address:</b>&nbsp;${esc(addr)}</span>`);
+  return '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+    + `<td style="vertical-align:top;">${left.join('')}</td></tr></table>`;
+}
+
+/**
+ * The yard sheet (desktop _matlist_html): the letterhead, "Takeoff Name:"
+ * over a black band "#42 - Job" ("#42 - Job - Deck" in a job of several
+ * takeoffs), then a floor band and each room band under it in FIRST-SEEN
+ * order (so it reads in the order the estimator worked), each room's lines
+ * numbered L# 1, 2, 3 ... through the whole list, its quantity in red, its
+ * unit, the Item and its Purpose -- no Notes, no money. Nails and screws
+ * counted on their items are asked for once, as the job's boxes, in a band
+ * of their own at the end, their L# running on and their words in Purpose.
+ * `items`: the list's lines (every material made a row of its own by the
+ * caller); `company`: this device's Settings, for the letterhead.
+ */
+export function matListHtml(md, items, takeoffName = null, filtered = [], plan = null, company = null) {
   // Nails and screws COUNTED on their items (desktop round 4) are not listed
   // room by room: the yard is asked for the job's boxes, once, in a band of
   // their own at the end (desktop _matlist_html).
@@ -972,69 +1156,75 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
   // floor -> room -> lines, each in the order first seen (desktop
   // _matlist_html's tree): a floor's rooms are printed together, under it,
   // whichever floor the lines between them are on. The room is the line's
-  // TRADE alone -- a Sub-group does not make a room of its own, and a line
-  // with no trade is "(Uncategorized)" whatever Sub-group it carries.
+  // TRADE alone -- a Sub-group does not make a room of its own; a blank
+  // floor or room is said, as the desktop's bands say it
   const floors = new Map();
   for (const l of lines) {
-    const fl = String(l.floor || '').trim();
-    const rm = String(l.category || '').trim();
+    const fl = classStrip(l.floor) || '(No Floor Level)';
+    const rm = classStrip(l.category) || '(Uncategorized)';
     if (!floors.has(fl)) floors.set(fl, new Map());
     const rooms = floors.get(fl);
     if (!rooms.has(rm)) rooms.set(rm, []);
     rooms.get(rm).push(l);
   }
-  const groups = [];
-  for (const [floor, rooms] of floors) {
-    for (const [room, ls] of rooms) groups.push({ floor, room, lines: ls });
-  }
 
-  const co = [md.company_name, md.company_address, md.company_phone]
-    .filter(Boolean).join('   ·   ');
-  const out = [`${PRINT_CSS}<div class="rpt">`];
-  if (co) out.push(`<p class="sub" style="font-weight:700">${esc(co)}</p>`);
-  const h1 = md.project_name || 'Material List';
-  out.push(`<h1>${esc(takeoffName ? `${h1} - ${takeoffName}` : h1)}</h1>`);
-  out.push(`<p class="meta">${esc([md.project_address, md.internal_id_number]
-    .filter(Boolean).join('   ·   '))}   ·   Printed ${new Date().toLocaleDateString('en-US')}</p>`);
+  const out = [matListHeader(md, company)];
+  let takeoff = classStrip(md.project_name || 'Material List');
+  const num = mdStrip(md.internal_id_number);
+  if (num) takeoff = `#${num} - ${takeoff}`;
+  // The band is literally the takeoff's name: in a job of several, the one
+  // he printed.
+  if (takeoffName) takeoff = `${takeoff} - ${takeoffName}`;
+  out.push('<p align="center" style="font-size:9pt;color:#555555;margin-bottom:2px;">Takeoff Name:</p>');
+  out.push(mlBand(takeoff, ML_BLACK, '#ffffff', 15, 6));
 
-  if (!groups.length && !counted.length) {
-    out.push(`<p style="color:#6a7480"><i>${takeoffName ? `No matching items in ${esc(takeoffName)}.`
-      : 'No matching items.'}</i></p></div>`);
+  if (!lines.length && !counted.length) {
+    out.push('<p style="font-size:10pt;color:#777777;">No material items in this selection.</p>');
     return out.join('');
   }
 
-  for (const grp of groups) {
-    // a blank floor or room is said, as the desktop's bands say it
-    // (_matlist_html): "(No Floor Level)", "(Uncategorized)" -- never a
-    // heading of the other alone, or 'General'
-    const heading = `${grp.floor || '(No Floor Level)'}  —  ${grp.room || '(Uncategorized)'}`;
-    out.push('<table style="margin-bottom:16px"><thead>' +
-      `<tr><th colspan="5" style="background:#005580">${esc(heading)}</th></tr>` +
-      '<tr><th>Item</th><th>Purpose</th><th class="n">Qty</th><th>Unit</th><th>Notes</th></tr>' +
-      '</thead><tbody>');
-    for (const l of grp.lines) {
-      out.push(`<tr><td>${esc(rowName(l))}</td><td>${esc(l.purpose || '')}</td>` +
-        `<td class="n">${fmtQty(l.qty)}</td><td>${esc(l.unit)}</td>` +
-        `<td class="note">${esc((l.ownNotes ?? l.notes) || '')}</td></tr>`);
+  const W = ['6%', '9%', '7%', '45%', '33%'];
+  const rule = `border-bottom:1px dashed ${ML_RULE};`;
+  // one line of the list: L#, the quantity in red, the unit, the Item and
+  // its Purpose (desktop _matlist_html's row)
+  const row = (n, qty, unit, name, purpose) => '<tr>'
+    + `<td width="${W[0]}" style="${rule}"><span style="font-size:7.5pt;color:#888888;font-style:italic;">${n}</span></td>`
+    + `<td width="${W[1]}" align="right" style="${rule}"><span style="font-size:11pt;color:${ML_QTY};font-weight:bold;">${esc(qty)}</span></td>`
+    + `<td width="${W[2]}" style="${rule}"><span style="font-size:7.5pt;color:#444444;font-style:italic;">&nbsp;${esc(unit)}</span></td>`
+    + `<td width="${W[3]}" style="${rule}"><span style="font-size:10pt;font-weight:bold;">${esc(name)}</span></td>`
+    + `<td width="${W[4]}" style="${rule}border-left:1px dashed ${ML_RULE};">`
+    + `<span style="font-size:9.5pt;color:#333333;font-style:italic;">&nbsp;${esc(purpose)}</span></td></tr>`;
+  const headSpan = w => `<span style="font-size:8pt;color:#555555;">${w}</span>`;
+  const head = '<table width="100%" cellpadding="3" cellspacing="0" border="0"><thead><tr>'
+    + `<td width="${W[0]}">${headSpan('L#:')}</td>`
+    + `<td width="${W[1]}" align="right">${headSpan('Qty.:')}</td>`
+    + `<td width="${W[2]}"></td>`
+    + `<td width="${W[3]}" align="center">${headSpan('Item:')}</td>`
+    + `<td width="${W[4]}" align="center" style="border-left:1px dashed ${ML_RULE};">${headSpan('Purpose:')}</td>`
+    + '</tr></thead>';
+  let n = 0;
+  for (const [fl, rooms] of floors) {
+    out.push(mlBand(fl, ML_FLOOR, '#ffffff', 12));
+    for (const [rm, ls] of rooms) {
+      out.push(mlBand(rm, ML_ROOM, '#1a1a1a', 12));
+      const body = ls.map(l => { n += 1; return row(n, fmtQty(l.qty || 0), l.unit || '', rowName(l), l.purpose || ''); });
+      // no Subtotal row under a room: the desktop's list has none (the
+      // estimator's decision 2026-12-05) -- a yard sheet adds nothing up
+      out.push(`${head}${body.join('')}</table>`);
     }
-    // no Subtotal row under a room: the desktop's list has none (the
-    // estimator's decision 2026-12-05) -- a yard sheet adds nothing up
-    out.push('</tbody></table>');
   }
   if (counted.length) {
     // the job's boxes as every report boxes them (jobBoxMoney, with the
     // job's plan: desktop 3.10)
     const pooled = jobBoxMoney(counted.map(poolEntry), plan);
-    out.push('<table style="margin-bottom:16px"><thead>' +
-      // A list filtered to one floor (or trade) boxes only the nails on
-      // it: headed "whole job", one floor's nails read as the job's nail
-      // order at the yard (desktop _matlist_html, 3.09)
-      `<tr><th colspan="5" style="background:#005580">${esc(filtered.length
-        ? `Nails and screws - ${filtered.join(', ')} only, not the whole job`
-        : 'Nails and screws - whole job')}</th></tr>` +
-      '<tr><th>Item</th><th>Purpose</th><th class="n">Qty</th><th>Unit</th><th>Notes</th></tr>' +
-      '</thead><tbody>');
-    for (const p of pooled) {
+    // A list filtered to one floor (or trade) boxes only the nails on it:
+    // headed "whole job", one floor's nails read as the job's nail order at
+    // the yard (desktop _matlist_html, 3.09)
+    out.push(mlBand(filtered.length
+      ? `Nails and screws - ${filtered.join(', ')} only, not the whole job`
+      : 'Nails and screws - whole job', ML_FLOOR, '#ffffff', 12));
+    const body = pooled.map(p => {
+      n += 1;
       let said = `${countWords(p.count)} counted on ${p.lines} line${p.lines !== 1 ? 's' : ''}, `
         + `boxes of ${countWords(p.per_box)}`;
       // lines of one nail under two names share their boxes at one price;
@@ -1043,12 +1233,10 @@ export function matListHtml(md, items, options, takeoffName = null, filtered = [
       if (pw) said += `; ${pw}`;
       const aw = apartWords(p);
       if (aw) said += `; ${aw}`;
-      out.push(`<tr><td>${esc(p.name)}</td><td>${esc(said)}</td>` +
-        `<td class="n">${fmtQty(p.boxes)}</td><td>BOX</td><td class="note"></td></tr>`);
-    }
-    out.push('</tbody></table>');
+      return row(n, fmtQty(p.boxes), 'BOX', p.name, said);
+    });
+    out.push(`<table width="100%" cellpadding="3" cellspacing="0" border="0">${body.join('')}</table>`);
   }
-  out.push('</div>');
   return out.join('');
 }
 
