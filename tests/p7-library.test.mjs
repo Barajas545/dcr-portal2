@@ -11,7 +11,7 @@ import { useClient } from "../site/js/repo/_db.js";
 import * as onedrive from "../site/js/repo/onedrive.js";
 import * as plans from "../site/js/map/plans.js";
 import * as lib from "../site/js/map/plan-library.js";
-import { menuRows } from "../site/js/pages/plan-buttons.js";
+import { menuRows, rowHtml } from "../site/js/pages/plan-buttons.js";
 import { available, loadFake, freshEngine, clientAs } from "./pages-engine.mjs";
 
 await import("../site/js/quickxor.js");
@@ -201,7 +201,7 @@ test("a sweep keeps every record's copy and part (anyone's: a shared tablet) and
 
 /* ── the 📐 menu ─────────────────────────────────────────────────────────────────────────────────────────────── */
 
-test("the 📐 button: for the people who see prices it opens the menu of plan files (the link stays); everyone else's is the link", () => {
+test("the 📐 button: for everyone signed in (the owner's D1 of 2026-12-19) it opens the menu of plan files (the link stays); a profile planFilesFor leaves out gets the link", () => {
   const e = { number: "A900", plans: 3 };
   const link = plans.planButtonHtml(e, "icon");
   assert.ok(!/data-plan-menu/.test(link));
@@ -210,8 +210,9 @@ test("the 📐 button: for the people who see prices it opens the menu of plan f
   assert.match(menu, /data-plan-menu="A900" aria-haspopup="dialog"/);
   assert.match(menu, /aria-label="Plans for A900 — open or save the plan files"/);
   assert.equal(plans.planButtonHtml({ number: "A900", plans: 0 }, "icon", true), "");
-  for (const [me, yes] of [[{ role: "admin" }, true], [{ role: "manager", can_see_prices: true }, true], [{ role: "manager" }, false],
-    [{ role: "lead" }, false], [{ role: "field" }, false], [{ role: "agents", can_see_prices: true }, false], [{ role: "admin", active: false }, false], [null, false]]) {
+  for (const [me, yes] of [[{ role: "admin" }, true], [{ role: "manager", can_see_prices: true }, true], [{ role: "manager" }, true],
+    [{ role: "lead" }, true], [{ role: "field" }, true], [{ role: "accountant" }, true], [{ role: "viewer" }, true],
+    [{ role: "agents", can_see_prices: true }, false], [{ role: "admin", active: false }, false], [{ role: "lead", active: false }, false], [null, false]]) {
     assert.equal(plans.planFilesFor(me), yes, JSON.stringify(me));
   }
   assert.equal(plans.TAKEOFF_ORIGIN, "https://barajas545.github.io");
@@ -596,9 +597,9 @@ test("plansList: op plans_list, 1 to 20 projects a call; each project's files re
   assert.equal(got["999"], undefined);
   assert.equal(Object.keys(got).length, 45);
   assert.deepEqual(await onedrive.plansList([]), {});
-  const refused = stub(() => http(403, { error: "forbidden", message: "Plan files are for the people who see prices." }));
+  const refused = stub(() => http(403, { error: "forbidden", message: "You don't have permission to do that." }));
   const e = await refusal(onedrive.plansList([7]));
-  assert.deepEqual([e.code, e.status, e.message], ["forbidden", 403, "Plan files are for the people who see prices."]);
+  assert.deepEqual([e.code, e.status, e.message], ["forbidden", 403, "You don't have permission to do that."]);
   assert.equal(refused.length, 1);
 });
 
@@ -622,6 +623,16 @@ test("planLink: op plan_link; the link must point at the owner's OneDrive host; 
   assert.equal((await refusal(onedrive.planLink(7, F1.id))).code, "not_found");
 });
 
+test("plans_list and plan_link: the same bodies for everyone signed in (IM step 5, the owner's D1 of 2026-12-19) - no masked key, no mode", async () => {
+  const url = "https://" + onedrive.ONEDRIVE_HOST + "/personal/x/_layouts/15/download.aspx?UniqueId=1&tempauth=abc";
+  const calls = stub((b) => (b.op === "plans_list" ? ok({ projects: {}, checked_at: AT }) : ok(Object.assign({ url }, F1))));
+  await onedrive.plansList([7, 8]);
+  await onedrive.planLink(7, F1.id);
+  assert.deepEqual(calls.map((c) => c.body), [{ op: "plans_list", project_ids: [7, 8] }, { op: "plan_link", project_id: 7, item_id: F1.id }]);
+  const src = read("js/repo/onedrive.js");
+  assert.ok(!/maskedOf|noPricesOn|masked:/.test(src), "no masked request key left");
+});
+
 /* ── the demo broker ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 const skip = !available && "the demo database (tools/fake) is not here";
@@ -637,20 +648,21 @@ function as(key) {
   useClient({ from: c.from, rpc: c.rpc, storage: c.storage, functions: { invoke: (name, o) => c.functions.invoke(name, o) } });
 }
 
-test("demo plans_list: the people who see prices get each project's .takeoff files (plans_for's count of them); everyone else 403", { skip }, async () => {
+test("demo plans_list: every active person gets each project's .takeoff files (plans_for's count of them), every name as it is (the owner's D1, D2 of 2026-12-19); save_back only for the save back's gate (an admin, or the upload switch: the demo's manager with prices and its lead hold it); the agents account and a turned-off person 403", { skip }, async () => {
   await setup();
-  const a267 = project("A267"), ab = project("A024-B"), a001 = project("A001");
-  for (const key of ["admin", "manager_prices", "accountant"]) {
+  const a267 = project("A267"), ab = project("A524-B"), a501 = project("A501");
+  const SAVER = { admin: true, manager: false, manager_prices: true, accountant: false, lead: true, field: false, viewer: false };
+  for (const key of Object.keys(SAVER)) {
     as(key);
-    const got = await onedrive.plansList([a267.id, ab.id, a001.id]);
+    const got = await onedrive.plansList([a267.id, ab.id, a501.id]);
     assert.deepEqual(got[String(a267.id)].files.map((f) => f.name).sort(), ["A267 Bid.takeoff", "A267 Rev 2.takeoff", "L1 walls.takeoff"], key);
-    assert.deepEqual(got[String(ab.id)].files.map((f) => f.name).sort(), ["A024-B Framing.takeoff", "A024-B Roof.takeoff"], key);
-    assert.deepEqual(got[String(a001.id)], { number: "A001", files: [], complete: true, saveBack: key !== "accountant" }, key + ": save_back - the save back's gate and the switch");
+    assert.deepEqual(got[String(ab.id)].files.map((f) => f.name).sort(), ["A524-B Framing.takeoff", "A524-B Roof.takeoff"], key);
+    assert.deepEqual(got[String(a501.id)], { number: "A501", files: [], complete: true, saveBack: SAVER[key] }, key + ": save_back - the save back's gate and the switch");
     const counts = await onedrive.plansFor([a267.id, ab.id]);
     assert.equal(counts[String(a267.id)].plans, got[String(a267.id)].files.length);
     assert.ok(got[String(a267.id)].files.every((f) => lib.planFileOf(f) && /^A267 - /.test(f.folder)), key);
   }
-  for (const key of ["manager", "lead", "field", "viewer", "agents", "inactive"]) {
+  for (const key of ["agents", "inactive"]) {
     as(key);
     const e = await refusal(onedrive.plansList([a267.id]));
     assert.equal(e.code, "forbidden", key);
@@ -659,7 +671,7 @@ test("demo plans_list: the people who see prices get each project's .takeoff fil
 
 test("demo plan_link: a link answering byte ranges whose bytes start PDFCACHE1; another project's file, or a project not visible, 404", { skip }, async () => {
   await setup();
-  const a267 = project("A267"), ab = project("A024-B");
+  const a267 = project("A267"), ab = project("A524-B");
   as("manager_prices");
   const files = (await onedrive.plansList([a267.id]))[String(a267.id)].files;
   const l = await onedrive.planLink(a267.id, files[0].id);
@@ -673,8 +685,17 @@ test("demo plan_link: a link answering byte ranges whose bytes start PDFCACHE1; 
   assert.equal(whole.status, 200);
   assert.equal(typeof whole.body === "string" ? whole.body.length : whole.body.size, l.size);
   assert.equal((await refusal(onedrive.planLink(ab.id, files[0].id))).code, "not_found");
-  as("field");
-  assert.equal((await refusal(onedrive.planLink(a267.id, files[0].id))).code, "forbidden");
+  // every active person gets the link (D1), save_back only through its gate (a field person and a view-only person
+  // without the switch: never); the agents account and a turned-off person are refused
+  for (const key of ["field", "viewer"]) {
+    as(key);
+    const fl = await onedrive.planLink(a267.id, files[0].id);
+    assert.deepEqual([fl.id, fl.version, fl.name, fl.saveBack], [files[0].id, files[0].version, files[0].name, false], key);
+  }
+  for (const key of ["agents", "inactive"]) {
+    as(key);
+    assert.equal((await refusal(onedrive.planLink(a267.id, files[0].id))).code, "forbidden", key);
+  }
   // a new save in OneDrive: a new version
   as("admin");
   ext.setPlanVersion(files[0].folder + "/" + files[0].name, "qx:demo-new-save");
@@ -786,7 +807,7 @@ test("demo broker as DCR Desktop 2's since the repair round (contract addendum 3
   E = FK.createEngine({ maxFileSize: 500 * 1024 * 1024, clock: () => new Date(Date.now() + shift) });
   E.load(FK.seed({ now: new Date() }));
   createUploaderRef = (await import("../site/js/onedrive-upload.js")).createUploader;
-  const a267 = project("A267"), a024 = project("A024");
+  const a267 = project("A267"), a524 = project("A524");
   const ext = E.exts.find((x) => x.name === "p7-onedrive");
   const send = demoSend(ext);
   const files = async (pid) => (await onedrive.plansList([pid]))[String(pid)].files;
@@ -802,15 +823,15 @@ test("demo broker as DCR Desktop 2's since the repair round (contract addendum 3
   try {
     // (D1) the switch: save_back per project for those who pass the gate; plan_save_session's 503 after the gate
     as("manager_prices");
-    const NOT_UNDERSTOOD = ["only:A267,all", "on", "only:A267 A024", "a ll", "only:A267\tA024"];
-    for (const [v, a, b] of [["all", true, true], ["off", false, false], ["", false, false], ["only:a267", true, false], ["only: A024 , A999", false, true],
-      ["only:A267,all", false, false], ["on", false, false], ["  only : a267 ,  A024  ", true, true], [" ALL ", true, true],
+    const NOT_UNDERSTOOD = ["only:A267,all", "on", "only:A267 A524", "a ll", "only:A267\tA524"];
+    for (const [v, a, b] of [["all", true, true], ["off", false, false], ["", false, false], ["only:a267", true, false], ["only: A524 , A999", false, true],
+      ["only:A267,all", false, false], ["on", false, false], ["  only : a267 ,  A524  ", true, true], [" ALL ", true, true],
       // (DCR Desktop 2 f1376ea) a space INSIDE a part: not understood - never two numbers merged into one, nor "a ll" all
-      ["only:A267 A024", false, false], ["a ll", false, false], ["only:A267\tA024", false, false]]) {
+      ["only:A267 A524", false, false], ["a ll", false, false], ["only:A267\tA524", false, false]]) {
       ext.setPlanSave(v);
       ext.logLines(true);
-      const got = await onedrive.plansList([a267.id, a024.id]);
-      assert.deepEqual([got[String(a267.id)].saveBack, got[String(a024.id)].saveBack], [a, b], JSON.stringify(v));
+      const got = await onedrive.plansList([a267.id, a524.id]);
+      assert.deepEqual([got[String(a267.id)].saveBack, got[String(a524.id)].saveBack], [a, b], JSON.stringify(v));
       const said = ext.logLines(true).filter((l) => /not understood/.test(l));
       assert.equal(said.length > 0, NOT_UNDERSTOOD.includes(v), JSON.stringify(v) + ": the log says it was not understood (never the value)");
       assert.ok(said.every((l) => l === "onedrive plans_list: ONEDRIVE_PLAN_SAVE not understood: off"));
@@ -1579,7 +1600,7 @@ test("demo hooks for the real-app e2e: a made-up real .takeoff as a project's pl
   const now = (await onedrive.plansList([a267.id]))[String(a267.id)].files.find((f) => f.id === plan.id);
   assert.deepEqual([now.size, now.version], [blob.size, fx.version], "plans_list says so");
   assert.equal(ext.planBlobOf(plan.id), blob, "OneDrive's bytes are the fixture's");
-  assert.equal(ext.setPlanFixture("A001", blob), null, "no plan there");
+  assert.equal(ext.setPlanFixture("A501", blob), null, "no plan there");
   // the office saves it: another version and other bytes, the fixture gone
   const v = ext.officeSave(fx.full);
   assert.match(v, /^qx:demo-office-\d+$/);
@@ -1589,19 +1610,19 @@ test("demo hooks for the real-app e2e: a made-up real .takeoff as a project's pl
   assert.equal(ext.officeSave("A999 - Nowhere/None.takeoff"), null);
   // (contract addendum 4 E4) the house model copied into two lots' folders: the same name in two projects, each its own
   // plan (its own id, folder and file), byte-identical once both hold the same fixture
-  const a024 = project("A024");
+  const a524 = project("A524");
   const h1 = ext.addPlanFile("A267", "House model.takeoff");
-  const h2 = ext.addPlanFile("A024", "House model.takeoff");
+  const h2 = ext.addPlanFile("A524", "House model.takeoff");
   assert.ok(h1 && h2 && h1.id !== h2.id && h1.folder !== h2.folder && h1.name === h2.name, JSON.stringify([h1, h2]));
   assert.deepEqual(ext.addPlanFile("A267", "House model.takeoff"), h1, "once only");
   const same = new Blob([new TextEncoder().encode("PDFCACHE1" + "h".repeat(3000))]);
   ext.setPlanFixture("A267", same, h1.name);
-  ext.setPlanFixture("A024", same, h2.name);
+  ext.setPlanFixture("A524", same, h2.name);
   const l1 = (await onedrive.plansList([a267.id]))[String(a267.id)].files.find((f) => f.id === h1.id);
-  const l2 = (await onedrive.plansList([a024.id]))[String(a024.id)].files.find((f) => f.id === h2.id);
+  const l2 = (await onedrive.plansList([a524.id]))[String(a524.id)].files.find((f) => f.id === h2.id);
   assert.deepEqual([l1.name, l2.name, l1.size, l2.size], [h1.name, h1.name, same.size, same.size]);
   assert.equal(ext.planBlobOf(h1.id), ext.planBlobOf(h2.id));
-  for (const bad of [["A001", "X.takeoff"], ["A267", "X.pdf"], ["A267", "a/X.takeoff"], ["A999", "X.takeoff"]]) assert.equal(ext.addPlanFile(...bad), null, JSON.stringify(bad));
+  for (const bad of [["A501", "X.takeoff"], ["A267", "X.pdf"], ["A267", "a/X.takeoff"], ["A999", "X.takeoff"]]) assert.equal(ext.addPlanFile(...bad), null, JSON.stringify(bad));
   // the broker's clock ahead (passTime: OneDrive's 30 minutes without a hash, in a walk) and back
   assert.deepEqual([ext.passTime(31 * 60 * 1000), ext.passTime(0), ext.passTime(-5)], [31 * 60 * 1000, 0, 0]);
 });
@@ -1769,13 +1790,17 @@ test("the save back's words: Saved on this iPad, Sending 45%, Sent, Saved as a s
   assert.equal(plans.deviceWord({ navigator: { userAgent: "Mozilla/5.0 (Linux; Android 14; SM-X710)" } }), "device");
 });
 
-test("who may save back (Q2): an admin, or Sees prices AND Can upload to OneDrive; the switch PLAN_SAVE_BACK", () => {
+test("who may save back (Q2; the owner's D5 of 2026-12-19): an admin, or Can upload to OneDrive - prices or not; never a view-only person, the agents account or a turned-off person; the switch PLAN_SAVE_BACK", () => {
   assert.equal(plans.PLAN_SAVE_BACK, true, "on in the code (the go-live keeps the owner's write grant first)");
   const me = (o) => Object.assign({ id: "u", role: "manager", active: true, can_see_prices: false, can_upload_onedrive: false }, o);
   assert.equal(plans.canSaveBack(me({ role: "admin" })), true, "an admin always");
   assert.equal(plans.canSaveBack(me({ can_see_prices: true, can_upload_onedrive: true })), true);
   assert.equal(plans.canSaveBack(me({ can_see_prices: true })), false, "prices without the upload switch");
-  assert.equal(plans.canSaveBack(me({ can_upload_onedrive: true })), false, "the switch without prices");
+  for (const role of ["manager", "accountant", "lead", "field"]) {
+    assert.equal(plans.canSaveBack(me({ role, can_upload_onedrive: true })), true, role + ": the switch without prices saves back (D5)");
+    assert.equal(plans.canSaveBack(me({ role })), false, role + ": nothing without the switch");
+  }
+  assert.equal(plans.canSaveBack(me({ role: "viewer", can_see_prices: true, can_upload_onedrive: true })), false, "never a view-only person");
   assert.equal(plans.canSaveBack(me({ role: "agents", can_see_prices: true, can_upload_onedrive: true })), false);
   assert.equal(plans.canSaveBack(me({ active: false, can_see_prices: true, can_upload_onedrive: true })), false);
   assert.equal(plans.canSaveBack(null), false);
@@ -2271,7 +2296,8 @@ test("a send OneDrive did not take waits (Not sent - tap to retry); before the o
   gone.files = [];
   await (await LIB.keepSave(F1.id, saveOf(savedProject(4096)))).sent;
   assert.deepEqual([ROW().local.code, lib.dueToSend(ROW(), Date.now() + 365 * 86400000)], ["not_found", false]);
-  assert.match(ROW().local.error, /no longer has this plan in its project's folder/);
+  // ... and the way out everyone has (D4, copies out; review R4-TESTS-1)
+  assert.match(ROW().local.error, /no longer has this plan in its project's folder .* It stays on this device: open it and use Save a copy to Files in the takeoff app\.$/);
 });
 
 test("a send whose last answer was lost: in the page (the session gone) it is found, never sent twice; across pages (the page closed) it is settled with its ticket before anything is sent again", async () => {
@@ -2301,7 +2327,7 @@ test("a send whose last answer was lost: in the page (the session gone) it is fo
   assert.deepEqual([ROW().local, ROW().version, ROW().file], [null, "qx:LANDED", r.local.file]);
 });
 
-test("the purge on lost prices: the saves waiting here go, and on this site the takeoff app's own drafts and kept copies", async () => {
+test("the purge (the owner's D8 of 2026-12-19): never on lost prices - a turned-off account's saves waiting here go, and on this site the takeoff app's own drafts and kept copies", async () => {
   await devicePlan();
   saveWorld();
   DEV.nav.onLine = false;
@@ -2319,9 +2345,13 @@ test("the purge on lost prices: the saves waiting here go, and on this site the 
   DEV.store.setItem("ptt.recent.v1", "[\"A900 Bid.takeoff\"]");
   DEV.store.setItem("dcr2-takeoff-users", JSON.stringify(["u1"]));
   DEV.store.setItem("ptt.settings.v1", "{}");
-  // Sees prices taken away, read online: everything of theirs goes
+  // Sees prices taken away, read online: nothing goes (plans are for everyone signed in: D1, D8)
   DEV.nav.onLine = true;
   await LIB.maybeCheck({ id: "u1", role: "manager", active: true, can_see_prices: false }, { fresh: true });
+  assert.ok(PLANS().length === 1 && ROW().local, "lost prices: the record and the save stay");
+  assert.ok(DEV.fs.root.entries.has("plans-kept") && DEV.idb.dbs.has("ptt-drafts"), "and the takeoff app's own");
+  // the account turned off, read online: everything of theirs goes
+  await LIB.maybeCheck({ id: "u1", role: "manager", active: false, can_see_prices: false }, { fresh: true });
   assert.deepEqual([PLANS().length, Object.keys(LIBFILES()).length], [0, 0], "the record, its copy and the save");
   assert.equal(DEV.fs.root.entries.has("plans-kept"), false, "the takeoff app's kept copies");
   assert.equal(DEV.idb.dbs.has("ptt-drafts"), false, "its drafts (they carry unit costs)");
@@ -2365,11 +2395,11 @@ test("a purge for a person with no trace here takes nothing of anyone's - the ta
   await putDraft("A900 Bid.takeoff|1500", { by: "A", items: [{ unit_cost: 4.25 }] });
   DEV.store.setItem("dcr2-takeoff-users", JSON.stringify(["uA"]));
   DEV.store.setItem("ptt.recent.v1", "[\"A900 Bid.takeoff\"]");
-  // B (no prices, never saved a plan here, never opened the app) reaches the Plans Library page: B's own purge
+  // B (turned off, never saved a plan here, never opened the app) reaches a page: B's own purge
   signedIn("uB");
   assert.equal(LIB.tracesHere("uB"), false, "nothing of B's here");
   assert.deepEqual(await LIB.purgeOwner("uB"), { plans: 0, unsent: 0, takeoff: false });
-  await LIB.maybeCheck({ id: "uB", role: "lead", active: true, can_see_prices: false }, { fresh: true });
+  await LIB.maybeCheck({ id: "uB", role: "lead", active: false, can_see_prices: false }, { fresh: true });
   assert.deepEqual(DEV.idb.rows("ptt-drafts", "drafts"), [{ by: "A", items: [{ unit_cost: 4.25 }] }], "A's unsaved work stays");
   assert.deepEqual([DEV.store.getItem("dcr2-takeoff-users"), DEV.store.getItem("ptt.recent.v1")], ["[\"uA\"]", "[\"A900 Bid.takeoff\"]"], "A's id and the app's own keys stay");
   assert.ok(ROW(), "u1's plan is u1's: untouched");
@@ -2411,24 +2441,24 @@ test("a person who only opened the takeoff app in the frame here (no plan kept, 
   signedIn("u1", "made-up@example.test");
 });
 
-test("the purge's words (LW-4): the plans, the saves not yet in OneDrive deleted with them, the takeoff app's own - said on the page that purged (a toast on Search, a project, home; the Plans Library's own)", async () => {
+test("the purge's words (LW-4; D8: a turned-off account's or the broker's 403, never lost prices): the plans, the saves not yet in OneDrive deleted with them, the takeoff app's own - said on the page that purged (a toast on Search, a project, home; the Plans Library's own)", async () => {
   assert.equal(lib.purgeText(null), "");
   assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: false }, "iPad"), "");
-  assert.equal(lib.purgeText({ plans: 2, unsent: 1, takeoff: "removed" }, "iPad"), "Your account no longer sees prices, so the 2 plans you had saved on this iPad were removed from it. " +
+  assert.equal(lib.purgeText({ plans: 2, unsent: 1, takeoff: "removed" }, "iPad"), "Your account no longer opens plan files, so the 2 plans you had saved on this iPad were removed from it. " +
     "1 save of yours that was not in OneDrive yet was deleted with them. What the takeoff app kept on this iPad (unsaved work, kept plans) was removed too.");
   // ...and only what really went (contract addendum 3 D8): a delete still waiting for the app, or one that failed
-  assert.equal(lib.purgeText({ plans: 2, unsent: 0, takeoff: "waiting" }, "iPad"), "Your account no longer sees prices, so the 2 plans you had saved on this iPad were removed from it. " +
+  assert.equal(lib.purgeText({ plans: 2, unsent: 0, takeoff: "waiting" }, "iPad"), "Your account no longer opens plan files, so the 2 plans you had saved on this iPad were removed from it. " +
     "What the takeoff app kept on this iPad (unsaved work, kept plans) is removed once the takeoff app closes.");
-  assert.equal(lib.purgeText({ plans: 1, unsent: 0, takeoff: "failed" }, "iPad"), "Your account no longer sees prices, so the 1 plan you had saved on this iPad was removed from it. " +
+  assert.equal(lib.purgeText({ plans: 1, unsent: 0, takeoff: "failed" }, "iPad"), "Your account no longer opens plan files, so the 1 plan you had saved on this iPad was removed from it. " +
     "What the takeoff app kept on this iPad (unsaved work, kept plans) could not be removed now - the next online page tries again.");
-  assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: "waiting" }, "iPad"), "Your account no longer sees prices, so what the takeoff app kept on this iPad (unsaved work, kept plans) is removed once the takeoff app closes.");
-  assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: "failed" }), "Your account no longer sees prices, so what the takeoff app kept on this device (unsaved work, kept plans) could not be removed now - the next online page tries again.");
+  assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: "waiting" }, "iPad"), "Your account no longer opens plan files, so what the takeoff app kept on this iPad (unsaved work, kept plans) is removed once the takeoff app closes.");
+  assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: "failed" }), "Your account no longer opens plan files, so what the takeoff app kept on this device (unsaved work, kept plans) could not be removed now - the next online page tries again.");
   assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: true }, "iPad"), "", "only the three words of how it went count");
-  assert.equal(lib.purgeText({ plans: 1, unsent: 1, takeoff: false }), "Your account no longer sees prices, so the 1 plan you had saved on this device was removed from it. " +
+  assert.equal(lib.purgeText({ plans: 1, unsent: 1, takeoff: false }), "Your account no longer opens plan files, so the 1 plan you had saved on this device was removed from it. " +
     "1 save of yours that was not in OneDrive yet was deleted with it.");
   assert.equal(lib.purgeText({ plans: 3, unsent: 2, takeoff: false }, "iPhone").split(". ")[1], "2 saves of yours that were not in OneDrive yet were deleted with them.");
-  assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: "removed" }, "iPad"), "Your account no longer sees prices, so what the takeoff app kept on this iPad (unsaved work, kept plans) was removed.");
-  // the made-up phone: a save waiting here, then Sees prices taken away (a page that read the profile online)
+  assert.equal(lib.purgeText({ plans: 0, unsent: 0, takeoff: "removed" }, "iPad"), "Your account no longer opens plan files, so what the takeoff app kept on this iPad (unsaved work, kept plans) was removed.");
+  // the made-up phone: a save waiting here, then the account turned off (a page that read the profile online)
   await devicePlan();
   saveWorld();
   freshHints();
@@ -2439,11 +2469,14 @@ test("the purge's words (LW-4): the plans, the saves not yet in OneDrive deleted
   const toasts = [];
   globalThis.DCR2 = { toast: (t, o) => toasts.push([t, o && o.kind]) };
   try {
-    await LIB.maybeCheck({ id: "u1", role: "manager", active: true, can_see_prices: false }, { fresh: true });
+    await LIB.maybeCheck({ id: "u1", role: "manager", active: false, can_see_prices: false }, { fresh: true });
   } finally { delete globalThis.DCR2; }
-  assert.deepEqual(toasts, [["Your account no longer sees prices, so the 1 plan you had saved on this iPad was removed from it. 1 save of yours that was not in " +
+  assert.deepEqual(toasts, [["Your account no longer opens plan files, so the 1 plan you had saved on this iPad was removed from it. 1 save of yours that was not in " +
     "OneDrive yet was deleted with it. What the takeoff app kept on this iPad (unsaved work, kept plans) was removed too.", "warn"]]);
-  // the broker's own refusal (plans_list 403: the check of a page whose profile was older) says what went too
+  // the broker's own refusal (plans_list 403: the check of a page whose profile was older) says what went too - once a
+  // fresh read of the profile says plans are closed to this account (review R1-FLOW-1: an older broker's 403 for lost
+  // prices purges nothing; tests/p11-plans-all.test.mjs holds that side)
+  LIB.useProfileReader(async () => ({ id: "u1", role: "manager", active: false, can_see_prices: true }));
   const refused = async () => {
     await devicePlan();
     freshHints();
@@ -2460,7 +2493,8 @@ test("the purge's words (LW-4): the plans, the saves not yet in OneDrive deleted
   } finally { delete globalThis.DCR2; }
   assert.deepEqual([toasts, PLANS().length], [[[lib.purgeText({ plans: 1, unsent: 1, takeoff: false }, "iPad"), "warn"]], 0], "said on the page whose check it was");
   await refused();
-  const s = await LIB.checkUpdates();
+  let s;
+  try { s = await LIB.checkUpdates(); } finally { LIB.useProfileReader(null); }
   assert.deepEqual([s.revoked, s.purged], [1, { plans: 1, unsent: 1, takeoff: false }]);
   assert.match(read("js/pages/plans-library.js"), /say\(purgeText\(s\.purged, deviceWord\(window\)\) \|\|/);
   assert.match(read("js/pages/plans-library.js"), /const said = purgeText\(gone, deviceWord\(window\)\);/);
@@ -4532,4 +4566,45 @@ test("a kept session the broker settles is never committed again (contract adden
   assert.deepEqual([w.calls, w.bodies.map((b) => b.ticket || "")], [["plan_save_session", "plan_save_commit", "plan_save_done", "plan_save_session", "plan_save_commit"], ["", "tk1", "tk1", "", "tk2"]],
     "tk1 settled, then a new session (tk2) committed - tk1's never asked again");
   assert.deepEqual([out.sent, out.mode, ROW().local, ROW().sent.mode], [true, "replace", null, "replace"]);
+});
+
+test("a deferred replace that landed, its commit answered 403 when its answer was asked again (contract addendum 6 H2: unsettled), then the person loses \"Can upload to OneDrive\": the plan holds this iPad's bytes, so the row and the menu never say \"not sent\" - they say it may already be in OneDrive and ask the office (review R3-FLOW-1)", async () => {
+  await device();
+  const timers = new Map();
+  let tn = 0;
+  LIB.useAgainClock({ set: (fn, ms) => { const id = ++tn; timers.set(id, { fn, ms }); return id; }, clear: (id) => { timers.delete(id); } });
+  const settleDown = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 5)); };
+  try {
+    await devicePlan();
+    const w = saveWorld({ deferred: true, realHash: true, loseCommit: true });
+    const p = savedProject(2 * MiB + 3, "PDFCACHE1", 7);
+    const ipad = "qx:" + QX.quickXorHash(p.bytes);
+    await (await LIB.keepSave(F1.id, saveOf(p), () => {})).sent;
+    await settleDown();
+    assert.equal(w.plan.version, ipad, "the plan holds the iPad's bytes (the commit landed, its answer lost)");
+    const old = new Date(Date.now() - lib.ANSWER_LOST_MS - 1000).toISOString();
+    const st = DEV.idb.dbs.get("dcr2-plan-library").stores.get("plans").data;
+    const cur = ROW();
+    st.set(KEY, Object.assign({}, cur, { local: Object.assign({}, cur.local, { retryAt: old, sends: cur.local.sends.map((s) => Object.assign({}, s, { asking: old, lost: old })) }) }));
+    w.commitQueue.push(http(403, { error: "forbidden", message: "made up" }));
+    const [id] = Array.from(timers.keys());
+    const t = timers.get(id);
+    timers.delete(id);
+    t.fn();
+    await settleDown();
+    const row = (await LIB.list()).find((x) => x.key === KEY);
+    assert.deepEqual([row.save.state, row.save.code, ROW().local.state], ["failed", "unsettled", "failed"]);
+    const had = { id: "u1", role: "field", active: true, can_see_prices: false, can_see_financials: false, can_upload_onedrive: true };
+    const lost = Object.assign({}, had, { can_upload_onedrive: false });
+    assert.deepEqual([plans.saveBackFor(had), plans.saveBackFor(lost), plans.planFilesFor(lost)], [true, false, true]);
+    // the switch holder: the H2 words written for this 403
+    assert.equal(lib.saveTextFor(row.save, "iPad", plans.saveBackFor(had)), lib.unsettledWords("iPad", "forbidden"));
+    // the person who lost it: never "not sent", never "the portal checks it" - nothing settles it for them
+    const theirs = lib.saveTextFor(row.save, "iPad", plans.saveBackFor(lost));
+    assert.equal(theirs, lib.heldLandedWords("iPad", false));
+    assert.ok(!/not sent|the portal checks/i.test(theirs), theirs);
+    const html = rowHtml(menuRows([], { [F1.id]: row })[0], false, lost);
+    assert.ok(!/not sent/i.test(html) && !/Send now|Retry/.test(html), html);
+    assert.match(html, /This save may already be in OneDrive - you no longer hold Can upload to OneDrive/);
+  } finally { LIB.useAgainClock(null); }
 });

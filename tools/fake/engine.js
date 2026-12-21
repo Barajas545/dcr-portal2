@@ -11,7 +11,7 @@
      an UPDATE the policy does not let through matches nothing ([]), an INSERT it refuses is 42501,
      soft-delete tables are never really deleted, versions move by one on every update;
    - the triggers the pages notice: project numbers, folder names, the prices row, activity lines
-     ("Project A306 created", "Status: New Request → In Progress", "Journal entry: …",
+     ("Project A806 created", "Status: New Request → In Progress", "Journal entry: …",
      "Files uploaded to <folder>" once per person, folder and hour), file version chains, tombstones;
    - the RPCs: create_project, search, soft_delete, set_project_location, password_changed,
      next_project_number;
@@ -99,7 +99,7 @@
     profiles: Object.assign({ id: null, full_name: "", email: null, phone: null, role: "viewer", can_see_prices: false,
       can_see_financials: false, can_approve_payments: false, active: true, color: null, must_change_password: false }, AUDIT),
     settings: Object.assign({ id: 1, company_name: "DCR Framing LLC", address: null, phone: null, email: null, license: null,
-      tax_rate: 8, next_project_number: 291, invoice_terms: null, agents_checks_enabled: false, task_email_enabled: false,
+      tax_rate: 8, next_project_number: 791, invoice_terms: null, agents_checks_enabled: false, task_email_enabled: false,
         sub_email_enabled: true }, AUDIT),
     settings_prices: Object.assign({ id: 1, default_labor_rate: 110, local_labor_rate: 90, out_of_area_labor_rate: 110 }, AUDIT),
     contacts: Object.assign({ id: null, name: null, company: null, kind: "client", trade: null, phone: null, email: null,
@@ -193,7 +193,7 @@
     const m = /^([A-Z])([0-9]+)(.*)$/.exec(String(n || ""));
     return m ? { letter: m[1], value: Number(m[2]), suffix: m[3] || "" } : { letter: "~", value: 0, suffix: String(n || "") };
   }
-  /** app.project_number_sort: natural order (A999 before A1000, A024-B right after A024). */
+  /** app.project_number_sort: natural order (A999 before A1000, A524-B right after A524). */
   function numberCmp(a, b) {
     const x = numberParts(a), y = numberParts(b);
     if (x.letter !== y.letter) return x.letter < y.letter ? -1 : 1;

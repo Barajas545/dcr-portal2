@@ -131,7 +131,7 @@ test("repo/onedrive: ensureFolder never throws - each answer a state (New Projec
     [ok({ made_project_folder: true, created: ["Floor Plans", "Photos", "Documents"], existed: [], blocked: [] }), "made"],
     [ok({ made_project_folder: false, created: ["Photos"], existed: ["Floor Plans", "Documents"], blocked: [] }), "made"],
     [ok({ made_project_folder: false, created: [], existed: ["Floor Plans", "Photos", "Documents"], blocked: [] }), "exists"],
-    [http(409, { error: "other_folder", message: "m", count: 2, folders: ["A304 - one", "A304-x"] }), "other_folder"],
+    [http(409, { error: "other_folder", message: "m", count: 2, folders: ["A804 - one", "A804-x"] }), "other_folder"],
     [http(404, { code: "NOT_FOUND" }), "not_deployed"],
     [http(503, { error: "onedrive_not_configured" }), "not_configured"],
     [http(503, { error: "busy" }), "busy"],
@@ -143,7 +143,7 @@ test("repo/onedrive: ensureFolder never throws - each answer a state (New Projec
     stub(() => answer);
     const r = await onedrive.ensureFolder(5);
     assert.equal(r.state, state, JSON.stringify(answer.data || state));
-    if (state === "other_folder") assert.deepEqual([r.count, r.folders], [2, ["A304 - one", "A304-x"]]);
+    if (state === "other_folder") assert.deepEqual([r.count, r.folders], [2, ["A804 - one", "A804-x"]]);
     if (state !== "made" && state !== "exists" && state !== "not_deployed") assert.ok(r.message, state + " says why");
   }
 });
@@ -170,7 +170,7 @@ test("repo/onedrive: LIVE is on since the go-live (2026-10-25); the self-test pr
   assert.equal(onedrive.shownFor(admin, { internalIDNumber: "A000T2" }), true);
   assert.equal(onedrive.shownFor(admin, { internalIDNumber: "A267" }), true);
   assert.equal(onedrive.shownFor(manager, { internalIDNumber: "A000T2" }), true);
-  assert.equal(onedrive.shownFor({ role: "field", active: false }, { internalIDNumber: "A253" }), false, "a turned-off account: never");
+  assert.equal(onedrive.shownFor({ role: "field", active: false }, { internalIDNumber: "A753" }), false, "a turned-off account: never");
   // the self-test stays the admin's, on the test project only
   assert.equal(onedrive.selfTestFor(admin, { number: "A000T2" }), true);
   assert.equal(onedrive.selfTestFor(manager, { number: "A000T2" }), false);

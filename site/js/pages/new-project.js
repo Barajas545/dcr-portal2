@@ -11,7 +11,7 @@
    One attempt, as Desktop 2 ("One attempt, no automatic retry"): Create is blocked while its answer is on the way
    (a second click, Enter, a double tap); an answer that never arrived leaves the dialog saying the project may exist
    and every later Create in it sends nothing. Closing the dialog while it creates does not stop it: the new number
-   is still said (with its link) and the OneDrive folder still made. After creating: "Created A306", the project's
+   is still said (with its link) and the OneDrive folder still made. After creating: "Created A806", the project's
    OneDrive folder (repo/onedrive.js ensureFolder, at most 8 seconds; only once onedrive.LIVE is switched on with
    the Files tab's OneDrive part — until then no call and nothing said), then the project's page. A folder not made
    is said with its reason, and that it can be made in DCR Desktop 2 (the project's Files tab). Nothing typed is

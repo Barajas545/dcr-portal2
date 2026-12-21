@@ -1314,7 +1314,7 @@
 
   /* The project picker, filled from the portal through the DCR server the
      first time the pane opens; the saved project stays picked, and with
-     none saved A074 (DCR Office) is. */
+     none saved the server's default (DCR Office) is, named by its own number. */
   function rcProjects(ctx, S) {
     var note = $("ae-rc-projnote");
     if (S.rcProj === "busy") return Promise.resolve(null);
@@ -1337,8 +1337,9 @@
       if (sel) sel.innerHTML = rcProjectOptions(S, keep);
       var n = $("ae-rc-projnote");
       var active = rows.filter(function (p) { return p.active; }).length;
+      var pickedCode = picked ? text(S.rcProjMap[keep].code) : "";
       if (n) n.textContent = plural(rows.length, "project") + " from the portal, " + active + " active." +
-        (picked ? " A074 DCR Office is picked — office tasks live there." : "");
+        (picked ? " " + (pickedCode ? pickedCode + " " : "") + "DCR Office is picked — office tasks live there." : "");
       if (picked) { S.dirty = true; scheduleCheck(ctx, S); }
     }, function (e) {
       if (S !== currentS()) return;

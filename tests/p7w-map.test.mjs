@@ -305,8 +305,8 @@ test("thumb-prep: prepare refuses before decoding — empty, over 40 MB, SVG by 
 
 /* ── the Takeoffs tab ── */
 test("Takeoffs: the Plans Archive link carries the project number (encoded), or opens the archive itself", () => {
-  assert.equal(plansLink("A249"), TAKEOFF_WEB + "#plans=A249");
-  assert.equal(plansLink("A024 B&C"), TAKEOFF_WEB + "#plans=A024%20B%26C");
+  assert.equal(plansLink("A749"), TAKEOFF_WEB + "#plans=A749");
+  assert.equal(plansLink("A524 B&C"), TAKEOFF_WEB + "#plans=A524%20B%26C");
   assert.equal(plansLink(""), TAKEOFF_WEB + "#plans");
   assert.equal(plansLink(null), TAKEOFF_WEB + "#plans");
   assert.equal(TAKEOFF_WEB, "https://barajas545.github.io/takeoff-web/index.html");

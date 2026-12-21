@@ -107,8 +107,8 @@ export function closeAllDialogs() {
 
 export function dialogsOpen() { return stack.length > 0; }
 
-function dlg({ title, body, buttons, wide = false }) {
-  const d = el('div', `dlg${wide ? ' wide' : ''}`);
+function dlg({ title, body, buttons, wide = false, cls = '' }) {
+  const d = el('div', `dlg${wide ? ' wide' : ''}${cls ? ` ${cls}` : ''}`);
   d.appendChild(el('div', 'dlg-head', title));
   const b = el('div', 'dlg-body');
   b.appendChild(body);

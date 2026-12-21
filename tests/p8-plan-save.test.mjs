@@ -6,7 +6,7 @@
 // the frame is open; the send's news to the app - and the frame's Close while a save is kept or sent
 // (site/js/plan-frame.js), the purge of the takeoff app's own stores on this site (site/js/takeoff-stores.js), and the
 // pages' pins. The Plans Library's spool / send / adopt run in tests/p7-library.test.mjs. Made-up data only.
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,6 +19,14 @@ import { fakeIndexedDB, fakeOPFS, fakeStorage } from "./plan-device.mjs";
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
 const read = (p) => readFileSync(join(SITE, p), "utf8");
 const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/[^\n]*/g, "$1");
+
+/** Every talk() controller a test made: stopped after each test, whatever it asserted (a failed assertion would leave
+    talk()'s 5-second watch running and the file would never end - review R4-TESTS-2, p11's pattern). */
+const CTLS = [];
+const track = (ctl) => { CTLS.push(ctl); return ctl; };
+afterEach(() => { for (const c of CTLS.splice(0)) { try { c.stop(); } catch (e) { /* stopped */ } } });
+/** talk() as the tests here call it: tracked. */
+const talk = (...a) => track(H.talk(...a));
 
 const WORD = "Zk3pQ9_x-7LmN2aBcD4e";
 const HERE = "https://portal.example.test";
@@ -75,7 +83,7 @@ test("talk(): a plan offered (canSave, the frame, a file) is told so; a Save fro
   const gate = new Promise((r) => { release = r; });
   const onSave = async (save, tell) => { saves.push(save); await gate; tell("sending", { pct: 10 }); return { state: "kept" }; };
   let offline = 0;
-  const ctl = H.talk(s.peer, WORD, filePlan(true), null, (r) => s.said.push(r), () => offline++, s.host, onSave);
+  const ctl = talk(s.peer, WORD, filePlan(true), null, (r) => s.said.push(r), () => offline++, s.host, onSave);
   await s.emit(s.from({ type: "ptt-ready" }));
   const open = s.win.posted[0].m;
   assert.deepEqual([open.type, open.canSave, s.win.posted[0].o], ["ptt-open", true, HERE], "offered, to this site only");
@@ -118,12 +126,12 @@ test("talk(): never offered to a tab, for a link, without the Library's taker, o
     ["a computer's tab", "tab", "https://barajas545.github.io", filePlan(true), async () => ({ state: "kept" })],
     ["no taker", "frame", HERE, filePlan(true), undefined],
     ["not offered", "frame", HERE, filePlan(false), async () => ({ state: "kept" })],
-    ["a link", "frame", HERE, async () => ({ kind: "link", url: "https://made-up-my.sharepoint.com/x", name: NAME, size: 9, lastModified: 0, number: "A1", canSave: true }),
+    ["a link", "frame", HERE, async () => ({ kind: "link", url: "https://example-my.sharepoint.com/x", name: NAME, size: 9, lastModified: 0, number: "A1", canSave: true }),
       async () => ({ state: "kept" })],
   ]) {
     const s = stage(via, origin);
     let kept = 0;
-    const ctl = H.talk(s.peer, WORD, plan, async () => "", () => {}, null, s.host, onSave ? async (...a) => { kept++; return onSave(...a); } : undefined);
+    const ctl = talk(s.peer, WORD, plan, async () => "", () => {}, null, s.host, onSave ? async (...a) => { kept++; return onSave(...a); } : undefined);
     await s.emit(s.from({ type: "ptt-ready" }));
     assert.ok(!("canSave" in s.win.posted[0].m), label + ": not offered");
     await s.emit(s.from({ type: "ptt-save", req: "s1", name: NAME, size: 9, file: blob(9) }));
@@ -134,7 +142,7 @@ test("talk(): never offered to a tab, for a link, without the Library's taker, o
   }
   // before the plan was handed over: nothing (no plan, no save)
   const early = stage("frame", HERE);
-  const e = H.talk(early.peer, WORD, filePlan(true), null, () => {}, null, early.host, async () => ({ state: "kept" }));
+  const e = talk(early.peer, WORD, filePlan(true), null, () => {}, null, early.host, async () => ({ state: "kept" }));
   await early.emit(early.from({ type: "ptt-save", req: "s1", name: NAME, size: 9, file: blob(9) }));
   assert.equal(early.win.posted.length, 0);
   e.stop();
@@ -144,7 +152,7 @@ test("talk(): what the Library says is the answer - refused / no-room / failed w
   const outs = [{ state: "no-room", why: "Not enough room on this device." }, { state: "refused", why: "No." }, { state: "weird" }, null];
   const s = stage("frame", HERE);
   const tells = [];
-  const ctl = H.talk(s.peer, WORD, filePlan(true), null, () => {}, null, s.host, async (save, tell) => {
+  const ctl = talk(s.peer, WORD, filePlan(true), null, () => {}, null, s.host, async (save, tell) => {
     tells.push(tell);
     if (save.req === "s5") throw new Error("The save could not be kept: made up.");
     return outs.shift();
@@ -172,7 +180,7 @@ test("the heartbeat (takeoff-web's 'keeping', pct): to the save being kept and, 
   const s = stage("frame", HERE);
   const gates = {};
   const tells = {};
-  const ctl = H.talk(s.peer, WORD, filePlan(true), null, () => {}, null, s.host, async (save, tell) => {
+  const ctl = talk(s.peer, WORD, filePlan(true), null, () => {}, null, s.host, async (save, tell) => {
     tells[save.req] = tell;
     tell("keeping", { pct: 0 });
     await new Promise((r) => { gates[save.req] = r; });
@@ -216,7 +224,7 @@ async function twoHalves(onSave, waitMs) {
   const frameWin = { postMessage(m, o) { later(() => { if (o === HERE) appLs.slice().forEach((fn) => fn({ source: portalWin, origin: HERE, data: m })); }); } };
   const host = { addEventListener(t, fn) { if (t === "message") portalLs.push(fn); }, removeEventListener(t, fn) { const i = portalLs.indexOf(fn); if (i !== -1) portalLs.splice(i, 1); } };
   const peer = { win: frameWin, origin: HERE, via: "frame", closed: () => false, close() {} };
-  const ctl = H.talk(peer, WORD, filePlan(true), null, () => {}, null, host, onSave);
+  const ctl = talk(peer, WORD, filePlan(true), null, () => {}, null, host, onSave);
   const opened = new Promise((resolve) => appLs.push(function first(ev) {
     if (ev.data && ev.data.type === "ptt-open") { appLs.splice(appLs.indexOf(first), 1); resolve(TW.openFromMessage(ev.data, WORD)); }
   }));
@@ -353,6 +361,8 @@ test("the hand-over's file: three posts in all (the plan, a fresh link, a save's
   assert.match(ho, /try \{ peer\.win\.postMessage\(saveState\(word, req, state, extra\), peer\.origin\); \}/);
   assert.match(ho, /saving = via === "frame" && p\.kind === "file" && p\.canSave === true && typeof onSave === "function";/);
   assert.match(ho, /if \(saving\) open\.canSave = true; else delete open\.canSave;/);
+  // (IM step 5, the owner's D7 of 2026-12-19: exactly the hand-over takeoff-web v38 knows, as v37 did - no prices, keepOnly or features)
+  assert.ok(!/keepOnly|features|\.prices\b|pricesShown/.test(ho), "no mode left in the hand-over");
   assert.match(ho, /if \(kind !== "link" && !saving\) timer = setTimeout\(function \(\) \{ finish\(null\); \}, OFFLINE_WAIT_MS\);/);
   assert.match(ho, /\}, onOffline, null, opts && opts\.onSave\);/, "the frame's conversation only (a tab is never given onSave)");
   assert.equal(String(H.REQ_RE), "/^[A-Za-z0-9_-]{1,20}$/");
@@ -542,7 +552,7 @@ test("who (contract C2b, review PRICE-4): an opaque 12-character word per person
     ["the frame, a word of another shape", "frame", HERE, who + "x", undefined], ["the frame, not text", "frame", HERE, 12, undefined], ["the frame, none", "frame", HERE, undefined, undefined]]) {
     const s = stage(via, origin);
     const plan = async () => Object.assign({ kind: "file", file: blob(9), name: NAME, size: 9, lastModified: 1, number: "A900" }, w === undefined ? {} : { who: w });
-    const ctl = H.talk(s.peer, WORD, plan, null, () => {}, null, s.host);
+    const ctl = talk(s.peer, WORD, plan, null, () => {}, null, s.host);
     try {
       await s.emit(s.from({ type: "ptt-ready" }));
       assert.equal(s.win.posted[0].m.who, want, label);
@@ -551,21 +561,22 @@ test("who (contract C2b, review PRICE-4): an opaque 12-character word per person
   }
   // a link opened online in the frame carries it too (its drafts are the app's as well)
   const s = stage("frame", HERE);
-  const ctl = H.talk(s.peer, WORD, async () => ({ kind: "link", url: "https://made-up-my.sharepoint.com/x", name: NAME, size: 9, lastModified: 0, number: "A1", who }), async () => "", () => {}, null, s.host);
+  const ctl = talk(s.peer, WORD, async () => ({ kind: "link", url: "https://example-my.sharepoint.com/x", name: NAME, size: 9, lastModified: 0, number: "A1", who }), async () => "", () => {}, null, s.host);
   try {
     await s.emit(s.from({ type: "ptt-ready" }));
     assert.equal(s.win.posted[0].m.who, who);
   } finally { ctl.stop(); }
   // the Plans Library puts it on the plan for the frame (a file of the device, a link online), for the person signed in
   const lib = code(read("js/plan-library.js"));
-  assert.match(lib, /const who = frame \? await whoWord\(owner\(\)\) : "";\s*if \(who\) plan\.who = who;/);
-  assert.match(lib, /const who = usesFrame\(\) \? await whoWord\(owner\(\)\) : "";[^\n]*\n\s*if \(who\) plan\.who = who;/);
+  // (the opening's own person, never one read again after an await: review R6-SD-3 / R6-PS-1)
+  assert.match(lib, /const who = frame \? await whoWord\(line\.owner\) : "";\s*if \(who\) plan\.who = who;/);
+  assert.match(lib, /const who = usesFrame\(\) \? await whoWord\(by\) : "";[^\n]*\n\s*if \(who\) plan\.who = who;/);
 });
 
-test("the takeoff app's own price catalog and settings stay on the device when a person loses prices - the owner's decision of 2026-11-04, said where the purge is (contract addendum 4 E6)", () => {
+test("the takeoff app's own price catalog and settings stay on the device in a purge (IM step 5: a purge no longer follows prices, D8) - the owner's decision of 2026-11-04, said where the purge is (contract addendum 4 E6)", () => {
   const head = read("js/takeoff-stores.js").slice(0, read("js/takeoff-stores.js").indexOf("*/"));
   const flat = head.replace(/\s+/g, " ");
-  assert.match(flat, /"ptt\.catalog\.user\.v1"\) and its settings \("ptt\.settings\.v1"\) are left on the device when a person loses prices: the owner decided so on 2026-11-04 \(iPads are not shared, and a departing person's iPad is factory reset/);
+  assert.match(flat, /"ptt\.catalog\.user\.v1"\) and its settings \("ptt\.settings\.v1"\) are left on the device by a purge: the owner decided so on 2026-11-04 \(iPads are not shared, and a departing person's iPad is factory reset/);
   assert.doesNotMatch(flat, /the owner decides/, "decided, not open");
   // and the purge does as it says: neither is one of the keys it removes
   assert.deepEqual(TS.TAKEOFF_KEYS.filter((k) => k === "ptt.catalog.user.v1" || k === "ptt.settings.v1"), []);
@@ -577,14 +588,14 @@ test("plan (contract addendum 4 E4): an opaque 12-character word per plan - its 
   // the rule, against node's own sha256 (and fixed vectors, worked out here with Python's hashlib and unicodedata too)
   const ref = (n, f, x) => createHash("sha256").update("dcr2-plan:" + (n + "/" + f + "/" + x).toLowerCase().normalize("NFC")).digest().subarray(0, 9).toString("base64url");
   const LOT1 = ["A267", "A267 - 12 Made Up Lane - Testville", "Roof.takeoff"];
-  const LOT2 = ["A268", "A268 - 14 Made Up Lane - Testville", "Roof.takeoff"];
+  const LOT2 = ["A768", "A768 - 0000 Made Up Lane - Testville", "Roof.takeoff"];
   assert.equal(await P.planWord(...LOT1), "JD61UWkJoOhW");
-  assert.equal(await P.planWord(...LOT2), "5y5uXBome3gS");
+  assert.equal(await P.planWord(...LOT2), "AiGtSHkKXTzk");
   assert.equal(await P.planWord("A900", "A900 - 12 Made Up Lane", "A900 Bid.takeoff"), "vCGyDu-CeA80");
   assert.equal(await P.planWord("a900", "A900 - 12 MADE UP LANE", "a900 bid.TAKEOFF"), "vCGyDu-CeA80", "any case");
   assert.equal(await P.planWord("A900", "A900 - Café", "Plan.takeoff"), "5os8Sie_jxbv", "NFC: a decomposed accent is the same word");
   assert.equal(await P.planWord("A900", "A900 - Café", "Plan.takeoff"), "5os8Sie_jxbv");
-  for (const [n, f, x] of [LOT1, LOT2, ["A024-B", "A024-B - Made Up Rd/Rev 2", "Ü-ñ plan.takeoff"], ["A900", "", "A900 Bid.takeoff"]]) {
+  for (const [n, f, x] of [LOT1, LOT2, ["A524-B", "A524-B - Made Up Rd/Rev 2", "Ü-ñ plan.takeoff"], ["A900", "", "A900 Bid.takeoff"]]) {
     const w = await P.planWord(n, f, x);
     assert.equal(w, ref(n, f, x), n + "/" + f + "/" + x);
     assert.match(w, P.PLAN_RE);
@@ -606,9 +617,9 @@ test("plan (contract addendum 4 E4): an opaque 12-character word per plan - its 
     ["the frame, none", "frame", HERE, "file", undefined, undefined]]) {
     const s = stage(via, origin);
     const base = kind === "file" ? { kind: "file", file: blob(9), name: "Roof.takeoff", size: 9, lastModified: 1, number: "A267" }
-      : { kind: "link", url: "https://made-up-my.sharepoint.com/x", name: "Roof.takeoff", size: 9, lastModified: 0, number: "A267" };
+      : { kind: "link", url: "https://example-my.sharepoint.com/x", name: "Roof.takeoff", size: 9, lastModified: 0, number: "A267" };
     const plan = async () => Object.assign({}, base, w === undefined ? {} : { plan: w });
-    const ctl = H.talk(s.peer, WORD, plan, async () => "", () => {}, null, s.host);
+    const ctl = talk(s.peer, WORD, plan, async () => "", () => {}, null, s.host);
     try {
       await s.emit(s.from({ type: "ptt-ready" }));
       assert.equal(s.win.posted[0].m.plan, want, label);
@@ -618,6 +629,7 @@ test("plan (contract addendum 4 E4): an opaque 12-character word per plan - its 
   // the Plans Library puts it on the plan for the frame on every opening: a file of the device (the record's number,
   // folder and name) and a link online (plan_link's folder and name, the project's number)
   const lib = code(read("js/plan-library.js"));
+  // (the names as typed: the owner's D2 of 2026-12-19 - a name with an amount keeps its word)
   assert.match(lib, /const word = frame \? await planWord\(r\.number, r\.folder, r\.name\) : "";\s*if \(word\) plan\.plan = word;/);
   assert.match(lib, /const word = usesFrame\(\) \? await planWord\(number, l\.folder, l\.name\) : "";\s*if \(word\) plan\.plan = word;/);
   // the vendored takeoff app takes it (its ptt-open `plan`, the draft key '<name>|<size>|@<who>|#<plan>')

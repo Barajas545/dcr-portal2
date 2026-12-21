@@ -237,6 +237,22 @@ test("an item document's name is typed words: masked without prices (the drawer;
   const r = rows({ files: [{ id: 33, estimate_item_id: 101, folder: "item", name: "Valley Truss quote $4,850.pdf", storage: "local" }] });
   assert.equal(M.toPayload(r, nothing).files[0].name, "Valley Truss quote (amount hidden).pdf");
   assert.equal(M.toPayload(r, everything).files[0].name, "Valley Truss quote $4,850.pdf");
+  // a plan file's name as typed for everyone, as on the Files tab and in search (the owner's D2 of 2026-12-19; review
+  // R1-FLOW-4); the worksite sheet still masks every name
+  const plans = rows({ files: [{ id: 35, estimate_item_id: 101, folder: "item", name: "Deck $4,500.pdfnotes", storage: "local" },
+    { id: 36, estimate_item_id: 101, folder: "item", name: "Deck $4,500.TAKEOFF", storage: "local" },
+    { id: 37, estimate_item_id: 101, folder: "item", name: "Deck $4,500.takeoff.pdf", storage: "local" }] });
+  assert.deepEqual(M.toPayload(plans, nothing).files.map((f) => f.name), ["Deck $4,500.pdfnotes", "Deck $4,500.TAKEOFF", "Deck (amount hidden).takeoff.pdf"]);
+  assert.deepEqual(M.toPayload(plans, everything).files.map((f) => f.name), ["Deck $4,500.pdfnotes", "Deck $4,500.TAKEOFF", "Deck $4,500.takeoff.pdf"]);
+  assert.ok(M.worksitePayload(M.toPayload(plans, nothing)).files.every((f) => !/\$\s?\d/.test(f.name)), "no $ on the worksite sheet");
+  // a plan file is told by the name as stored, as the database, the Files tab and search tell it: a stored name that ends
+  // in a space or a tab after the type is no plan file to any of them, so it is masked here too and only trimmed for
+  // display (review R3-AUTH-1)
+  const spaced = rows({ files: [{ id: 38, estimate_item_id: 101, folder: "item", name: "Deck $4,500.takeoff ", storage: "cloud" },
+    { id: 39, estimate_item_id: 101, folder: "item", name: "Deck $4,500.pdfnotes\t", storage: "cloud" },
+    { id: 40, estimate_item_id: 101, folder: "item", name: "  Deck $4,500.takeoff", storage: "cloud" }] });
+  assert.deepEqual(M.toPayload(spaced, nothing).files.map((f) => f.name), ["Deck (amount hidden).takeoff", "Deck (amount hidden).pdfnotes", "Deck $4,500.takeoff"]);
+  assert.deepEqual(M.toPayload(spaced, everything).files.map((f) => f.name), ["Deck $4,500.takeoff", "Deck $4,500.pdfnotes", "Deck $4,500.takeoff"]);
 });
 
 test("logName: the project log names an item by the database's scrub rule - the same words for every role, never an amount", () => {

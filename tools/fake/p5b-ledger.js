@@ -202,8 +202,8 @@
       return id;
     }
 
-    const sb = byNumber("A267"), kitchen = byNumber("A304"), addition = byNumber("A305"), shop = byNumber("A266"),
-      deck = byNumber("A229"), second = byNumber("A211");
+    const sb = byNumber("A267"), kitchen = byNumber("A804"), addition = byNumber("A805"), shop = byNumber("A766"),
+      deck = byNumber("A729"), second = byNumber("A711");
     const blair = emp("Blair Sycamore"), lead = emp("Riley Lead"), emery = emp("Emery Chaparral");
 
     /* the sandbox job: every state a row can be in */

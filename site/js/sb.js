@@ -367,9 +367,10 @@ export async function signIn(email, password, keep) {
   return p;
 }
 
-/** A turned-off account: the plan files it saved on this device (they carry prices) go before it is signed out - only
+/** A turned-off account: the plan files it saved on this device go before it is signed out (an account that may no
+    longer open plans at all: the owner's D8 of 2026-12-19) - only
     when the Plans Library's list of owners names it (js/plan-library.js keeps it: ids only), or the list of those who
-    opened the takeoff app in the frame here (js/takeoff-stores.js: its drafts carry prices too), and never waiting
+    opened the takeoff app in the frame here (js/takeoff-stores.js: its drafts go too), and never waiting
     long. Not finished in time: the id stays on the list, and this person's next sign-in, or the next page, tries again. */
 export async function forgetSavedPlans(id) {
   let owners = [];

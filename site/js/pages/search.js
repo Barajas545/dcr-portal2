@@ -6,8 +6,9 @@
    plan-files (.takeoff) menu (owner decisions 2026-10-26): a project whose takeoff folder holds a
    .takeoff file gets 📐 beside it, opening takeoff-web at its number (js/pages/plan-buttons.js, one
    plans_for call for the projects shown; everyone who sees the project sees it; nothing when the
-   broker does not answer). For the people who see prices 📐 opens the project's plan files (open, or save on this
-   device: the Plans Library), and this page keeps the saved ones up to date (keepPlansFresh). A contact shows its
+   broker does not answer). For everyone signed in (IM step 5, the owner's D1 of 2026-12-19) 📐 opens the project's
+   plan files (open, or save on this device: the Plans Library), and this page keeps the saved ones up to date
+   (keepPlansFresh). A contact shows its
    picture, or its initials (Books release A3: pages/avatar.js); a contact editor's opens the contact card (its picture,
    phone and e-mail). */
 
@@ -108,7 +109,7 @@ async function run(q) {
 async function init() {
   me = await boot("search");
   mask = maskFor(me);
-  keepPlansFresh(me);                           // the Plans Library's new versions (people who see prices)
+  keepPlansFresh(me);                           // the Plans Library's new versions (everyone signed in: D1)
   listReady = loadNumbers();
   const q0 = qs("q") || "";
   const box = el("seInput");

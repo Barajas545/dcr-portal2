@@ -4,7 +4,7 @@
 // as a computer's new tab (js/plan-handoff.js), routed by map/plans.js (phones and tablets: the frame; computers: the
 // tab), and never cached by the portal's own service worker (site/sw.js: takeoff's own worker, scope /takeoff/, does).
 // Made-up data only; nothing reaches Supabase, Microsoft or GitHub.
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -75,6 +75,8 @@ test("the copy that ships talks to the portal's frame: takeoff-web's own UI-mode
   // a copy vendored with the escape (main f499435) never answers a same-origin parent: every handheld open would fail
   assert.equal(VERSION.inlineBootMoved, false, "vendored WITHOUT --allow-inline-boot");
   assert.deepEqual(Object.keys(VERSION.edits), ["index.html"], "only the page policy was written here");
+  // (IM step 5, the owner's D7 of 2026-12-19: the vendored 99bffdb (v38) untouched - no copy stamp, no hand-over features)
+  assert.ok(!("embeddedCopy" in VERSION) && !("features" in VERSION), "no stamp, no features");
   assert.ok(V.BOOT_FILE in VERSION.files && existsSync(join(TAKEOFF, V.BOOT_FILE)), "takeoff-web's own boot file");
   const at = html.indexOf('<script src="' + V.BOOT_FILE + '"></script>');
   assert.ok(at > 0 && at < html.indexOf('<link rel="stylesheet"'), "a classic script before the stylesheet paints");
@@ -171,6 +173,7 @@ test("vendor-takeoff.mjs over a made-up repository: the COMMIT's bytes (never th
     assert.equal(v.commit, one);
     assert.equal(v.csp, V.takeoffCsp("https://made-up-tenant-my.sharepoint.com"));
     assert.deepEqual(Object.keys(v.files).sort(), ["css/app.css", "index.html", "js/main.js", "js/ui-mode-boot.js", "manifest.webmanifest", "sw.js", "vendor/pdfjs/build/pdf.min.js"]);
+    assert.ok(!("embeddedCopy" in v) && !("features" in v), "no stamp, no features (D7)");
     for (const [p, sum] of Object.entries(v.files)) assert.equal(V.sha256(readFileSync(join(out, p))), sum, p);
     assert.match(readFileSync(join(out, "index.html"), "utf8"), /<script src="js\/ui-mode-boot\.js"><\/script>/);
     // a commit that moved the boot itself: no escape needed, and the escape is refused
@@ -189,6 +192,72 @@ test("vendor-takeoff.mjs over a made-up repository: the COMMIT's bytes (never th
   }
 });
 
+test("vendor-takeoff.mjs refuses a copy whose files change under the same sw.js CACHE name as the copy it replaces (the old one left as it was); a new name, or the same files again, is taken (review R4-PS-2 - the guard the v38 re-vendor needs; restored by review R1-TESTS-1)", { skip: !gitOk }, () => {
+  assert.equal(V.cacheNameOf("const PROGRAM = [];\nconst CACHE = 'ptt-web-v38';\n"), "ptt-web-v38");
+  assert.equal(V.cacheNameOf('const CACHE = "ptt-web-v9";\n'), "ptt-web-v9");
+  assert.equal(V.cacheNameOf("const PROGRAM = [];\n"), "", "none");
+  assert.equal(V.cacheNameOf("const CACHE = 'a';\nconst CACHE = 'b';\n"), "", "not a single one");
+  assert.equal(V.cacheNameOf("const CACHE = 'a b';\n"), "", "not a cache name");
+  // site/takeoff/: 99bffdb's name since the v38 re-vendor (the owner's OK of 2026-12-20; af87978 - v37 - had ptt-web-v37)
+  assert.equal(V.cacheNameOf(read("takeoff/sw.js")), "ptt-web-v38", "site/takeoff/ (99bffdb) today");
+  const dir = mkdtempSync(join(tmpdir(), "dcr2-vendor-cache-"));
+  try {
+    const repo = join(dir, "tw");
+    const g = (args) => execFileSync("git", ["-C", repo, "-c", "core.autocrlf=false", "-c", "user.name=Made Up", "-c", "user.email=made-up@example.com"].concat(args));
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", repo]);
+    const put = (p, text) => { mkdirSync(join(repo, p, ".."), { recursive: true }); writeFileSync(join(repo, p), text); };
+    put("index.html", '<!doctype html>\n<html><head>\n<meta charset="utf-8">\n<script src="js/ui-mode-boot.js"></script>\n</head><body></body></html>\n');
+    put("js/ui-mode-boot.js", "boot();\n");
+    put("manifest.webmanifest", "{}\n");
+    put("js/main.js", "export const a = 1;\n");
+    put("js/extra.js", "export const b = 1;\n");
+    put("sw.js", "const CACHE = 'ptt-web-v37';\nconst PROGRAM = [];\n");
+    const commit = (m) => { g(["add", "-A"]); g(["commit", "-q", "--allow-empty", "-m", m]); };
+    commit("v37");
+    const out = join(dir, "out");
+    const od = join(dir, "onedrive.js");
+    writeFileSync(od, 'export const ONEDRIVE_HOST = "example-my.sharepoint.com";\n');
+    const run = () => V.vendor({ dir: repo, commit: "HEAD", out, onedriveSrc: od });
+    run();
+    const before = readFileSync(join(out, "VERSION.json"), "utf8");
+    assert.ok(run(), "the same tree again: the same files under the same name");
+    assert.equal(readFileSync(join(out, "VERSION.json"), "utf8"), before);
+    // a changed file, the same name: refused before anything is written, the old copy as it was
+    put("js/main.js", "export const a = 2;\n");
+    commit("v38 without a new cache name");
+    assert.throws(run, /keeps the cache name 'ptt-web-v37'/);
+    assert.equal(readFileSync(join(out, "VERSION.json"), "utf8"), before, "the old copy left as it was");
+    assert.equal(readFileSync(join(out, "js/main.js"), "utf8"), "export const a = 1;\n");
+    assert.deepEqual(readdirSync(dir).sort(), ["onedrive.js", "out", "tw"], "no half-written copy beside it");
+    // a file removed, the rest as it was, the same name: refused too (the file count - review R5-TB-2)
+    put("js/main.js", "export const a = 1;\n");
+    rmSync(join(repo, "js/extra.js"));
+    commit("v37 less a file");
+    assert.throws(run, /keeps the cache name 'ptt-web-v37'/);
+    assert.equal(readFileSync(join(out, "VERSION.json"), "utf8"), before, "the old copy left as it was");
+    assert.ok(existsSync(join(out, "js/extra.js")), "its file still there");
+    put("js/extra.js", "export const b = 1;\n");
+    put("js/main.js", "export const a = 2;\n");
+    commit("v38 without a new cache name, again");
+    // a copy without VERSION.json beside its sw.js: compared on the disk, refused the same way
+    rmSync(join(out, "VERSION.json"));
+    assert.throws(run, /keeps the cache name/);
+    assert.equal(readFileSync(join(out, "js/main.js"), "utf8"), "export const a = 1;\n", "still the old copy");
+    // the new name: taken
+    put("sw.js", "const CACHE = 'ptt-web-v38';\nconst PROGRAM = [];\n");
+    commit("v38");
+    run();
+    assert.equal(V.cacheNameOf(readFileSync(join(out, "sw.js"), "utf8")), "ptt-web-v38");
+    assert.equal(readFileSync(join(out, "js/main.js"), "utf8"), "export const a = 2;\n");
+    // and vendor() asks it before it writes (the call, then the throw - a later edit cannot drop it unseen)
+    const src = readFileSync(fileURLToPath(new URL("../tools/vendor-takeoff.mjs", import.meta.url)), "utf8");
+    assert.match(src, /const cacheProblem = sameCacheProblem\(out, files\);\s*if \(cacheProblem\) throw new Error\(cacheProblem\);\s*const tmp = out \+ "\.new-"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the demo server serves the copy as published (no demo stand-in in its page)", async (t) => {
   const { startServer, isVendored } = await import("../tools/devserve.mjs");
   assert.equal(isVendored("/takeoff/index.html"), true);
@@ -198,6 +267,33 @@ test("the demo server serves the copy as published (no demo stand-in in its page
   await new Promise((r) => server.once("listening", r));
   const page = await (await fetch("http://127.0.0.1:" + server.address().port + "/takeoff/index.html")).text();
   assert.equal(page, read("takeoff/index.html"));
+});
+
+test("TAKEOFF_DIR serves a candidate copy at /takeoff/ (tools/e2e-boot1.mjs --whole / --old-app / --not-started), read at each request, never a file outside it; without it site/takeoff/ (review R2-TESTS-3)", async (t) => {
+  const D = await import("../tools/devserve.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "dcr-takeoff-candidate-"));
+  const was = process.env.TAKEOFF_DIR;
+  const server = D.startServer(0);
+  t.after(() => {
+    server.close();
+    if (was === undefined) delete process.env.TAKEOFF_DIR; else process.env.TAKEOFF_DIR = was;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await new Promise((r) => server.once("listening", r));
+  const base = "http://127.0.0.1:" + server.address().port;
+  const slash = (p) => p.replace(/\\/g, "/").replace(/\/$/, "");
+  writeFileSync(join(dir, "index.html"), "<!doctype html><title>a made-up candidate</title>\n");
+  delete process.env.TAKEOFF_DIR;
+  assert.equal(slash(D.takeoffDir()), slash(join(SITE, "takeoff")), "without it: site/takeoff/");
+  assert.equal(await (await fetch(base + "/takeoff/index.html")).text(), read("takeoff/index.html"), "the committed copy");
+  process.env.TAKEOFF_DIR = dir;
+  assert.equal(slash(D.takeoffDir()), slash(dir), "with it: that folder");
+  assert.equal(await (await fetch(base + "/takeoff/index.html")).text(), "<!doctype html><title>a made-up candidate</title>\n", "the candidate, at once");
+  assert.equal((await fetch(base + "/takeoff/js/main.js")).status, 404, "nothing of site/takeoff/ behind it");
+  assert.equal((await fetch(base + "/takeoff/..%2f..%2fpackage.json")).status, 403, "never outside it");
+  assert.equal((await fetch(base + "/index.html")).status, 200, "the rest of the site as before");
+  delete process.env.TAKEOFF_DIR;
+  assert.equal(await (await fetch(base + "/takeoff/index.html")).text(), read("takeoff/index.html"), "unset again: the committed copy");
 });
 
 /* ── the portal's service worker (site/sw.js v5) ─────────────────────────────────────────────────────────────── */
@@ -236,7 +332,7 @@ function portalWorker(scope) {
 
 test("site/sw.js v5: the takeoff copy is never answered, kept or precached by the portal's worker (its own worker, scope takeoff/, does); everything else as before", async () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v10";$/m);         // v6 (the shoot schedule), v7 and v8 (the photo files), v9 (the job's place), v10 (adding and removing shoots) keep the frame
+  assert.match(sw, /^const CACHE = "dcr-portal2-v11";$/m);         // v11 (plans for everyone signed in, IM step 5), v6 (the shoot schedule), v7 and v8 (the photo files), v9 (the job's place), v10 (adding and removing shoots) keep the frame
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   assert.ok(!shell.some((f) => /^takeoff\//.test(f)), "no takeoff file in the portal's list");
   // the pass-through comes before anything else the fetch handler decides
@@ -360,6 +456,11 @@ test("the hand-over's rules per device: the home-screen app is refused only when
 
 /* ── the conversation (plan-handoff.js talk): one for the tab and the frame ──────────────────────────────────── */
 
+/** Every talk() controller a test made: stopped after each test, whatever it asserted (a failed assertion would leave
+    talk()'s 5-second watch running and the file would never end - review R4-TESTS-2, p11's pattern). */
+const CTLS = [];
+const track = (ctl) => { CTLS.push(ctl); return ctl; };
+afterEach(() => { for (const c of CTLS.splice(0)) { try { c.stop(); } catch (e) { /* stopped */ } } });
 const WORD = "Zk3pQ9_x-7LmN2aBcD4e";
 const HERE = "https://portal.example.test";
 function stage(via, origin) {
@@ -404,7 +505,7 @@ test("talk(): ready -> the plan, to the peer's origin only; a renewal answered f
     const file = new Blob(["PDFCACHE1 made up"]);
     let offline = 0;
     const plan = { kind: "file", file, name: "A900 Bid.takeoff", size: file.size, lastModified: 1, number: "A900", updateAvailable: false };
-    const ctl = H.talk(s.peer, WORD, async () => plan, null, (r) => s.said.push(r), () => offline++, s.host);
+    const ctl = track(H.talk(s.peer, WORD, async () => plan, null, (r) => s.said.push(r), () => offline++, s.host));
     // a stranger's ready and a wrong word are ignored: nothing is posted
     await s.emit(ready(s, { source: { postMessage() {} } }));
     await s.emit(ready(s, { origin: origin === HERE ? "https://barajas545.github.io" : HERE }));
@@ -431,8 +532,8 @@ test("talk(): ready -> the plan, to the peer's origin only; a renewal answered f
   // a link: renewed for as long as the app is open, '' when there is none; a req longer than 20 is refused
   const s = stage("frame", HERE);
   const urls = ["https://made-up-my.sharepoint.com/fresh-1", ""];
-  const link = H.talk(s.peer, WORD, async () => ({ kind: "link", url: "https://made-up-my.sharepoint.com/x", name: "B.takeoff", size: 5, lastModified: 0, number: "A1" }),
-    async () => urls.shift(), (r) => s.said.push(r), null, s.host);
+  const link = track(H.talk(s.peer, WORD, async () => ({ kind: "link", url: "https://example-my.sharepoint.com/x", name: "B.takeoff", size: 5, lastModified: 0, number: "A1" }),
+    async () => urls.shift(), (r) => s.said.push(r), null, s.host));
   await s.emit(ready(s));
   await s.emit(ready(s, { data: { type: "ptt-renew", v: 1, nonce: WORD, req: "r1" } }));
   await s.emit(ready(s, { data: { type: "ptt-renew", v: 1, nonce: WORD, req: "r2" } }));
@@ -611,7 +712,7 @@ test("a phone or a tablet opens a plan from a copy on the device: saved first, o
   for (const have of [true, false]) {
     assert.equal(L.afterFetch("space", have), "online", "no room: the newest, online");
     assert.equal(L.afterFetch("unsupported", have), "online");
-    assert.equal(L.afterFetch("forbidden", have), "fail", "refused (prices taken away): nothing opens");
+    assert.equal(L.afterFetch("forbidden", have), "fail", "refused (turned off, the agents account, the project hidden - never prices: D1 / D8): nothing opens");
     assert.equal(L.afterFetch("removed", have), "fail");
   }
   for (const code of ["busy", "gone", "offline", "paused", "changed", "stopped", "busy_here", "not_plan", undefined]) {
@@ -654,7 +755,7 @@ test("the home-screen refusals are lifted on the frame path only: saving, resumi
 
 /* ── the doors of a phone or a tablet: the 📐 menu or the Plans Library, never the Plans Archive ────────────────── */
 
-test("the 📐 button on a phone or a tablet: the menu for the people who see prices, 'Plans are for the people who see prices' for anyone else; a computer's as before", async () => {
+test("the 📐 button on a phone or a tablet: the menu for everyone signed in (D1), 'Plans are not open to this account.' for anyone else; a computer's as before", async () => {
   const P = await import("../site/js/map/plans.js");
   const { menuText } = await import("../site/js/pages/plan-buttons.js");
   const e = { number: "A900", plans: 3 };
@@ -669,14 +770,14 @@ test("the 📐 button on a phone or a tablet: the menu for the people who see pr
   assert.match(menu, /data-plan-menu="A900" aria-haspopup="dialog"/);
   assert.ok(!/github\.io|target=/.test(menu));
   assert.equal(P.planButtonHtml({ number: "A900", plans: 0 }, "icon", false, true), "");
-  assert.equal(P.PRICES_ONLY, "Plans are for the people who see prices: plan files carry prices.");
+  assert.equal(P.PLANS_CLOSED, "Plans are not open to this account.");
   // the menu's words: no Plans Archive at a phone's foot
   const m = menuText("A900", false, false), h = menuText("A900", true, false), n = menuText("A900", true, true);
   assert.match(m.foot, /Plans Archive \(Edge or Chrome on a computer\) ↗/);
   assert.match(m.foot, /#plans=A900/);
   assert.equal(h.foot, '<a href="plans-library.html">Plans Library</a>');
   assert.match(h.lead, /on this device first \(the green bar\)/);
-  assert.deepEqual(n, { lead: P.PRICES_ONLY, foot: "" });
+  assert.deepEqual(n, { lead: P.PLANS_CLOSED, foot: "" });
   const pb = read("js/pages/plan-buttons.js");
   assert.match(pb, /const html = planButtonHtml\(got\[s\.getAttribute\("data-plans"\)\], s\.getAttribute\("data-plans-style"\), menu, hand\);/);
   assert.match(pb, /closest\("\[data-plan-menu\], \[data-plan-none\]"\)/);

@@ -423,8 +423,8 @@ test("a sealed hand-in sending (OD §3.2.8): the time left from its beat ({left}
     Object.assign(u, { send_state: "sending", to_send: 301 });
     st.mode = "off";
     assert.equal(line().code, "uploads_off");
-    Object.assign(st, { mode: "test", mode_codes: ["A267", "A301"] });
-    assert.equal(line().text, "Photo uploads are being tested on A267, A301 - not on for this job yet.");
+    Object.assign(st, { mode: "test", mode_codes: ["A267", "A801"] });
+    assert.equal(line().text, "Photo uploads are being tested on A267, A801 - not on for this job yet.");
     // the disk that holds the PC's outbox not there (OD §3.2.6, review round 1): nothing lost, it waits - while its beat
     // is fresh; an old beat is DCR Desktop not open there
     Object.assign(st, { mode: "on" });

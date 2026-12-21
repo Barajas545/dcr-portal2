@@ -80,8 +80,14 @@
    v10 (adding, removing and bringing back shoots - DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §2, step 2 of the owner's
    request of 2026-11-16): shoots.html's Add a shoot, the Add, Remove and Bring back sheets, the box of the adds waiting
    and their styles and rules (no new file: the page's own changed). A new name, so every installed copy takes them at
-   once. Still only the code: no change, shoot, address or picture is ever kept here. */
-const CACHE = "dcr-portal2-v10";
+   once. Still only the code: no change, shoot, address or picture is ever kept here.
+   v11 (plans for everyone signed in - IM step 5, the owner's decisions D1-D8 of 2026-12-19): the 📐 menu, the Plans
+   Library and the Floor Plans card for every active person but the agents account, prices shown, names as typed;
+   saves back by the upload switch (view-only never); .takeoff and .pdfnotes files on the Files page for everyone who
+   sees the files there; the BOOT-1 words of a takeoff page that never starts (no new file: the modules and the pages
+   changed). A new name, so every installed copy takes them at once (live is v10; v11 was never published). Still only
+   the code: no plan, save or name is ever kept here. */
+const CACHE = "dcr-portal2-v11";
 const PREFIX = "dcr-portal2-";
 // Every page below with every file it loads (its stylesheets and its whole static import graph:
 // tests/core-sw.test.mjs checks it), so the installed app also opens offline from a cold start (a

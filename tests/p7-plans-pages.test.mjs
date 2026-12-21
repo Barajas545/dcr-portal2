@@ -1,6 +1,6 @@
 // The plan buttons and the Floor Plans card (owner decisions 2026-10-26) in the page sources: Search draws a slot
 // beside each project (never inside its link) and fills them with one plans_for call after the results; the project
-// page's header slot; the Takeoffs tab keeps its own link; the home page's card for the people who see prices, in a
+// page's header slot; the Takeoffs tab keeps its own link; the home page's card for everyone signed in (D1), in a
 // new tab; the pages reach the broker only through repo/onedrive.js; nothing new in any security policy (the buttons
 // are navigations); the offline list keeps the new code; the takeoff app's address is written in one place.
 import test from "node:test";
@@ -24,7 +24,7 @@ test("Search: each project's plan slot sits beside its link (never inside it), f
   assert.ok(statics(read("js/pages/search.js")).includes("./plan-buttons.js"));
   assert.match(js, /return it\.projectId == null \? row : '<div class="se-proj">' \+ row \+\s*'<span class="se-plan" data-plans="' \+ esc\(it\.projectId\) \+ '" data-plans-style="icon" data-plans-title="' \+ esc\(it\.title\) \+\s*'" hidden><\/span><\/div>';/);
   assert.match(js, /paintThumbs\(my\);\s*paintPlans\(el\("seResults"\), me, function \(\) \{ return my === seq; \}\);/);
-  // the Plans Library: the saved plans kept up to date while Search is open (people who see prices)
+  // the Plans Library: the saved plans kept up to date while Search is open (everyone signed in: D1)
   assert.match(js, /me = await boot\("search"\);\s*mask = maskFor\(me\);\s*keepPlansFresh\(me\);/);
   // the projects group carries its id (map/search.js)
   assert.match(code(read("js/map/search.js")), /thumbId: p\.id, projectId: p\.id,/);
@@ -47,7 +47,7 @@ test("the project page: the header's slot beside the progress chart (on every ta
   assert.match(tk, /📐 Plans Archive \(takeoff-web\) ↗/);
 });
 
-test("the home page: Floor Plans in Projects for the people who see prices, opening the takeoff app's plans in a new tab", () => {
+test("the home page: Floor Plans in Projects for everyone signed in (D1), opening the takeoff app's plans in a new tab", () => {
   const dash = code(read("js/shell/dashboard.js"));
   // (owner decision Q4, 2026-11-04: on a phone or a tablet the card opens the Plans Library - map/plans.js floorPlansCard;
   // a computer's is the card it always was: tests/p8-takeoff-frame.test.mjs)
@@ -71,10 +71,10 @@ test("the pages reach the broker only through repo/onedrive.js; plan-buttons.js 
   const pb = code(read("js/pages/plan-buttons.js"));
   assert.deepEqual(statics(read("js/pages/plan-buttons.js")).sort(), ["../map/plan-library.js", "../map/plans.js", "../plan-handoff.js", "../repo/onedrive.js"]);
   assert.ok(!/functions\.invoke|\.rpc\(|\.from\(|toast|alert\(|innerText/.test(pb));
-  // the buttons themselves say nothing (the menu, for the people who see prices, says what it does)
+  // the buttons themselves say nothing (the menu, for everyone signed in, says what it does)
   const paint = pb.slice(pb.indexOf("export async function paintPlans"), pb.indexOf("function esc("));
   assert.ok(paint.length > 100 && !/textContent|say\(/.test(paint), "paintPlans says nothing");
-  // the library is a dynamic import, for the people who see prices only
+  // the library is a dynamic import, loaded only when a menu opens
   assert.match(pb, /if \(!lib\) lib = import\("\.\.\/plan-library\.js"\)\.catch\(function \(e\) \{ lib = null; throw e; \}\);/);
   // the menu's rows are redrawn only for this project's plans, and a download's progress changes only its line
   assert.match(pb, /if \(current !== c \|\| !m \|\| !c\.keys\[m\.key\]\) return;/);
@@ -104,18 +104,19 @@ test("the offline list keeps the plan buttons' code (Search, the project page an
   const sw = read("sw.js");
   for (const f of ["js/map/plans.js", "js/pages/plan-buttons.js", "plans-library.html", "js/pages/plans-library.js", "js/plan-library.js",
     "js/plan-library-worker.js", "js/plan-handoff.js", "js/map/plan-library.js", "js/plan-pictures.js"]) assert.ok(sw.includes('"' + f + '"'), f + " is in SHELL");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v10";$/m);         // v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
+  assert.match(sw, /^const CACHE = "dcr-portal2-v11";$/m);         // v11: plans for everyone signed in (IM step 5); v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
 });
 
-test("the Plans Library page: offline sign-in, the people who see prices only, the site's policy plus the OneDrive host, one page module", () => {
+test("the Plans Library page: offline sign-in, everyone signed in (D1), the site's policy plus the OneDrive host, one page module", () => {
   const html = read("plans-library.html");
   const scripts = Array.from(html.matchAll(/<script\b[^>]*>/g)).map((m) => m[0]);
   assert.deepEqual(scripts, ['<script src="js/config.js">',
     '<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" crossorigin="anonymous">',
     '<script type="module" src="js/pages/plans-library.js">']);
   const js = code(read("js/pages/plans-library.js"));
-  assert.match(js, /state\.me = await boot\("", \{ offline: true \}\);\s*const fresh = !!\(window\.DCR2 && window\.DCR2\.offline === false\);\s*if \(!planFilesFor\(state\.me\)\)/);
-  // Sees prices taken away: the plans saved here go, but only on a profile read online (never an old copy of it)
+  assert.match(js, /state\.me = await boot\("", \{ offline: true \}\);\s*const fresh = !!\(window\.DCR2 && window\.DCR2\.offline === false\);\s*if \(!planFilesFor\(state\.me\)\) \{/);
+  // an account plans are no longer open to (turned off, the agents account - never lost prices: D8): the plans saved here
+  // go, but only on a profile read online (never an old copy of it)
   assert.match(js, /if \(fresh && L\.supported\(\) && L\.tracesHere\(L\.owner\(\)\)\) \{ try \{ gone = await L\.purgeOwner\(L\.owner\(\)\); \}/);
   assert.ok(!/functions\.invoke|\.rpc\(|\.from\(|sb\(\)/.test(js), "the data only through the library and repo/");
   // the hand-over: only to the peer's address, only from the peer's window, with its word - ONE conversation for a

@@ -1,5 +1,5 @@
 {
- "about": "Copied from DCR Desktop 2 tools/pglite_check/onedrive_cases.json (the shared answers of migration 20261028000200_onedrive.sql app.onedrive_stem and the OneDrive broker's paths.ts stemOf): a OneDrive name about prices ('priced') or money ('money'), or neither (null) - the owner's word stems (D9, 2026-10-24) where a word starts (the start, or after anything but a letter: a digit too), on the NFKC form in any case. A name with both groups answers 'priced' and has \"money\": true (paths.ts and this site's stems() read the money stem apart: hidden from people with prices but without financials too). Portal 2's site/js/map/onedrive.js stemOf and stems answer the same (tests/p7-onedrive-map.test.mjs). Made-up names only.",
+ "about": "Copied from DCR Desktop 2 tools/pglite_check/onedrive_cases.json, its job numbers made up here (the shared answers of migration 20261028000200_onedrive.sql app.onedrive_stem and the OneDrive broker's paths.ts stemOf): a OneDrive name about prices ('priced') or money ('money'), or neither (null) - the owner's word stems (D9, 2026-10-24) where a word starts (the start, or after anything but a letter: a digit too), on the NFKC form in any case. A name with both groups answers 'priced' and has \"money\": true (paths.ts and this site's stems() read the money stem apart: hidden from people with prices but without financials too). Portal 2's site/js/map/onedrive.js stemOf and stems answer the same (tests/p7-onedrive-map.test.mjs). Made-up names only.",
  "stems": [
   {
    "in": "Estimates",
@@ -59,20 +59,20 @@
    "stem": "priced"
   },
   {
-   "in": "A253-Bid set.pdf",
+   "in": "A753-Bid set.pdf",
    "stem": "priced"
   },
   {
-   "in": "A253_Estimate.pdf",
+   "in": "A753_Estimate.pdf",
    "stem": "priced"
   },
   {
-   "in": "A253Estimate.pdf",
+   "in": "A753Estimate.pdf",
    "stem": "priced",
    "why": "after the project's number: a digit is not a letter"
   },
   {
-   "in": "A305Quote.pdf",
+   "in": "A805Quote.pdf",
    "stem": "priced"
   },
   {
@@ -123,7 +123,7 @@
    "why": "after a digit"
   },
   {
-   "in": "A253Receipt.jpg",
+   "in": "A753Receipt.jpg",
    "stem": "money"
   },
   {
@@ -184,7 +184,7 @@
    "money": true
   },
   {
-   "in": "A253Bid bills.pdf",
+   "in": "A753Bid bills.pdf",
    "stem": "priced",
    "money": true
   },

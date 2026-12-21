@@ -182,7 +182,7 @@ export function sameValue(key, a, b) {
 
 export function fieldDef(key) { return BY_KEY[key] || null; }
 
-/** "A291 — Hillside Residence" */
+/** "A791 — Hillside Residence" */
 export function projectTitle(p) {
   if (!p) return "";
   const n = p.internalIDNumber || p.number || "", nm = p.projectName || p.name || "";
@@ -276,8 +276,8 @@ export function statusForWrite(s) {
   return toNewStatus(s);
 }
 
-/** Natural project-number order: A99 < A291 < A1000; a suffix right after its base
-    (A024 < A024-B < A025; A000 < A000T1 < A001) — app.project_number_sort. */
+/** Natural project-number order: A99 < A791 < A1000; a suffix right after its base
+    (A524 < A524-B < A525; A900 < A900T1 < A901) — app.project_number_sort. */
 export function numberSortKey(number) {
   const s = String(number || "");
   const m = /^([A-Z])([0-9]{1,18})(.*)$/.exec(s);

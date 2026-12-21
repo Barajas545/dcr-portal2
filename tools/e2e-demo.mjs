@@ -175,8 +175,8 @@ async function main() {
           (await p.eval("!!document.querySelector('[data-pkey=\"projectLaborRate\"], [data-key=\"projectLaborRate\"]')")) === PRICES[role]);
         await open(p, "/project.html?id=" + PID + "&tab=files", "!!document.querySelector('#pane-files .pj-crumb')");
         check(role + ": capture bar " + (FILES[role] ? "offered" : "not offered (view only)"), (await p.eval("!!document.getElementById('capPhoto')")) === FILES[role]);
-        await open(p, "/search.html?q=A24", "!!document.querySelector('#seResults .se-item .se-title')");
-        check(role + ": search A24 -> A024 first", /^A024/.test(await p.eval("document.querySelector('#seResults .se-item .se-title').textContent")));
+        await open(p, "/search.html?q=A0", "!!document.querySelector('#seResults .se-item .se-title')");
+        check(role + ": search A0 -> A000 first (the leading zeros need not be typed)", /^A000 — /.test(await p.eval("document.querySelector('#seResults .se-item .se-title').textContent")));
         await open(p, "/logs.html", "document.querySelectorAll('#lgChips .lg-chip').length >= 5");
         await p.goto(base + "/report-journal.html?id=" + PID, 150);
         await p.until("!!document.getElementById('rpSheet') && document.getElementById('rpSheet').innerText.length > 20", 10000);
@@ -505,7 +505,7 @@ async function main() {
           ["signin", null, "/index.html"], ["dashboard", "manager", "/dashboard.html"], ["board", "manager", "/board.html"],
           ["project-overview", "manager", "/project.html?id=" + PID], ["project-log", "manager", "/project.html?id=" + PID + "&tab=log"],
           ["project-journal", "field", "/project.html?id=" + PID + "&tab=journal"], ["project-files", "field", "/project.html?id=" + PID + "&tab=files"],
-          ["capture", "field", "/capture.html"], ["search", "lead", "/search.html?q=A24"],
+          ["capture", "field", "/capture.html"], ["search", "lead", "/search.html?q=524"],
         ];
         for (const device of ["desktop", "phone"]) {
           const s = await newPage(cdp, "shots-" + device, OUT); pages.push(s);

@@ -135,7 +135,9 @@ site/                       published as is
   takeoff/                  the portal's own copy of takeoff-web at one commit (tools/vendor-takeoff.mjs; VERSION.json),
                             shown on phones and tablets by js/plan-frame.js (see "The takeoff app inside the portal")
   js/plan-frame.js          the full-screen frame of the takeoff copy (Close, the page under it held still, its worker first)
-  js/takeoff-stores.js      the takeoff copy's own stores on this site (its drafts, kept copies), purged with lost prices
+  js/takeoff-stores.js      the takeoff copy's own stores on this site (its drafts, kept copies), purged for a person who
+                            may no longer open plans at all (a turned-off account, the broker's 403 with the profile
+                            saying so; never lost prices)
   js/map/plans.js, js/pages/plan-buttons.js  the plan buttons (owner 2026-10-26): takeoff-web's link, the 📐 button, the
                             Floor Plans card's rule (pure); the slots of Search and the project header filled from one
                             plans_for call (see "The plan buttons and the Floor Plans card")
@@ -255,8 +257,15 @@ tools/e2e-p7-plans.mjs      the plan buttons and the Floor Plans card: Search an
                             and an admin, the card per role, the takeoff folder switched off (phone and desk, light and dark);
                             a tablet with the REAL vendored takeoff app in the frame: open, edit, save, sent, copy (4b),
                             the review round's walks - office and desktop saves, an identical re-save, two tabs, Close
-                            during a send, the per-person drafts (4d) - and prices without the upload switch (4c)
+                            during a send, the per-person drafts (4d) - prices without the upload switch (4c), and a
+                            field person and a view-only person opening a plan with no save offered (4d (vi), D1/D4)
 tools/vendor-takeoff.mjs    the takeoff copy at site/takeoff/ from one takeoff-web commit (see "The takeoff app inside the portal")
+tools/e2e-boot1.mjs         a takeoff page that never starts (IM step 5, the v38 re-review's BOOT-1), in the frame: a mixed copy with takeoff-web's own line says OLD_APP at once (--old-app), one without
+                            it NOT_STARTED a few seconds after it loaded (--not-started); a whole copy (--whole) and
+                            site/takeoff/ open as before, also with js/main.js (or a deep module) held back 7 s at the
+                            server: slow, never taken for a page that never started; site/takeoff/'s js/main.js served
+                            marking its first line and then throwing: NOT_STARTED (the mark is never a slow app);
+                            its temp copies: tools/vendor-takeoff.mjs --out (the recipe in the tool's header)
 tools/schema-check-p7-onedrive.mjs  the same modules through DCR Desktop 2's OWN broker (handler.ts with its fake Graph) and
                             the REAL migrations (20261028000200_onedrive): drift, gates, the files row, plans_for once the
                             broker has it (schema-check runs it)
@@ -379,9 +388,10 @@ server is off" (requests and chats wait) and "The office writes to you in the as
 
 The Files tab's OneDrive part (Part 4) is served switched on in the demo (`js/repo/onedrive.js` `LIVE` is off in the
 published file until its go-live): a made-up OneDrive per project (`tools/fake/p7-onedrive.js`) with Floor Plans, Photos,
-Documents and the old portal's copy, names about prices or money and a takeoff (hidden without prices), a program (never
-opened), 40 photos on the sandbox (the list's "Show more"); `lead@` and `manager2@` have "Can upload to OneDrive" (an admin
-always); A305 has no folder yet (Make the folder), A304 only a folder of another name (never a second one), and the test
+Documents and the old portal's copy, names about prices or money (hidden without prices) and plan files (`.takeoff` /
+`.pdfnotes`: shown to everyone, any name - the owner's D3 of 2026-12-19, broad since 2026-12-20 - but a PDF's markup
+file, "<pdf name>.PDFNotes", only to whoever sees its PDF: rule M of 2026-12-20), a program (never opened), 40 photos on the sandbox (the list's "Show more"); `lead@` and `manager2@` have "Can upload to OneDrive" (an admin
+always); A805 has no folder yet (Make the folder), A804 only a folder of another name (never a second one), and the test
 project A000T2 has the admin's OneDrive self-test. `node tools/devserve.mjs --onedrive-off` serves the module as published.
 
 In Claude Code the same server is the `portal2-demo` entry of `.claude/launch.json`.
@@ -720,13 +730,24 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   over only after the broker says the file is not there already (a lost last answer never makes a second copy). The
   broker then records the file's row (storage local, source portal2: DCR Desktop 2 lists it as a file a PC copied there).
   A download is a link made per click and opened at once (a file download: the page stays).
-- **Never shown, never sent.** For people without prices the broker leaves out `.takeoff` / `.pdfnotes`, names about
-  estimates, change orders, quotes, proposals, bids, contracts or money, and names that quote an amount (every name
-  with a money stem also without financials, one about prices too: "Subcontractor Invoices"; a word counts right after
-  a number too: "A253Estimate.pdf") - at every depth, as if missing; the page checks the same rules (`js/map/onedrive.js`)
-  before anything is sent and masks amounts on screen anyway. Uploads take PDFs, pictures, videos, Office files without
-  macros, text and CAD files (a takeoff with prices); never a lock or system file; never into Documents/Items; never a
-  name or folder hidden from the person uploading it. A 503 busy's `Retry-After` is read (the broker exposes it). Programs
+- **Never shown, never sent.** For people without prices the broker leaves out names about estimates, change orders,
+  quotes, proposals, bids, contracts or money, and names that quote an amount (every name with a money stem also
+  without financials, one about prices too: "Subcontractor Invoices"; a word counts right after a number too:
+  "A753Estimate.pdf") - at every depth, as if missing; the page checks the same rules (`js/map/onedrive.js`) before
+  anything is sent and masks amounts on screen anyway. **Plan files are the one exception (the owner's D3 of
+  2026-12-19):** a `.takeoff` or `.pdfnotes` file is shown and uploaded by everyone who sees or uploads files, under
+  its name as typed (`isPlanFile`, `fileNameHidden`) - a money stem in its own name too ("Invoice 4.takeoff": the
+  broad reading, the owner's answer of 2026-12-20); its folders keep every rule. **But a PDF's markup file follows its
+  PDF (rule M, the owner's answer of 2026-12-20: "Markup follows its PDF"):** the old portal saves a PDF's markups
+  beside it as "<pdf name>.PDFNotes" ("Invoice 4.pdf.PDFNotes"; " <n>" before ".PDFNotes" when renamed aside, " (<n>)" when DCR Desktop 2 copies it
+  beside itself, " - Copy" from Windows Explorer) - such a
+  file (`pdfOfMarkup`) is hidden, refused and its name masked as its PDF's would be, so whoever cannot see
+  "Invoice 4.pdf" cannot see its markup either; every other plan file ("Invoice 4.takeoff", "Invoice 4.pdfnotes") keeps
+  any name. The shared cases are DCR Desktop 2's `tools/pglite_check/pdf_markup_cases.json`
+  (`tests/vectors/pdf-markup-cases.json`, a byte copy). Uploads take PDFs,
+  pictures, videos, Office files without macros, text and CAD files and the plan files (`acceptFor()`: the same list
+  for everyone); never a lock or system file; never into Documents/Items; never a name or folder hidden from the person
+  uploading it. A 503 busy's `Retry-After` is read (the broker exposes it). Programs
   and shortcuts are listed but never opened. A file the database will not list (a priced name a price person uploads)
   stays in OneDrive and the page says so.
 - **The security policy.** `project.html` alone adds `https://netorgft10120038-my.sharepoint.com` (the OneDrive host,
@@ -749,15 +770,15 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
 ## The plan buttons and the Floor Plans card (owner 2026-10-26) in short
 
 - **What.** The owner keeps the `.takeoff` files in his OneDrive folder **Projects-Takeoff-Files** (a folder per project
-  whose name starts with the project's number, e.g. "A068 - …"; a suffix number such as A024-B has its own; "Materials
+  whose name starts with the project's number, e.g. "A568 - …"; a suffix number such as A524-B has its own; "Materials
   Catalog" is nobody's), and takeoff-web opens them from each person's own **Plans Archive** on their computer (or the
   plans kept on that device). A project whose takeoff folder holds at least one `.takeoff` file (at any depth) shows
   **📐** beside its Search result and **📐 Plans ↗** in its page's header (beside the progress chart, so on every tab),
   opening `https://barajas545.github.io/takeoff-web/index.html#plans=<number>` in a new tab. **Everyone who can see the
   project sees the button** (the owner's choice: what actually opens is up to the OneDrive sharing of the folder - the
   bytes never pass through the portal or the broker). The Takeoffs tab keeps its own "📐 Plans Archive (takeoff-web) ↗".
-  The home page has a **Floor Plans** card (Projects, after Search) opening takeoff-web's `#plans` in a new tab, for the
-  people who see prices (an admin, or Sees prices).
+  The home page has a **Floor Plans** card (Projects, after Search) opening takeoff-web's `#plans` in a new tab, for
+  everyone signed in but the agents account (the owner's D1 of 2026-12-19: `map/plans.js plansCardFor`).
 - **How.** One more op of the OneDrive broker (DCR Desktop 2's `onedrive`): `plans_for` `{project_ids: [1 to 50 ids]}` ->
   `{projects: {"<id>": {number, plans}}, checked_at}` - the numbers read under the caller's own rules (a project they may
   not see, or a deleted one, is left out) and the count of `.takeoff` files in the project's takeoff folder(s), read with
@@ -802,23 +823,56 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   apart from another's, and `plan` (`map/plans.js planWord`: an opaque 12-character word per plan - its project's
   number, folder and name, never them in the clear; the same for every version) so one plan copied into two lots'
   folders - the same name, the same bytes - never shares a draft (contract addendum 4 E4; the app's draft key is
-  `<name>|<size>|@<who>|#<plan>`). The frame registers the copy's worker and waits for it before loading (else the app
-  reloads itself under the portal's worker and loses the word).
+  `<name>|<size>|@<who>|#<plan>`); the plan's name is the broker's, as typed (the owner's D2 of 2026-12-19). `who` is
+  the word of the person who opened the plan, read before anything else is awaited (review R6-SD-3). The frame
+  registers the copy's worker and waits for it before loading (else the app reloads itself under the portal's worker
+  and loses the word).
 - **Close** asks first while the app has unsaved changes (always the danger question, with any save in flight said
   after it), then has the app keep its draft (`TakeoffApp.saveDraftNow`, at most 3 s) before the frame goes. The
   portal's own dialog host is never made inert, so the question always takes taps.
 - **Open on a phone or a tablet** puts the plan on the device first (the Plans Library's download, its green bar), then
   hands it over as a file; no room: it opens online and says so (and that a Save of a big plan may not work from
   there). The doors that led to the Plans Archive (📐, the menu's
-  foot, Floor Plans, the Takeoffs tab) lead to the 📐 menu or the Plans Library there; people without prices are told
-  "Plans are for the people who see prices".
+  foot, Floor Plans, the Takeoffs tab) lead to the 📐 menu or the Plans Library there; a profile the gate leaves out
+  (the agents account, a turned-off person) is told "Plans are not open to this account.".
 - **Tests.** `tests/p8-takeoff-frame.test.mjs`; `tools/e2e-p7-plans.mjs` 4b walks a tablet through it in headless Chrome.
+- **Plans for everyone (IM step 5; the owner's D1-D8 of 2026-12-19).** Plans and takeoffs open for everyone signed in,
+  prices shown - the 📐 menu, the Plans Library, the home page's Floor Plans card and the frame: an admin, a manager, a
+  lead, an accountant, a field person and a view-only person (who opens and looks, and never saves); never the agents
+  account, never a turned-off person (`map/plans.js planFilesFor` / `plansCardFor`). Plan names are shown as typed
+  everywhere (D2). Copies out are for everyone (D4): with no `canSave` the app's own Save goes to the share sheet or a
+  download. Saving back follows "Can upload to OneDrive" (D5; below). The other money pages keep Sees prices / Sees
+  financials as before (D6). `site/takeoff/` is the vendored takeoff-web 99bffdb (v38, the owner's OK of 2026-12-20)
+  and the hand-over is exactly what it knows (v37's too: takeoff-web's js/core/portal-handoff.js is byte-identical):
+  `ptt-open` carries no `prices`, `keepOnly` or `features` (D7). The device's plans are purged only
+  for a person who may no longer open plans at all - a turned-off account, the broker's 403 once a fresh read of the
+  profile says so (an older broker's 403 for lost prices purges nothing: review R1-FLOW-1) - never on lost prices (D8).
+  Tests: `tests/p11-plans-all.test.mjs` (the role x device x project table, the posted `ptt-open` compared whole, the
+  Files and Search rules, the purge, BOOT-1); `tools/e2e-p7-plans.mjs` 4d (vi) opens a plan as a field person and a
+  view-only person on a tablet in the real app.
+  A page that never starts (the v38 re-review's BOOT-1: a newer `main.js` beside an older worker's cached module does
+  not link) is found by talk() looking at the frame's page until its ptt-ready (`plan-handoff.js bootLook`):
+  takeoff-web's own line (`#oldAppLine`, its `js/ui-mode-boot.js` from v38 - the vendored copy's) is `old_app` at
+  once, its page loaded without `TakeoffApp` is `not_started` ("The takeoff app did not start on this device. Open the
+  plan again. ...") 3 s later - never the 90 s wait and its offline words. A working page is never idle there: p11
+  holds that main.js sets `TakeoffApp` at its top level and that its module graph has no top-level await (Node's own
+  check, `ERR_REQUIRE_ASYNC_MODULE`, with none of the copy's code run), for `site/takeoff/` and a later candidate copy
+  named by `DCR2_TAKEOFF_CANDIDATE` (both must also carry v38's first-line mark and `#oldAppLine`: the vendored
+  99bffdb does). v38's first-line mark (`window.__pttMainStarted`) is not read: main.js sets it and `TakeoffApp` in
+  one run, and the frame's page shares the portal's event loop, so on a loaded page the mark without `TakeoffApp` is a
+  main.js that threw - `not_started` as well, never a slow app (the v38 review's BOOT-1, 2026-12-20).
+  `tools/e2e-boot1.mjs --old-app <dir> --not-started <dir> --whole <dir>` shows both on mixed temp copies (made by
+  `tools/vendor-takeoff.mjs --out`: `--old-app` a v38 copy whose `js/ui/reports.js` lacks the export
+  `openReportCenter`; `--not-started` the same with the v37 copy's (af87978) `js/ui-mode-boot.js`; `--whole` a v38
+  copy as vendored - the recipe is in the tool's header), a `main.js` that marks its first line and then throws, and
+  slow pages that are not taken for either.
 
 ## Saving a plan back from a phone or a tablet (owner 2026-11-04, iPad package P4) in short
 
 - **Who and when.** A plan opened in the frame from the Plans Library (as a file) is offered a save back (`canSave` in
-  `ptt-open`) to an admin, or a person with Sees prices AND "Can upload to OneDrive" (`map/plans.js canSaveBack`; the
-  broker asks the same) - and only while the plan's record says the broker takes it: `saveBack`, the latest
+  `ptt-open`) to an admin, or a manager, accountant, lead or field person with "Can upload to OneDrive", prices or not
+  (the owner's D5 of 2026-12-19: `map/plans.js canSaveBack`; the broker asks the switch alone) - never a view-only
+  person, the agents account or a turned-off person - and only while the plan's record says the broker takes it: `saveBack`, the latest
   `plans_list` / `plan_link` answer's `save_back` (contract addendum 3 D1), kept on the record (offline: the last one
   known). That is the broker's own switch, `ONEDRIVE_PLAN_SAVE` (off by default; `only:<DCR number>,...`; `all`): an
   older broker never says `save_back`, so nothing is offered. `PLAN_SAVE_BACK` in `map/plans.js` stays the portal's own
@@ -944,7 +998,7 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   mark) is the broker's answer, so a 504 `{error: "Gateway Timeout"}` waits the broker's longest run like any other.
 - **Limits** (listed under the program's stopping rule, contract addendum 6 H5; DCR Desktop 2's `docs/ONEDRIVE.md` 18c
   lists the broker's):
-  - The takeoff app's own words (takeoff-web af87978, `js/core/save-route.js` portalNewsWords) are a little stronger
+  - The takeoff app's own words (takeoff-web 99bffdb, `js/core/save-route.js` portalNewsWords) are a little stronger
     or weaker than what the portal knows in three cases. "checking" says "Your save of <plan> is in OneDrive and is being
     checked against office saves" also while the broker waits for OneDrive's hash of a version that only has the save's
     size. "failed" says "the portal's Plans Library sends it again" also for a failure that waits for the person's
@@ -999,7 +1053,9 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   `dcr2-plan-rd:<file>|<word>` other windows see), and goes once the frame closes when no record names it (no week's
   grace on this route: the frame is followed exactly, so plan-sized copies never pile up).
 - **Rows.** The Plans Library and the 📐 menu say Saved on this iPad / Sending 45% / Sent / Saved as a separate file /
-  Not sent — tap to retry, with Send now / Retry. A purge on lost prices takes the saves waiting here too, and - for a
+  Not sent — tap to retry, with Send now / Retry (only for a person who may save back; anyone else's row says why it is
+  not sent). A purge (a person who may no longer open plans at all - never lost prices, D8) takes the saves waiting here
+  too, and - for a
   person who opened the takeoff app in the frame here - on this site the takeoff app's own drafts (`ptt-drafts`) and
   kept copies (`plans-kept`) - also for a person with plans here when stores that only `/takeoff/` opened as a page of
   its own writes are on this site (`ptt.keptPlans.v1`, `plans-kept`, `ptt-plans-archive`); never for a person with no
@@ -1051,7 +1107,7 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   while the first's waits, Close while dirty during a send keeps the draft (offered again on reopening), and a second
   price person on the same tablet is not offered the first's draft, and the refused second tab's work is offered back
   on reopening as an earlier version's; 4e: the broker's switch off (no Save to OneDrive offered: the share sheet) and
-  `only:A267` (offered on A267's plans, never A024's), OneDrive ignoring the deferral with an office save during the
+  `only:A267` (offered on A267's plans, never A524's), OneDrive ignoring the deferral with an office save during the
   upload (the office save stays the plan, the work a copy in the copy words), the PUT refused (the POST commits it),
   both refused (a copy in neutral words) and an office save between the POST commit's own walk and its POST with its
   If-Match ignored (put back, a copy in the copy words); 4f: a save the iPad cannot hash waits with no session and goes

@@ -111,15 +111,15 @@ test("toRow / problem / diffRow: the M2 rules said first; a leave day carries no
 
 test("the project picker: active jobs first, then the rest newest first; resolved by number, exact text or a unique start", () => {
   const P = (id, number, name, status, addr) => ({ id, internalIDNumber: number, projectName: name, status, projectAddress: addr || null, projectCity: null });
-  const opts = m.pickerOptions([P(1, "A100", "Old Barn", "completed"), P(2, "A267", "Sandbox Residence", "in_progress", "1 Test Way"),
-    P(3, "A301", "Hill ADU", "approved"), P(4, "A024-B", "Deck", "closed"), Object.assign(P(5, "A999", "Gone", "in_progress"), { deletedAt: "x" })]);
-  assert.deepEqual(opts.map((o) => o.number), ["A301", "A267", "A100", "A024-B"]);
-  assert.equal(opts[1].value, "A267 — Sandbox Residence · 1 Test Way");
-  assert.equal(m.resolveProject("A267 — Sandbox Residence · 1 Test Way", opts), 2);
+  const opts = m.pickerOptions([P(1, "A600", "Old Barn", "completed"), P(2, "A267", "Sandbox Residence", "in_progress", "0000 Test Way"),
+    P(3, "A801", "Hill ADU", "approved"), P(4, "A524-B", "Deck", "closed"), Object.assign(P(5, "A999", "Gone", "in_progress"), { deletedAt: "x" })]);
+  assert.deepEqual(opts.map((o) => o.number), ["A801", "A267", "A600", "A524-B"]);
+  assert.equal(opts[1].value, "A267 — Sandbox Residence · 0000 Test Way");
+  assert.equal(m.resolveProject("A267 — Sandbox Residence · 0000 Test Way", opts), 2);
   assert.equal(m.resolveProject("a267", opts), 2);
-  assert.equal(m.resolveProject("A024-B whatever", opts), 4);
+  assert.equal(m.resolveProject("A524-B whatever", opts), 4);
   assert.equal(m.resolveProject("hill", opts), 3, "the one option holding the text");
-  assert.equal(m.resolveProject("1 test way", opts), 2, "an address");
+  assert.equal(m.resolveProject("0000 test way", opts), 2, "an address");
   assert.equal(m.resolveProject("A", opts), null, "ambiguous");
   assert.equal(m.resolveProject("", opts), null);
 });
@@ -268,11 +268,11 @@ test("the PDF: one sheet per day and job, the week of any date, the file name, t
   const E = (id, date, hours, kind, label, extra) => Object.assign({ id, employeeId: 7, employeeName: "Robin Example", date, hours, kind: kind || "work",
     leave: !!kind && kind !== "work", dayType: kind === "vacation" ? "Vacation" : "Worked", projectLabel: label || "A267 — Sandbox", work: "", start1: "07:00", end1: "11:00",
     start2: "12:00", end2: "16:00" }, extra || {});
-  const list = [E(1, "2026-10-19", 8), E(2, "2026-10-19", 2, "work", "A300 — Barn"), E(3, "2026-10-20", 8, "vacation", "Vacation"), E(4, "2026-10-26", 8)];
+  const list = [E(1, "2026-10-19", 8), E(2, "2026-10-19", 2, "work", "A800 — Barn"), E(3, "2026-10-20", 8, "vacation", "Vacation"), E(4, "2026-10-26", 8)];
   const day = m.pdfSheets(list, "day", "2026-10-19");
-  assert.deepEqual(day.map((s) => [s.dateKey, s.job, s.rows.length]), [["2026-10-19", "A267 — Sandbox", 1], ["2026-10-19", "A300 — Barn", 1]]);
+  assert.deepEqual(day.map((s) => [s.dateKey, s.job, s.rows.length]), [["2026-10-19", "A267 — Sandbox", 1], ["2026-10-19", "A800 — Barn", 1]]);
   const week = m.pdfSheets(list, "week", "2026-10-21");
-  assert.deepEqual(week.map((s) => s.job), ["A267 — Sandbox", "A300 — Barn", "Vacation"], "Saturday to Friday around the date");
+  assert.deepEqual(week.map((s) => s.job), ["A267 — Sandbox", "A800 — Barn", "Vacation"], "Saturday to Friday around the date");
   assert.equal(m.pdfFileName("Robin O'Example", "week", "2026-10-21"), "Timesheet-Robin-O-Example-Week-2026-10-17.pdf");
   assert.equal(m.pdfFileName("Robin Example", "day", "2026-10-19"), "Timesheet-Robin-Example-2026-10-19.pdf");
   const b = m.pdfBody({ dateKey: "2026-10-19", rows: [E(1, "2026-10-19", 8, "work", null, { work: "Walls" })] });

@@ -422,7 +422,7 @@ test("switching the Activity view while one is loading leaves no working line be
 /* ── WhatsApp on the DCR server computer ──────────────────────────────── */
 
 const WA_REPLIES = { rows: [
-  { sid: "wa:7:1", at: "2026-10-12T16:42:04+00:00", from: `Ana T ${EVIL}`, person: "", channel: "wadesktop", body: `8 hrs A081 ${EVIL}`,
+  { sid: "wa:7:1", at: "2026-10-12T16:42:04+00:00", from: `Ana T ${EVIL}`, person: "", channel: "wadesktop", body: `8 hrs A581 ${EVIL}`,
     result: "unknown WhatsApp name — not answered", reply: "", subject: "", learn: true, suggest: "Luis Fakeman" },
   { sid: "wa:8:1", at: "2026-10-12T16:40:04+00:00", from: "+18055550101", person: "Luis Fakeman", channel: "wadesktop", body: "ok", result: "", reply: "",
     subject: "", learn: false }],
@@ -449,7 +449,7 @@ test("This is…: people with a phone, the server's likely one picked, then the 
   const m = page.modals[0];
   assert.equal(m.title, "This is…");
   assert.match(m.message, /A WhatsApp message came from “Ana T <img src=x onerror=alert\(1\)>”/);
-  assert.match(m.message, /They wrote: 8 hrs A081/);
+  assert.match(m.message, /They wrote: 8 hrs A581/);
   assert.equal(m.fields[0].type, "select");
   assert.equal(m.fields[0].value, "Luis Fakeman", "the server's suggestion first");
   assert.deepEqual(plain(m.fields[0].options.map((o) => o.value)), ["", "Luis Fakeman", `Sam ${EVIL}`]);

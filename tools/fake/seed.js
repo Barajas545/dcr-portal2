@@ -1,9 +1,9 @@
 /* DCR Portal 2 — DEMO MODE ONLY: made-up data for the in-memory database.
 
    Everything here is invented: people (@demo.test), clients (@example.com, 555-01xx phone numbers),
-   streets and towns. No real client, name, address, amount or password. Project numbers follow the
-   real pattern (A000…A296 imported from the old portal with legacy ids, suffixed numbers such as
-   A024-B … A024-G, A056-AB, A000T1 and A004-B, then A300… made in DCR Desktop 2), and A267 is the
+   streets and towns. No real client, name, address, amount or password. Project numbers are made up
+   in the real pattern (A000 and A501…A796 imported from the old portal with legacy ids, suffixed numbers
+   such as A524-B … A524-G, A556-AB, A000T1 and A504-B, then A800… made in DCR Desktop 2), and A267 is the
    sandbox project, as in both systems.
 
    Deterministic for a given company day: the same ids every time the page loads, so the demo's
@@ -132,7 +132,7 @@
     const staff = [P.admin, P.manager, P.manager_prices, P.lead, P.field, P.accountant];
 
     out.settings.push(Object.assign({ id: 1, company_name: "DCR Framing LLC", address: null, phone: null, email: null, license: null,
-      tax_rate: 8, next_project_number: 306, invoice_terms: null, agents_checks_enabled: false }, audit(iso(now.getTime() - 400 * 86400000))));
+      tax_rate: 8, next_project_number: 806, invoice_terms: null, agents_checks_enabled: false }, audit(iso(now.getTime() - 400 * 86400000))));
     out.settings_prices.push(Object.assign({ id: 1, default_labor_rate: 110, local_labor_rate: 90, out_of_area_labor_rate: 110 },
       audit(iso(now.getTime() - 400 * 86400000))));
 
@@ -150,10 +150,12 @@
 
     // projects
     const numbers = [];
-    for (let i = 0; i <= 296; i++) numbers.push({ n: "A" + String(i).padStart(3, "0"), legacy: true, i });
-    ["B", "C", "D", "E", "F", "G"].forEach((s) => numbers.push({ n: "A024-" + s, legacy: true, i: 24 }));
-    numbers.push({ n: "A056-AB", legacy: true, i: 56 }, { n: "A000T1", legacy: true, i: 0 }, { n: "A004-B", legacy: true, i: 4 });
-    for (let i = 300; i <= 305; i++) numbers.push({ n: "A" + i, legacy: false, i });
+    // made up: 1…296 read as A501…A796 (the sandbox A267 and A000 as they are), 300…305 as A800…A805
+    const made = (i) => "A" + (i === 0 ? "000" : i === 267 ? "267" : String(i + 500));
+    for (let i = 0; i <= 296; i++) numbers.push({ n: made(i), legacy: true, i });
+    ["B", "C", "D", "E", "F", "G"].forEach((s) => numbers.push({ n: "A524-" + s, legacy: true, i: 24 }));
+    numbers.push({ n: "A556-AB", legacy: true, i: 56 }, { n: "A000T1", legacy: true, i: 0 }, { n: "A504-B", legacy: true, i: 4 });
+    for (let i = 300; i <= 305; i++) numbers.push({ n: made(i), legacy: false, i });
     let legacyId = 1000, logLegacy = 50000;
 
     const statusFor = (x) => {

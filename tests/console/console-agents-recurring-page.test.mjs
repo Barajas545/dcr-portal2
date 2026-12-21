@@ -15,7 +15,7 @@ import { openConsole, onlineStatus, statusApi, scan, EVIL, esc, plain } from "./
 
 const AID = "ab12cd34ef56";
 const CRIS = "Corey Banks";
-const A074 = { id: "301", code: "A074", label: "A074 — DCR Office" };
+const A574 = { id: "301", code: "A574", label: "A574 — DCR Office" };
 const RC_METHODS = ["recurring.history", "recurring.run_now", "recurring.mark_done", "recurring.preview_info", "recurring.projects"];
 const METHODS = ["agents.list", "agents.form", "agents.get", "agents.new", "agents.check", "agents.save", "agents.toggle", "agents.duplicate",
   "agents.delete", "agents.preview", "agents.run_now", "dashboard.first_run", "dashboard.approve", "dashboard.status", ...RC_METHODS];
@@ -39,7 +39,7 @@ function steps() {
 function rcfg(over = {}) {
   return {
     version: 1,
-    task: { title: `Send the project report ${EVIL}`, description: `This week's report ({{weekText}}) ${EVIL}`, assignee: CRIS, project: { ...A074 },
+    task: { title: `Send the project report ${EVIL}`, description: `This week's report ({{weekText}}) ${EVIL}`, assignee: CRIS, project: { ...A574 },
       category: "Office Work", priority: "Medium", due: "07:00", early_ok: true, ...(over.task || {}) },
     repeat: { every: "weekly", interval: 1, weekdays: [0], month_day: 1, nth: 1, weekday: 0, start: "2026-10-05", skip_dates: ["2026-12-21"], ...(over.repeat || {}) },
     steps: over.steps || steps(),
@@ -116,8 +116,8 @@ function hist(over = {}) {
     ...over,
   };
 }
-const PROJECTS = { projects: [{ ...A074, status: "Active", active: true }, { id: "11", code: "A081", label: `A081 — House ${EVIL}`, status: "In Progress", active: true },
-  { id: "9", code: "A052", label: "A052 — Garage", status: "Completed", active: false }], default: "301" };
+const PROJECTS = { projects: [{ ...A574, status: "Active", active: true }, { id: "11", code: "A581", label: `A581 — House ${EVIL}`, status: "In Progress", active: true },
+  { id: "9", code: "A552", label: "A552 — Garage", status: "Completed", active: false }], default: "301" };
 
 function stubs(answers) {
   const calls = [];
@@ -192,7 +192,7 @@ test("a recurring task opens on its own pane: What, Recurring task, Rules — no
   assert.deepEqual(of("recurring.history").map((c) => c.args), [{ agent_id: AID, limit: 12 }]);
   assert.equal(h.$("ae-rc-project").value, "301", "the saved project stays picked");
   assert.match(h.$("ae-rc-projnote").textContent, /^3 projects from the portal, 2 active\.$/);
-  assert.ok(h.view().querySelectorAll("#ae-rc-project option").map((o) => o.textContent).includes("A052 — Garage (Completed)"));
+  assert.ok(h.view().querySelectorAll("#ae-rc-project option").map((o) => o.textContent).includes("A552 — Garage (Completed)"));
   assert.equal(h.C._agents.state().dirty, false, "opening is not an edit");
 });
 
@@ -202,7 +202,7 @@ test("collect gives back exactly the closed shape: the recurring settings, dry r
     id: AID, name: `Monday ${EVIL}`, feed: "recurring", enabled: true, rules: { dry_run: false, first_run_reviewed: true },
     recurring: {
       version: 1,
-      task: { title: `Send the project report ${EVIL}`, description: `This week's report ({{weekText}}) ${EVIL}`, assignee: CRIS, project: A074,
+      task: { title: `Send the project report ${EVIL}`, description: `This week's report ({{weekText}}) ${EVIL}`, assignee: CRIS, project: A574,
         category: "Office Work", priority: "Medium", due: "07:00", early_ok: true },
       repeat: { every: "weekly", interval: 1, weekdays: [0], month_day: 1, nth: 1, weekday: 0, start: "2026-10-05", skip_dates: ["2026-12-21"] },
       steps: steps(),
@@ -245,7 +245,7 @@ test("'asked for these times' ticked with no name yet (the template) stays ticke
   assert.equal(h.$("ae-rc-early").checked, false);
 });
 
-test("a new agent from no saved project gets A074 picked when the list loads; Load projects tries again after a failure", async () => {
+test("a new agent from no saved project gets A574 picked when the list loads; Load projects tries again after a failure", async () => {
   let fail = true;
   const { h, of } = await open(`#/agents/edit/${AID}`, base({
     "agents.get": { agent: ragent({ recurring: rcfg({ task: { project: { id: "", code: "", label: "" } } }) }), rev: "r1", form: rform() },
@@ -258,9 +258,22 @@ test("a new agent from no saved project gets A074 picked when the list loads; Lo
   await h.settle(10);
   assert.equal(of("recurring.projects").length, 2);
   assert.equal(h.$("ae-rc-project").value, "301");
-  assert.match(h.$("ae-rc-projnote").textContent, /A074 DCR Office is picked — office tasks live there\.$/);
-  assert.deepEqual(plain(h.C._agents.collect()).recurring.task.project, A074);
+  assert.match(h.$("ae-rc-projnote").textContent, /A574 DCR Office is picked — office tasks live there\.$/);
+  assert.deepEqual(plain(h.C._agents.collect()).recurring.task.project, A574);
   assert.equal(h.C._agents.state().dirty, true, "a pick the admin did not make is still a change to save");
+  assert.deepEqual(scan(h.view()), []);
+});
+
+test("the server's default project without a number of its own is still picked; the note names no number", async () => {
+  const office = { id: "301", code: "", label: "DCR Office" };
+  const { h } = await open(`#/agents/edit/${AID}`, base({
+    "agents.get": { agent: ragent({ recurring: rcfg({ task: { project: { id: "", code: "", label: "" } } }) }), rev: "r1", form: rform() },
+    "recurring.projects": { projects: [{ ...office, status: "Active", active: true }, PROJECTS.projects[2]], default: "301" },
+  }));
+  assert.equal(h.$("ae-rc-project").value, "301");
+  assert.equal(h.$("ae-rc-projnote").textContent, "2 projects from the portal, 1 active. DCR Office is picked — office tasks live there.");
+  assert.deepEqual(plain(h.C._agents.collect()).recurring.task.project, office);
+  assert.equal(h.C._agents.state().dirty, true);
   assert.deepEqual(scan(h.view()), []);
 });
 
@@ -349,7 +362,7 @@ test("Save sends the recurring shape with the rev it was opened at; the server's
 /* ── the useful information ───────────────────────────────────────────── */
 
 test("Preview the useful information writes it from the settings on the screen, escaped — nothing is saved or sent", async () => {
-  let answer = { text: `Projects in progress (2):\n- A081 House ${EVIL}`, source: "digest", why: `no Claude key on the DCR server computer ${EVIL}`,
+  let answer = { text: `Projects in progress (2):\n- A581 House ${EVIL}`, source: "digest", why: `no Claude key on the DCR server computer ${EVIL}`,
     notes: [], sources: ["Active projects and their status"], day: "2026-10-12" };
   const { h, of } = await open(`#/agents/edit/${AID}`, base({ "recurring.preview_info": () => answer }));
   await h.click("ae-rc-src-hours");
@@ -359,15 +372,15 @@ test("Preview the useful information writes it from the settings on the screen, 
   assert.deepEqual(args, { agent: plain(h.C._agents.collect()) }, "the unsaved editor state");
   assert.equal(args.agent.recurring.info.sources.includes("hours"), false);
   const box = h.$("ae-rc-info");
-  assert.equal(box.querySelector(".ca-rc-text").textContent, `Projects in progress (2):\n- A081 House ${EVIL}`);
+  assert.equal(box.querySelector(".ca-rc-text").textContent, `Projects in progress (2):\n- A581 House ${EVIL}`);
   assert.match(box.querySelector(".ca-rc-prevnote").textContent, /^The plain summary, as it would go on Mon, Oct 12 — Claude did not write it: no Claude key/);
   assert.match(box.textContent, /From: Active projects and their status/);
   assert.deepEqual(scan(box), []);
-  answer = { text: "Draft report", source: "claude", why: "", notes: [`A090 is new ${EVIL}`], sources: [], day: "2026-10-12" };
+  answer = { text: "Draft report", source: "claude", why: "", notes: [`A590 is new ${EVIL}`], sources: [], day: "2026-10-12" };
   await h.click("ae-rc-preview");
   await h.settle(10);
   assert.match(box.textContent, /^Written by Claude, as it would go on Mon, Oct 12\. Nothing was saved or sent\./);
-  assert.match(box.textContent, /Claude's notes: A090 is new/);
+  assert.match(box.textContent, /Claude's notes: A590 is new/);
   assert.equal(of("agents.save").length, 0);
   answer = refused("Fix first: give the task a title");
   await h.click("ae-rc-preview");
@@ -481,7 +494,7 @@ test("New agent lists the templates after the feeds; a template opens through ag
   assert.equal(two.of("recurring.history").length, 0, "nothing to read before it is saved");
   assert.match(two.h.$("ae-rc-history").textContent, /Save the agent first/);
   assert.equal(two.h.$("ae-run"), null);
-  assert.equal(two.h.$("ae-rc-project").value, "301", "A074 picked once the list loads");
+  assert.equal(two.h.$("ae-rc-project").value, "301", "A574 picked once the list loads");
   assert.equal(two.h.$("ae-rc-earlyword").textContent, "The assignee asked for these times — the phone may buzz from 5:00 am");
 });
 

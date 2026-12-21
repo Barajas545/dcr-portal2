@@ -1,6 +1,6 @@
 // The scrub rule of text written for everybody (site/js/scrub-money.js) against the shared vectors: the old portal's
 // scrubMoney, which DCR Desktop 2's database keeps as app.scrub_money (tests/vectors/scrub-money.json is DCR Desktop 2's
-// own copy of the vectors, computed by the old code; see its "source" field).
+// copy of the vectors, computed by the old code - see its "source" field - except that its job numbers are made up here).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

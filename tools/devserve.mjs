@@ -11,6 +11,10 @@
    The Files tab's OneDrive part (site/js/repo/onedrive.js LIVE, off until its go-live) is served switched ON in demo mode
    (tools/fake/p7-onedrive.js answers it: nothing reaches Microsoft); --onedrive-off serves the module as published.
 
+   TAKEOFF_DIR=<a folder> (read at each request) serves /takeoff/ from that folder instead of site/takeoff/ - a
+   candidate vendored by tools/vendor-takeoff.mjs --out into a temp folder, or a made-up page (tools/e2e-boot1.mjs);
+   site/takeoff/ itself is never touched.
+
    Binds to 127.0.0.1 only. PORT / DCR2_DEV_PORT override the port; --no-demo serves site/ untouched
    (it would then talk to the real project: do not sign in with real accounts from here). */
 import { createServer } from "node:http";
@@ -63,6 +67,11 @@ export function onedriveLive(src) {
   return String(src).replace(/export const LIVE = false;/, "export const LIVE = true;   // (demo server: tools/fake/p7-onedrive.js answers)");
 }
 
+/** The folder /takeoff/ is served from: TAKEOFF_DIR (a temp vendored candidate), else site/takeoff/. */
+export function takeoffDir() {
+  return process.env.TAKEOFF_DIR ? resolve(process.env.TAKEOFF_DIR) : resolve(SITE, "takeoff");
+}
+
 /** A path of the vendored takeoff app (site/takeoff/): served untouched, demo or not. */
 export function isVendored(path) {
   return String(path).indexOf("/takeoff/") === 0;
@@ -108,8 +117,10 @@ export function startServer(port = PORT) {
       }
       if (path === "/__dev/health") return send(res, 200, JSON.stringify({ ok: true, demo: DEMO }), TYPES[".json"]);
       if (path.endsWith("/")) path += "index.html";
-      const file = normalize(join(SITE, path));
-      if (file !== SITE && !file.startsWith(SITE + sep)) return send(res, 403, "outside the site");
+      // /takeoff/ from TAKEOFF_DIR when set (a candidate copy), never outside it
+      const base = isVendored(path) && process.env.TAKEOFF_DIR ? takeoffDir() : SITE;
+      const file = isVendored(path) && process.env.TAKEOFF_DIR ? normalize(join(base, path.slice("/takeoff/".length))) : normalize(join(SITE, path));
+      if (file !== base && !file.startsWith(base + sep)) return send(res, 403, "outside the site");
       let st;
       try { st = await stat(file); } catch (e) { return send(res, 404, "Not found: " + path); }
       if (st.isDirectory()) return send(res, 302, "", "text/plain", { location: path.replace(/\/?$/, "/") });

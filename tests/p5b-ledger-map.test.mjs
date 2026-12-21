@@ -13,7 +13,7 @@ import * as P from "../site/js/map/payments.js";
 const ROSTER = [{ id: 1, full_name: "Alex Juniper", active: true }, { id: 2, full_name: "Blair Sycamore", active: true },
   { id: 3, full_name: "Devon Madrone", active: true }, { id: 4, full_name: "Devon Ashgrove", active: true }];
 const EMPLOYEES = Object.fromEntries(ROSTER.map((e) => [String(e.id), e]));
-const PROJECTS = { 7: { id: 7, number: "A101", name: "Made-up Barn" }, 8: { id: 8, number: "A102", name: "Made-up Deck" } };
+const PROJECTS = { 7: { id: 7, number: "A601", name: "Made-up Barn" }, 8: { id: 8, number: "A602", name: "Made-up Deck" } };
 const ctx = { projects: PROJECTS, employees: EMPLOYEES, receipts: { 3: [{ id: 90, name: "r.jpg" }] }, nameOf: (u) => (u === "u1" ? "Casey Accounts" : "") };
 let nextId = 0;
 const cost = (f) => L.toLedgerRow(Object.assign({ id: ++nextId, project_id: 7, cost_date: "2026-10-10", kind: "material", amount: 0, version: 1 }, f), ctx);
@@ -21,10 +21,10 @@ const cost = (f) => L.toLedgerRow(Object.assign({ id: ++nextId, project_id: 7, c
 test("review fix: the Payments tab's invoice figures are DCR Desktop 2's (inv_logic.figures / status_of): drafts apart, only a sent invoice overdue, an overpaid one not owed back - and the ledger's Billed out agrees", () => {
   const T = "2026-10-21";
   const rows = [
-    { id: 1, number: "A101-01", status: "sent", invoice_date: "2026-09-20", due_date: "2026-10-05", invoice_lines: [{ amount: 10000 }], client_payments: [{ amount: 4000, paid_date: "2026-10-01" }] },
-    { id: 2, number: "A101-02", status: "draft", invoice_date: "2026-10-01", due_date: "2026-10-10", invoice_lines: [{ amount: 5000 }], client_payments: [] },
-    { id: 3, number: "A101-03", status: "paid", invoice_date: "2026-10-02", due_date: "2026-10-30", invoice_lines: [{ amount: 2000 }], client_payments: [{ amount: 2500, paid_date: "2026-10-03" }] },
-    { id: 4, number: "A101-04", status: "void", invoice_date: "2026-10-03", invoice_lines: [{ amount: 777 }], client_payments: [] },
+    { id: 1, number: "A601-01", status: "sent", invoice_date: "2026-09-20", due_date: "2026-10-05", invoice_lines: [{ amount: 10000 }], client_payments: [{ amount: 4000, paid_date: "2026-10-01" }] },
+    { id: 2, number: "A601-02", status: "draft", invoice_date: "2026-10-01", due_date: "2026-10-10", invoice_lines: [{ amount: 5000 }], client_payments: [] },
+    { id: 3, number: "A601-03", status: "paid", invoice_date: "2026-10-02", due_date: "2026-10-30", invoice_lines: [{ amount: 2000 }], client_payments: [{ amount: 2500, paid_date: "2026-10-03" }] },
+    { id: 4, number: "A601-04", status: "void", invoice_date: "2026-10-03", invoice_lines: [{ amount: 777 }], client_payments: [] },
   ];
   const ivs = rows.map((r) => P.decorateInvoice(r, T));
   assert.deepEqual(ivs.map((i) => [i.statusText, i.overdue]), [["Sent", true], ["Draft", false], ["Paid", false], ["Void", false]],
@@ -99,7 +99,7 @@ test("one row: project label, kind columns, receipts, who tagged it, the estimat
   const r = L.toLedgerRow({ id: 3, project_id: 7, cost_date: "2026-10-09", kind: "subcontractor", amount: 475, vendor: " Made-up Pumping ",
     description: "<div>Pump&nbsp;operator</div>", card: "check", card_by: "u1", card_at: "2026-10-09T18:00:00Z", estimate_item_id: 40, version: 2 },
   Object.assign({}, ctx, { items: { 40: { id: 40, estimate_id: 5, name: "Footings", group_name: "Concrete" } }, estimates: { 5: { id: 5, kind: "change_order", co_number: 2 } } }));
-  assert.equal(r.projectLabel, "A101 — Made-up Barn");
+  assert.equal(r.projectLabel, "A601 — Made-up Barn");
   assert.equal(r.description, "Pump operator", "markup read as plain text");
   assert.equal(r.vendor, "Made-up Pumping");
   assert.deepEqual([r.contractors, r.cost, r.materials, r.other], [475, 475, 0, 0]);
@@ -125,7 +125,7 @@ test("ledgerView: every row not on screen is counted; a search reaches words and
   assert.equal(z.totals.count, 2);
   assert.equal(L.ledgerView(rows, { period: "all", q: "$311.60", today: "2026-10-21" }).totals.count, 1, "an amount, typed with $ and cents");
   assert.equal(L.ledgerView(rows, { period: "all", q: "1,284", today: "2026-10-21" }).totals.count, 1);
-  assert.equal(L.ledgerView(rows, { period: "all", q: "A102", today: "2026-10-21" }).totals.count, 1, "the project number");
+  assert.equal(L.ledgerView(rows, { period: "all", q: "A602", today: "2026-10-21" }).totals.count, 1, "the project number");
   const miss = L.ledgerView(rows, { period: "30", q: "hangers", today: "2026-10-21" });
   assert.equal(miss.totals.count, 0);
   assert.equal(miss.matchesAllTime, 1);
@@ -223,7 +223,7 @@ test("bill states are DCR Desktop 2's (money_logic.bill_state): void, needs docu
   assert.equal(P.decorateBill(b(Object.assign({}, ap, { due_date: "2026-10-20" })), T).state, "overdue");
   const tot = P.billTotals([P.decorateBill(b({ void: true, amount: 999 }), T), part, P.decorateBill(b({ document_file_id: 5, amount: 250 }), T)]);
   assert.deepEqual([tot.count, tot.billed, tot.waiting, tot.waitingCount, tot.paid, tot.owed], [2, 350, 250, 1, 40, 60], "void counts for nothing");
-  const iv = P.decorateInvoice({ id: 1, number: "A101-01", status: "sent", invoice_date: "2026-10-01", due_date: "2026-10-16",
+  const iv = P.decorateInvoice({ id: 1, number: "A601-01", status: "sent", invoice_date: "2026-10-01", due_date: "2026-10-16",
     invoice_lines: [{ amount: 1000 }, { amount: 450.5 }], client_payments: [{ amount: 500 }] }, T);
   assert.deepEqual([iv.total, iv.paid, iv.balance, iv.overdue], [1450.5, 500, 950.5, true]);
   assert.equal(P.toldText({ pickup_told_at: "2026-10-20T19:00:00Z", pickup_told_how: "phone", pickup_told_by: "Casey Accounts" }, (v) => "D"),

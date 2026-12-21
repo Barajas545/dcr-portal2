@@ -16,8 +16,8 @@ import { LIVE as ONEDRIVE_LIVE } from "../repo/onedrive.js";
 import { takeoffCardsHtml, esc } from "./est-render.js";
 // the link is built in one place (map/plans.js: the plan buttons of Search and the project header use it too); on a
 // phone or a tablet the Plans Archive is no door (a computer's folder: owner decision Q4, 2026-11-04) - the bar's 📐
-// opens the project's 📐 menu there instead (pages/plan-buttons.js openPlans: "Plans are for the people who see
-// prices" for anyone else)
+// opens the project's 📐 menu there instead (pages/plan-buttons.js openPlans: for everyone signed in - IM step 5, the
+// owner's D1 of 2026-12-19; map/plans.js PLANS_CLOSED for an account plans are not open to)
 import { TAKEOFF_WEB, plansLink, handheld } from "../map/plans.js";
 import { openPlans } from "./plan-buttons.js";
 

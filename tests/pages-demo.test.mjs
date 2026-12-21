@@ -151,9 +151,15 @@ test("demo: the project pin is write-once (set_project_location)", { skip }, asy
 
 test("demo: search finds a short project number first; files and pictures sign", { skip }, async () => {
   await as("lead");
-  const g = await search.search("A24");
+  const g = await search.search("524");
   assert.equal(g[0].label, "Projects");
-  assert.match(g[0].items[0].title, /^A024/);
+  assert.match(g[0].items[0].title, /^A524 — /);
+  const z = await search.search("A0");
+  assert.equal(z[0].label, "Projects");
+  assert.deepEqual(z[0].items.slice(0, 2).map((i) => i.title.split(" — ")[0]), ["A000", "A000T1"], "the leading zeros need not be typed");
+  const t1 = await search.search("A0T1");
+  assert.equal(t1[0].label, "Projects");
+  assert.match(t1[0].items[0].title, /^A000T1 — /, "found by its value and suffix alone ('a0t1' is not text inside 'a000t1')");
   const list = await projects.loadProjects();
   const withPic = list.filter((p) => p.thumbnailFileId != null).slice(0, 5);
   if (withPic.length) {

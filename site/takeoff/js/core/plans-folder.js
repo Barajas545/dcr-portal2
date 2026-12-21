@@ -2,8 +2,8 @@
  * Plan files from a folder on this computer — the Plans Archive.
  *
  * When the plans leave SharePoint they are kept in a synced OneDrive folder:
- * one folder per project, named by the project's number ("A249", or
- * "A249 - 0000 Madeup Rd - Sampletown - Doe" the way the office's desktop
+ * one folder per project, named by the project's number ("A949", or
+ * "A949 - 0000 Madeup Rd - Sampletown - Doe" the way the office's desktop
  * program names them), with the .takeoff files in it and the older copies in
  * a Backups folder below. This module is everything about that folder that
  * is not a screen: finding the projects in it, listing one project's plan
@@ -22,10 +22,10 @@
  *     sizes, never contents. The one write is the project file the user
  *     saves, and that goes through main.js's save, not through here.
  *
- *   · **A project is its number, exactly.** "A249" and "A249 - old name" are
- *     job A249; "A249-B", "A249B" and "A2490" are other jobs. The same rule
+ *   · **A project is its number, exactly.** "A949" and "A949 - old name" are
+ *     job A949; "A949-B", "A949B" and "A9490" are other jobs. The same rule
  *     the portal's plans menu has always used, so a folder that opened as
- *     A249 there opens as A249 here.
+ *     A949 there opens as A949 here.
  *
  *   · **A project's takeoff files are the ones right in its folder.** A
  *     .takeoff in a sub-folder is never shown, and the older-copies folders
@@ -48,7 +48,7 @@
 /**
  * A project number as the office keeps it: a capital letter, three or more
  * digits, and an optional suffix for a follow-up job at the same place —
- * "-" and one or two letters (A024-B) or "T" and a digit (A000T1). The same
+ * "-" and one or two letters (A920-B) or "T" and a digit (A000T1). The same
  * text as DCR Desktop 2's database check.
  */
 export const PROJECT_NUMBER = /^[A-Z][0-9]{3,}(?:-[A-Z]{1,2}|T[0-9])?$/;
@@ -60,8 +60,8 @@ export function normDashes(s) {
 
 /**
  * The project number a folder is named by, or '' when it is not named like a
- * project folder. Only the first word counts, so "A249 - Smith" is A249 and
- * "A249-B - Smith" is A249-B.
+ * project folder. Only the first word counts, so "A949 - Smith" is A949 and
+ * "A949-B - Smith" is A949-B.
  */
 export function projectCodeOf(name) {
   const first = normDashes(name).trim().split(/\s+/)[0] || '';
@@ -69,7 +69,7 @@ export function projectCodeOf(name) {
   return PROJECT_NUMBER.test(code) ? code : '';
 }
 
-/** "A249 - 0000 Madeup Rd - Sampletown" → "0000 Madeup Rd - Sampletown": the name after the number. */
+/** "A949 - 0000 Madeup Rd - Sampletown" → "0000 Madeup Rd - Sampletown": the name after the number. */
 export function restOfName(name) {
   return String(name || '').trim().replace(/^\S+\s*(?:[-–—]\s*)?/, '').trim();
 }
@@ -84,14 +84,14 @@ export function parseProjectCode(text) {
   return t.length <= 16 && PROJECT_NUMBER.test(t) ? t : '';
 }
 
-/** "A024-B" → ["A", 24, "-B"], for sorting; null for anything else. */
+/** "A920-B" → ["A", 920, "-B"], for sorting; null for anything else. */
 function codeParts(code) {
   const m = /^([A-Z])([0-9]+)(.*)$/.exec(code || '');
   return m ? [m[1], Number(m[2]), m[3]] : null;
 }
 
 /**
- * Natural order: A000 < A000T1 < A001 < A024 < A024-B < A999 < A1000 — the
+ * Natural order: A000 < A000T1 < A901 < A920 < A920-B < A999 < A1000 — the
  * order DCR Desktop 2 lists projects in. A suffix comes right after its base.
  */
 export function compareCodes(a, b) {
@@ -380,7 +380,7 @@ export function resolvePlansSource(personal, company) {
 }
 
 /**
- * A link into the archive: `#plans` (browse it) or `#plans=A249` (that job's
+ * A link into the archive: `#plans` (browse it) or `#plans=A949` (that job's
  * plans), from the portal's search or anyone's bookmark. Null when the hash
  * says nothing of the kind. A number that is not one comes back as
  * `{ code: '', invalid: true }` — the link was meant for the archive, so it

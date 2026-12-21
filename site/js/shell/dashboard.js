@@ -23,12 +23,13 @@
    anyone else once repo/sales.js salesAccess, a dynamic import, says so).
    P5c sub form: Sub submissions in Office for the money editors (an admin, or a manager or accountant with financials -
    the readers of sub_submissions), with "N waiting" (repo/submissions.js pendingCount, a dynamic import).
-   Owner decision 2026-10-26 (4): Floor Plans in Projects for the people who see prices (an admin, or Sees prices:
-   map/plans.js plansCardFor), opening the takeoff app's plans (takeoff-web #plans: the Plans Archive and the plans kept
-   on that device) in a new tab - a link only, nothing is asked of the database or the broker for it; on a phone or a
-   tablet (owner decision Q4, 2026-11-04) the Plans Library instead, where plans open inside the portal. The Plans
-   Library (owner 2026-10-26), for the same people: the plan files saved on this device (plans-library.html); this page
-   keeps them up to date (pages/plan-buttons.js keepPlansFresh).
+   Owner decision 2026-10-26 (4): Floor Plans in Projects - for everyone signed in, prices or not (IM step 5, the
+   owner's D1 of 2026-12-19: every active person but the agents account, map/plans.js plansCardFor), opening the takeoff
+   app's plans (takeoff-web #plans: the Plans Archive and the plans kept on that device) in a new tab - a link only,
+   nothing is asked of the database or the broker for it; on a phone or a tablet (owner decision Q4, 2026-11-04) the
+   Plans Library instead, where plans open inside the portal. The Plans Library (owner 2026-10-26), for the same people:
+   the plan files saved on this device (plans-library.html); this page keeps them up to date (pages/plan-buttons.js
+   keepPlansFresh).
    The Books program, release B: the Accounting card (books-home.html) first in Office for whoever sees the Books, with
    its "N to do" (counts only, a dynamic import of repo/books-home.js); The Books is "The Books (advanced)"; the approvals
    card says who asked about each bill ("asked by Casey · 2 h ago", money_messages); the installed app's Home sends an

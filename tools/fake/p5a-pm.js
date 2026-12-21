@@ -24,7 +24,7 @@
      billed, approved, paid, the waiting bills, pct_billed / pct_paid, over_billed / over_billed_by, over_paid and
      paid_unapproved reported, never clamped (old lib/commitments.js);
    * the DCR Agents 2 account reads none of them.
-   Made-up data only: the sandbox A267 (the chart in every state), A304, A301 (bidding) and A302 (sent). */
+   Made-up data only: the sandbox A267 (the chart in every state), A804, A801 (bidding) and A802 (sent). */
 (function (root) {
   "use strict";
   const NS = (root.DCR2Fake = root.DCR2Fake || {});
@@ -407,7 +407,7 @@
 
     // these four jobs get one coherent stage history (the base seed's random status lines would put "sent" after
     // "approved" on the chart's spine)
-    const sb = byNumber("A267"), other = byNumber("A304"), bid = byNumber("A301"), sent = byNumber("A302");
+    const sb = byNumber("A267"), other = byNumber("A804"), bid = byNumber("A801"), sent = byNumber("A802");
     const staged = new Set([sb, other, bid, sent].filter(Boolean).map((p) => p.id));
     out.activity = out.activity.filter((a) => !(a.kind === "status" && staged.has(a.project_id)));
 
@@ -494,7 +494,7 @@
       }
     }
 
-    /* A304 (in progress, p5a-est's second job): one quote in, one still out */
+    /* A804 (in progress, p5a-est's second job): one quote in, one still out */
     if (other) {
       const its = out.estimate_items.filter((i) => i.project_id === other.id && !i.deleted_at);
       if (its[0]) quote(other, its[0].id, { status: "received", received_date: day(4), vendor: vendor(2) }, 5200, 9);
@@ -505,7 +505,7 @@
       status(other, "approved", "in_progress", 6);
     }
 
-    /* A301 (estimating): the bidding region in full */
+    /* A801 (estimating): the bidding region in full */
     if (bid) {
       status(bid, "new_request", "estimating", 9);
       const e = estimate(bid, { name: "Framing bid", description: "Framing and sheathing per the architect's set." }, 8);
@@ -523,7 +523,7 @@
       flag(b, bid, { state: "important", note: "Confirm the joist size with the engineer", due_date: day(-1) }, 1, P.manager);
     }
 
-    /* A302 (sent): the estimate went to the client five days ago */
+    /* A802 (sent): the estimate went to the client five days ago */
     if (sent) {
       status(sent, "new_request", "estimating", 20);
       status(sent, "estimating", "sent", 5);

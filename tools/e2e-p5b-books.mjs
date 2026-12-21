@@ -283,7 +283,7 @@ async function main() {
       await ac.until("!!document.getElementById('ckWrite') && !!document.getElementById('ckPayee')", 8000);
       const f = await ac.eval("({ payee: document.getElementById('ckPayee').value, memo: document.getElementById('ckMemo').value, amount: document.getElementById('ckAmount').value, docs: document.querySelectorAll('#ckPanel [data-doc]').length })");
       check("accountant: the check desk - payee (the vendor's company), memo (job · invoice · what), the amount still owed, the documents",
-        f.payee === "Quarryman Concrete" && /^A303 — .+ · Inv INV-\d+ · Footings/.test(f.memo) && f.memo.length <= 100 && Number(f.amount) > 0 && f.docs >= 1, JSON.stringify(f));
+        f.payee === "Quarryman Concrete" && /^A803 — .+ · Inv INV-\d+ · Footings/.test(f.memo) && f.memo.length <= 100 && Number(f.amount) > 0 && f.docs >= 1, JSON.stringify(f));
       await ac.eval("document.getElementById('ckAmount').value = '999999'; document.getElementById('ckNumber').value = '5401'; document.getElementById('ckWrite').click(); true");
       await sleep(300);
       const over = await ac.eval("document.getElementById('ckMsg').textContent");

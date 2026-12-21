@@ -1050,7 +1050,7 @@
     const audit = (days, by) => ({ created_at: at(days), created_by: by || P.admin, updated_at: at(days), updated_by: null, version: 1 });
     const byNumber = (n) => out.projects.find((p) => p.number === n);
     const sandbox = byNumber("A267");
-    const other = byNumber("A304") || out.projects[out.projects.length - 2];
+    const other = byNumber("A804") || out.projects[out.projects.length - 2];
     // Part 3's tools/fake/p7-web.js (Access switches) seeds the Estimator switch and the same person when it is loaded
     if (typeof NS.p7RoleDefaults !== "function") seedEstimators(out, h);
     Object.assign(out, { estimates: [], estimate_items: [], estimate_item_prices: [], materials: [], material_prices: [], purposes: [],

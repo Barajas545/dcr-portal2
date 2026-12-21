@@ -456,7 +456,7 @@
         return '<label><input type="checkbox" id="ctDay' + i + '" data-ct-f="1" /> ' + w + "</label>";
       }).join("") + "</div></div>" +
       '<div class="c-field"><label class="c-label" for="ctNotes">Notes</label><textarea id="ctNotes" rows="3" maxlength="1000" data-ct-f="1" ' +
-      'placeholder="e.g. works nights; prefers WhatsApp; foreman at A068 — no phone numbers, addresses or money"></textarea>' +
+      'placeholder="e.g. works nights; prefers WhatsApp; foreman at A568 — no phone numbers, addresses or money"></textarea>' +
       '<p class="c-help">Claude reads these when it words this person\'s messages, and their personal assistant reads them too. The ' +
       "assistant is told never to repeat them, but the person chats with it: write nothing you would mind them reading.</p></div>" +
       '<p class="ct-err" id="ctFactsErr" role="alert"></p>' +
@@ -650,7 +650,7 @@
         "Trim the words to the part that matters.",
       okText: "Add the example",
       fields: [{ name: "said", type: "textarea", rows: 3, label: "Someone wrote", value: base.said },
-        { name: "meant", type: "text", label: "It means", value: base.meant, placeholder: "e.g. 8 hours on job A081 today, framing" }],
+        { name: "meant", type: "text", label: "It means", value: base.meant, placeholder: "e.g. 8 hours on job A581 today, framing" }],
       validate: function (v) {
         var s = line(v.said), m = line(v.meant);
         if (!s || !m) return "Fill in both: what someone wrote and what it means.";

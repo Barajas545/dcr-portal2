@@ -29,6 +29,9 @@
      word for word, loaded by a plain <script src> where it stood (a classic script, so it still runs before the
      stylesheet paints), and adds that file to the app's own service-worker program so it opens offline too. Re-vendor
      P2's commit WITHOUT the flag;
+   * a copy whose files change under the same service-worker cache name (sw.js `const CACHE = '...'`) as the copy it
+     replaces is refused (review R4-PS-2): takeoff-web's worker removes only caches of another name, so the devices
+     would keep the old files - the tree vendored carries a new CACHE line;
    * site/takeoff/VERSION.json: the commit, the sha256 of every file as published (tests/p8-takeoff-frame.test.mjs checks
      them), and which files differ from the commit and why;
    * it reports what the portal's own code rules would say of the copy (a look-behind regular expression, eval, the old
@@ -46,6 +49,33 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const OUT = join(ROOT, "site", "takeoff");
 export const BOOT_FILE = "js/ui-mode-boot.js";
+/** The cache name in takeoff-web's sw.js (`const CACHE = '...';`, once), or "" when there is no single one. */
+export function cacheNameOf(src) {
+  const all = String(src).match(/^const CACHE = (['"])([A-Za-z0-9._-]{1,80})\1;/gm) || [];
+  if (all.length !== 1) return "";
+  return /^const CACHE = (['"])([A-Za-z0-9._-]{1,80})\1;/m.exec(String(src))[2];
+}
+
+/**
+ * Why a copy may not replace the one at `out` (review R4-PS-2), or "": a copy whose files differ under the SAME
+ * service-worker cache name the devices hold already. takeoff-web's worker deletes only caches of another name when it
+ * takes over, and its update check takes a page of that name for the current version - so the old files (and any
+ * mix of old and new it cached) would stay on the devices. `files`: path -> the bytes as published.
+ */
+export function sameCacheProblem(out, files) {
+  const now = files.get("sw.js") ? cacheNameOf(files.get("sw.js").toString("utf8")) : "";
+  if (!now || !existsSync(join(out, "sw.js"))) return "";
+  if (cacheNameOf(readFileSync(join(out, "sw.js"), "utf8")) !== now) return "";
+  let was = null;
+  try { was = JSON.parse(readFileSync(join(out, "VERSION.json"), "utf8")).files || null; } catch (e) { was = null; }
+  const paths = Array.from(files.keys()).sort();
+  const same = paths.every(function (p) {
+    if (was) return was[p] === sha256(files.get(p));
+    return existsSync(join(out, p)) && sha256(readFileSync(join(out, p))) === sha256(files.get(p));
+  }) && (!was || Object.keys(was).length === paths.length);
+  return same ? "" : "sw.js keeps the cache name '" + now + "' of the copy it replaces while its files change: takeoff-web's worker would keep the " +
+    "old files on the devices. Vendor a takeoff-web tree whose sw.js CACHE names a new version";
+}
 
 /** The owner's OneDrive host as the portal's own code names it (js/repo/onedrive.js; the pages' policies carry it). */
 export function onedriveHost(src) {
@@ -288,6 +318,9 @@ export function vendor(opts) {
     files: Object.fromEntries(paths.map((p) => [p, sha256(files.get(p))])) };
 
   const out = resolve(opts.out || OUT);
+  // a copy that changes files must change the worker's cache name too (review R4-PS-2): refused before anything is written
+  const cacheProblem = sameCacheProblem(out, files);
+  if (cacheProblem) throw new Error(cacheProblem);
   const tmp = out + ".new-" + process.pid;
   rmSync(tmp, { recursive: true, force: true });
   for (const p of paths) {

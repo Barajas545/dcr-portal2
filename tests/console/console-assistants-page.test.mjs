@@ -55,13 +55,13 @@ function employee(over = {}) {
     ],
     items_note: `1 open, 1 done. ${EVIL}`,
     notes: [
-      { id: 11, scope: SCOPE, text: `Foreman at A068 ${EVIL}`, category: "facts", active: true, source: "admin", created_at: "2026-10-01T16:00:00+00:00" },
+      { id: 11, scope: SCOPE, text: `Foreman at A568 ${EVIL}`, category: "facts", active: true, source: "admin", created_at: "2026-10-01T16:00:00+00:00" },
       { id: 12, scope: SCOPE, text: "Keep answers short", category: "tone", active: false, source: "admin", created_at: "2026-10-02T16:00:00+00:00" },
     ],
     notes_scope: SCOPE,
     facts_words: `From Training: Luis speaks Spanish ${EVIL}`,
     briefings: [{ key: "k1", about: `Fri Oct 9 ${EVIL}`, kind: "evening", kind_words: "Evening", by: "claude", by_words: "Claude", made_at: "x",
-      made_words: `Thu Oct 8 17:40 ${EVIL}`, text: `Tomorrow: A068 ${EVIL}` }],
+      made_words: `Thu Oct 8 17:40 ${EVIL}`, text: `Tomorrow: A568 ${EVIL}` }],
     log: [{ at: "x", when: `Fri Oct 9 10:30 ${EVIL}`, kind: "answer", kind_words: `Answered ${EVIL}`, detail: `tools ${EVIL}`, tokens: 6520, seconds: 7.9 }],
     usage_words: `Today: 2 answers ${EVIL}`, dry_run: true, ai: { ok: true, words: "Claude" },
     can: { toggle: true, briefing: true, add: true, ask_as: true },
@@ -254,9 +254,9 @@ test("the items list, and “Add for them…” checked by the server before it 
   page.el("casItHasEnd").checked = true;
   page.el("casItEnd").value = "2026-10-12T09:30";
   page.el("casItRemind").value = "60";
-  page.el("casItLoc").value = "A068";
+  page.el("casItLoc").value = "A568";
   await page.submit("casItemForm");
-  const item = { kind: "event", text: "Truss delivery", location: "A068", notes: "", at: "2026-10-12T07:00", end: "2026-10-12T09:30", remind: 60 };
+  const item = { kind: "event", text: "Truss delivery", location: "A568", notes: "", at: "2026-10-12T07:00", end: "2026-10-12T09:30", remind: 60 };
   assert.deepEqual(page.last("assistants.item.check").args, { name: LUIS, item });
   assert.deepEqual(page.last("assistants.item.add").args, { name: LUIS, item });
   assert.ok(page.count("assistants.employee") >= 2, "the page is read again");
@@ -315,9 +315,9 @@ test("office notes: add one as a Training rule on this employee, edit, turn off,
   assert.match(page.modals[1].message, /^Leave out phone numbers\.\n\n/, "the reason, then the dialog again");
   assert.equal(page.modals[1].title, "A note about Luis", "still a new note");
   assert.equal(page.text("casSay"), "Luis's assistant reads that from the next answer on.");
-  page.modalAnswers.push({ text: "Foreman at A071" });
+  page.modalAnswers.push({ text: "Foreman at A571" });
   await page.click({ "data-cas": "note-edit", "data-id": "11" });
-  assert.deepEqual(page.last("training.rule.update").args, { id: 11, text: "Foreman at A071" });
+  assert.deepEqual(page.last("training.rule.update").args, { id: 11, text: "Foreman at A571" });
   const box = target({ "data-cas": "note-on", "data-id": "11" }, { checked: false });
   await page.change(box);
   assert.deepEqual(page.last("training.rule.update").args, { id: 11, active: false });
@@ -342,7 +342,7 @@ test("a note that cannot be turned off is ticked again", async () => {
 test("briefings open to read as they went, and the log shows today's use", async () => {
   const b = await open([LUIS], { view: "briefings" });
   assert.match(b.el("casView").innerHTML, /<details class="cas-brief" open><summary>Fri Oct 9 &lt;img/);
-  assert.match(b.el("casView").innerHTML, /<pre>Tomorrow: A068 &lt;img/);
+  assert.match(b.el("casView").innerHTML, /<pre>Tomorrow: A568 &lt;img/);
   const l = await open([LUIS], { view: "log" });
   assert.match(l.el("casView").innerHTML, /6,520/);
   assert.match(l.el("casView").innerHTML, /Today: 2 answers &lt;img/);

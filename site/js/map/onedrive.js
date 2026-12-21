@@ -10,14 +10,20 @@
      (the retirement copy) is read only;
    * uploads only into Documents or Floor Plans and their folders (never Documents/Items - an estimate item's files are
      added from the item in DCR Desktop 2): photos and voice notes keep the capture bar (cloud, kept on the device);
-   * only the allowed types (PDFs, pictures, videos, Office files without macros, text, CAD; .takeoff with prices),
-     never a lock or system name (~$..., desktop.ini ...); without prices no name about estimates, quotes, bids,
-     contracts or money and none that quotes an amount, without financials no money name (it would be hidden from its
-     own uploader at once);
+   * only the allowed types (PDFs, pictures, videos, Office files without macros, text, CAD, the plan files .takeoff and
+     .pdfnotes), never a lock or system name (~$..., desktop.ini ...); without prices no name about estimates, quotes,
+     bids, contracts or money and none that quotes an amount - but a plan file keeps any name (IM step 5, the owner's
+     D3 of 2026-12-19; the broad reading of 2026-12-20: a money stem too); without financials no money name (it would
+     be hidden from its own uploader at once) - a plan file's own name excepted, but not a PDF's markup file's PDF name
+     (rule M);
    * the row the upload becomes must fit the project's file list (app.rel_path_ok and files_subpath_shape);
-   * hidden from everyone: lock, temporary and system files; without prices: .takeoff / .pdfnotes (D8), names about
-     prices or money, names that quote an amount; without financials: every name with a money stem (one about prices
-     too: "Subcontractor Invoices");
+   * hidden from everyone: lock, temporary and system files; without prices: names about prices or money, names that
+     quote an amount, a folder named like a plan file - never a plan file itself (.takeoff / .pdfnotes: D3, any name, as
+     typed - fileNameHidden); without financials: every name with a money stem (one about prices too: "Subcontractor
+     Invoices") - never a plan file's own name (the broad reading of D3, the owner's answer of 2026-12-20: no word or
+     amount in a plan file's own name hides it from anybody; its folders keep every rule) - but a PDF's markup file
+     (pdfOfMarkup: the old portal's "<pdf name>.PDFNotes" - rule M, the owner's answer of 2026-12-20, "Markup follows its
+     PDF") is hidden, refused and shown as its PDF's name would be ("Invoice 4.pdf.PDFNotes" without financials);
    * downloads: any visible file but programs and shortcuts.
 
    Pure module (no look-behind: older iPhones refuse a module that has one). */
@@ -44,15 +50,14 @@ export const MAX_SUBPATH_PARTS = 12;
 export const MAX_UPLOAD_BYTES = 2048 * 1024 * 1024;
 
 export const UPLOAD_EXTS = Object.freeze(["pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "tif", "tiff",
-  "mp4", "mov", "m4v", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "dwg", "dxf", "takeoff"]);
-export const PRICED_UPLOAD_EXTS = Object.freeze(["takeoff"]);
+  "mp4", "mov", "m4v", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "dwg", "dxf", "takeoff", "pdfnotes"]);
 export const BLOCKED_DOWNLOAD_EXTS = Object.freeze(["exe", "bat", "cmd", "ps1", "lnk", "url", "scf", "hta", "js", "vbs", "msi",
   "library-ms", "com", "scr", "pif", "jse", "vbe", "wsf", "wsh", "reg", "cpl", "msp"]);
 const SKIP_NAMES = ["thumbs.db", "desktop.ini", ".ds_store", "ehthumbs.db", "ehthumbs_vista.db"];
 
 export const MESSAGES = Object.freeze({
   fileType: "That kind of file cannot be uploaded here (PDFs, pictures, videos, Office files, text and CAD files can).",
-  takeoff: "Takeoff files are added by someone who sees prices (they stay in the Plans Archive and takeoff-web).",
+  planType: "A plan file ends with a plain .takeoff or .pdfnotes - rename it and upload it again.",
   priced: "Files named for estimates, quotes, bids, contracts or money, or with an amount in the name, are uploaded by someone who sees prices.",
   money: "Files named for invoices, receipts, bills, payments or other money records are uploaded by someone who sees financials.",
   system: "Lock, temporary and system files are not uploaded.",
@@ -119,7 +124,7 @@ export function alwaysHidden(name) {
 }
 
 // app.onedrive_stem: word stems where a word starts (the start, or after anything but a letter - a digit too:
-// "A253Estimate.pdf"), on the NFKC form in lower case
+// "A753Estimate.pdf"), on the NFKC form in lower case
 const PRICED_STEM = /(^|[^a-z])(estimat|change[ _-]*order|quote|quotation|proposal|bid|contract|subcontract)/;
 const MONEY_STEM = /(^|[^a-z])(invoice|receipt|bill|payment|purchase[ _-]*order|money[ _-]*record|old[ _-]*portal[ _-]*record)/;
 
@@ -143,8 +148,32 @@ export function quotesAmount(name) {
   return maskAmounts(s) !== s || scrubMoney(s) !== s || maskAmounts(k) !== k || scrubMoney(k) !== k;
 }
 
-/** A takeoff or plan-notes file (D8: priced work). */
+/** A takeoff or plan-notes name (the NFKC fold, D8): a FOLDER so named stays hidden without prices (nameHidden,
+    folderProblem); a file so named is a plan file (isPlanFile). */
 export function isTakeoff(name) { return /\.(takeoff|pdfnotes)$/.test(folded(name)); }
+
+/** A plan file (IM step 5, the owner's D3 of 2026-12-19): a file whose own name ends .takeoff or .pdfnotes, ASCII any
+    case (paths.ts isPlanFile; the database's own test, lower(name) ~ '\.(takeoff|pdfnotes)$'). Such a file keeps any
+    name (fileNameHidden, uploadProblem), shown as typed. */
+export function isPlanFile(name) { return /\.(takeoff|pdfnotes)$/i.test(nfc(name)); }
+
+/** A PDF's markup file (rule M, the owner's answer of 2026-12-20: "Markup follows its PDF"): the old portal's plan
+    viewer saves a PDF's notes beside it as "<pdf name>.PDFNotes" (planview.js notesName(); " <n>" before ".PDFNotes"
+    when a save was renamed aside, or by OneDrive's conflict rename; " (<n>)" when DCR Desktop 2 copies it beside
+    itself; " - Copy" from Windows Explorer) - a plan file whose name ends .pdf, any run of " <digits>", " (<digits>)"
+    and " - copy", then .pdfnotes, ASCII any case on the NFC name (paths.ts pdfOfMarkup; the database's lower(name) ~
+    '\.pdf( [0-9]+| \([0-9]+\)| - copy)*\.pdfnotes$'). Its PDF's name (the name less its last 9 characters), or null
+    for any other name.
+    Shared cases: DCR Desktop 2's tools/pglite_check/pdf_markup_cases.json. */
+export function pdfOfMarkup(name) {
+  const n = nfc(name);
+  return /\.pdf(?: [0-9]+| \([0-9]+\)| - copy)*\.pdfnotes$/i.test(n) ? n.slice(0, -".pdfnotes".length) : null;
+}
+
+/** A plan file's name shown as typed to everyone, prices or not (IM step 5, the owner's D2 of 2026-12-19): every plan
+    file but a PDF's markup file, whose name is shown as its PDF's - its amounts masked without prices (rule M; DCR
+    Desktop 2's local_files.plan_name_as_typed). */
+export function planNameAsTyped(name) { return isPlanFile(name) && pdfOfMarkup(name) === null; }
 
 /** {prices, financials} of a signed-in person (an admin holds both). */
 export function viewerOf(me) {
@@ -153,13 +182,24 @@ export function viewerOf(me) {
 }
 
 /** Hidden from this person (paths.ts nameHidden): the broker leaves such items out; the page never draws one either.
-    Without financials every name with a money stem ("Contract payments.xlsx" too). */
+    Without financials every name with a money stem ("Contract payments.xlsx" too). A folder's name, and any file's
+    but a plan file's (fileNameHidden). */
 export function nameHidden(name, viewer) {
   const v = viewer || { prices: false, financials: false };
   if (alwaysHidden(name)) return true;
   const s = stems(name);
   if (!v.prices && (s.priced || s.money || quotesAmount(name) || isTakeoff(name))) return true;
   return !v.financials && s.money;
+}
+
+/** A FILE's own name hidden from this person (paths.ts fileNameHidden): a PDF's markup file as its PDF's name (rule M:
+    nameHidden of that name); any other plan file only when always hidden (lock, temporary, system) - no word or amount
+    in its name hides it from anybody (the broad reading of "any name", 2026-12-20); any other file as nameHidden.
+    Folders keep nameHidden. */
+export function fileNameHidden(name, viewer) {
+  const pdf = pdfOfMarkup(name);
+  if (pdf !== null) return alwaysHidden(name) || nameHidden(pdf, viewer);
+  return isPlanFile(name) ? alwaysHidden(name) : nameHidden(name, viewer);
 }
 
 /** "plan.PDF" -> "pdf"; "" without one ("README", ".env"). */
@@ -172,10 +212,10 @@ export function extOf(name) {
 /** May be opened from the portal (any visible file but programs and shortcuts). */
 export function downloadable(name) { return BLOCKED_DOWNLOAD_EXTS.indexOf(extOf(name)) === -1; }
 
-/** The file picker's accept list for this person (.takeoff with prices only). */
-export function acceptFor(viewer) {
-  return UPLOAD_EXTS.filter(function (e) { return PRICED_UPLOAD_EXTS.indexOf(e) === -1 || (viewer && viewer.prices); })
-    .map(function (e) { return "." + e; }).join(",");
+/** The file picker's accept list: every type, the same for everyone who may upload (.takeoff and .pdfnotes too: D3 -
+    the upload switch decides whether the control shows at all; a viewer passed is not asked). */
+export function acceptFor() {
+  return UPLOAD_EXTS.map(function (e) { return "." + e; }).join(",");
 }
 
 /** Why this person cannot upload a file of this name, or null (paths.ts uploadName): {code, message}. */
@@ -188,9 +228,16 @@ export function uploadProblem(raw, viewer) {
   if (alwaysHidden(name)) return { code: "invalid", message: MESSAGES.system };
   const ext = extOf(name);
   if (UPLOAD_EXTS.indexOf(ext) === -1) return { code: "file_type", message: MESSAGES.fileType };
-  if (PRICED_UPLOAD_EXTS.indexOf(ext) !== -1 && !v.prices) return { code: "file_type", message: MESSAGES.takeoff };
-  const s = stems(name);
-  if (!v.prices && (s.priced || s.money || quotesAmount(name))) return { code: "invalid", message: MESSAGES.priced };
+  // a plan file keeps any name, a money stem too, for anyone who uploads (D3, the broad reading; paths.ts uploadName) -
+  // but a PDF's markup file (rule M, 2026-12-20): its PDF's name keeps the word rules of any file (as fileNameHidden)
+  const pdf = pdfOfMarkup(name);
+  if (pdf === null && isPlanFile(name)) return null;
+  // a plan file's type in other characters (".ｔａｋｅｏｆｆ", "．pdfnotes"): extOf folds it, but it is a plan file nowhere
+  // (isPlanFile, the database) - refused for everybody before its bytes land (paths.ts uploadName; review R1-FLOW-2)
+  if (pdf === null && (ext === "takeoff" || ext === "pdfnotes")) return { code: "file_type", message: MESSAGES.planType };
+  const words = pdf === null ? name : pdf;
+  const s = stems(words);
+  if (!v.prices && (s.priced || s.money || quotesAmount(words))) return { code: "invalid", message: MESSAGES.priced };
   if (!v.financials && s.money) return { code: "invalid", message: MESSAGES.money };
   return null;
 }

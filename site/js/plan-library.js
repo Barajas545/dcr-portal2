@@ -1,13 +1,13 @@
 /* DCR Portal 2 — the Plans Library: .takeoff plan files kept on THIS device (owner 2026-10-26: the old portal's job,
    brought to Portal 2).
 
-   A person who sees prices (an admin, or Sees prices: plan files carry prices; map/plans.js planFilesFor) saves a
-   project's plan files from 📐 so they open in the takeoff app with no internet - a site trailer, a house with no roof
-   yet. Each saved copy is exactly one version of one OneDrive file in the owner's takeoff folder; when OneDrive holds a
-   newer one, it downloads BY ITSELF while a portal page is open and online (maybeCheck: the Plans Library, Search, a
-   project; the home page only asks for new versions), and the saved copy keeps opening until the new one is whole and
-   checked. The takeoff app never writes into a saved copy: its Save goes to Save As or a download - or, in the portal's
-   frame, back here as a NEW file of its own (the save back, below).
+   Everyone signed in (every active person but the agents account, prices or not: map/plans.js planFilesFor - the
+   owner's D1 of 2026-12-19) saves a project's plan files from 📐 so they open in the takeoff app with no internet - a
+   site trailer, a house with no roof yet. Each saved copy is exactly one version of one OneDrive file in the owner's
+   takeoff folder; when OneDrive holds a newer one, it downloads BY ITSELF while a portal page is open and online
+   (maybeCheck: the Plans Library, Search, a project; the home page only asks for new versions), and the saved copy
+   keeps opening until the new one is whole and checked. The takeoff app never writes into a saved copy: its Save goes
+   to Save As or a download - or, in the portal's frame, back here as a NEW file of its own (the save back, below).
 
    Where things live (per browser profile, this site only):
      · the files - the Origin Private File System, folder "plan-library", one file per download (map/plan-library.js
@@ -16,12 +16,14 @@
        "<owner>|<item id>") and meta (when updates were last checked, the automatic downloads' hold after a OneDrive-wide
        failure, the copies handed to the takeoff app lately);
      · localStorage "dcr2-plan-owners": only the user ids that have plans saved here (no file, name or link), so a page
-       can tell, without opening the library, that a person whose Sees prices was taken away still has plans to remove;
+       can tell, without opening the library, that a person who may no longer open plans (turned off, the agents
+       account) still has plans to remove;
        and "dcr2-plan-owner-mail": {a short hash of the sign-in e-mail: that id}, so a sign-in refused for a turned-off
        account (Desktop 2 blocks it: no profile is ever read) still finds whose plans to remove.
    Records belong to the person who saved them (the sign-in's user id, read without the network: sb.js storedUserId). A
-   shared tablet shows each person only their own plans. Someone whose Sees prices is turned off loses theirs from the
-   device the next time an online portal page sees it (purgeOwner).
+   shared tablet shows each person only their own plans. Someone who may no longer open plans at all (turned off, or the
+   agents account: map/plans.js planFilesFor false, or the broker's 403) loses theirs from the device the next time an
+   online portal page sees it (purgeOwner) - never for Sees prices (the owner's D8 of 2026-12-19).
 
    Opening hands the copy to the takeoff app window to window (js/plan-handoff.js): on a computer in a new tab (the app is
    another site), on a phone or a tablet in the portal's own copy of the app in a frame over the page (js/plan-frame.js;
@@ -48,10 +50,14 @@
    And back (owner decisions Q1-Q3, 2026-11-04; contract C3 "Save-back", behind map/plans.js PLAN_SAVE_BACK): a Save in
    the frame's takeoff app is kept on this device first (keepSave: the worker copies it into a new file, a record's
    `local`), opens from there from then on, and is sent to OneDrive in place of the plan (sendSaved; or, when someone
-   saved the plan in the office meanwhile, as a separate file beside it) - see "the save back" below. */
+   saved the plan in the office meanwhile, as a separate file beside it) - see "the save back" below. Only a person who
+   holds "Can upload to OneDrive" is offered it (map/plans.js saveBackFor, prices or not: the owner, 2026-12-14, kept by
+   his D5 of 2026-12-19), and only on a project the broker's ONEDRIVE_PLAN_SAVE lets in; anyone else's Save in the frame
+   is the takeoff app's own (its share sheet or a download - no canSave: D4). Every plan name is kept, shown and handed
+   over as the broker sends it (D2). */
 
 import * as onedrive from "./repo/onedrive.js";
-import { storedUserId, storedUserEmail } from "./sb.js";
+import { storedUserId, storedUserEmail, me as readProfile } from "./sb.js";
 import {
   DIR, MAGIC, FILE_RE, RETRY_CAP_MS, fileNameFor, statusOf, applyCheck, dueForCheck, needsWork, dueForWork, withFailure, backoffMs,
   brokerWide, holding, keepSet, pruneHanded, projectBatches, fmtSize, hashOf, inSubFolder, deviceOpenStep, afterFetch,
@@ -161,8 +167,8 @@ function noteOwner(who, has) {
   } catch (e) { /* a hint only */ }
 }
 /** The e-mail hint (MAIL_KEY): `who`'s own written again when `mine` (this sign-in's e-mail), and every entry kept only
-    while its id is an owner here OR opened the takeoff app here (js/takeoff-stores.js takeoffUsers: its drafts carry
-    prices too - review PRICE-3). A person's hint goes only when they are on neither list (a purge cut short keeps
+    while its id is an owner here OR opened the takeoff app here (js/takeoff-stores.js takeoffUsers: its drafts are
+    plan work too - review PRICE-3). A person's hint goes only when they are on neither list (a purge cut short keeps
     them, so their next refused sign-in finds them again), or when a fresh e-mail of theirs replaces it. */
 function mendMail(who, mine) {
   try {
@@ -183,7 +189,7 @@ function noteFrameUser(who) {
   mendMail(who, true);
 }
 /** This person left a trace on this device: plans saved here, or the takeoff app opened in the frame here - the only
-    people a purge on lost prices is for (a page that reads a profile online asks this before it purges). */
+    people a purge is for (a page that reads a profile online asks this before it purges: maybeCheck). */
 export function tracesHere(who) {
   return !!who && (ownersHere().indexOf(who) !== -1 || takeoffUsers().indexOf(who) !== -1);
 }
@@ -877,9 +883,10 @@ export async function remove(itemId, opts) {
   changed(key);
 }
 
-/** Everything this person saved on this device goes, at once (Sees prices taken away: plan files carry prices) - and
-    what the takeoff app keeps on this site (its stores are the device's, not one person's: they go only for a person
-    with a trace here who could have put prices in them - review PRICE-2, contract addendum 3 D8): one who opened the
+/** Everything this person saved on this device goes, at once (an account that may no longer open plans at all: turned
+    off, or the agents account - never for Sees prices, the owner's D8 of 2026-12-19) - and what the takeoff app keeps on
+    this site (its stores are the device's, not one person's: they go only for a person with a trace here who could have
+    put work in them - review PRICE-2, contract addendum 3 D8): one who opened the
     takeoff app in the frame here, or one with plans kept here while stores are here that only /takeoff/ opened as a
     page of its own writes (js/takeoff-stores.js standaloneStores). -> {plans: how many plans went, unsent: how many of
     them had a save not yet in OneDrive (that work went too), takeoff: what became of the takeoff app's own stores -
@@ -906,7 +913,7 @@ export async function purgeOwner(who) {
     Object.keys(handed).forEach(function (n) { if (n.indexOf(mark) === 0) delete handed[n]; });
     return { key: "handed", value: handed };
   });
-  // and what the takeoff app keeps of plans on this site (its drafts carry prices; contract C3): js/takeoff-stores.js -
+  // and what the takeoff app keeps of plans on this site (its drafts and kept plans; contract C3): js/takeoff-stores.js -
   // for a person with a trace here only (above), and said as it went
   let takeoff = false;
   if (app) {
@@ -999,9 +1006,32 @@ async function markLost(key, file) {
 
 /* ── new versions ──────────────────────────────────────────────────────── */
 
+/** A test's stand-in for sb.js me({fresh: true}) (null: the real one): checkUpdates' look at the profile before a
+    purge. Never called by a page. */
+let profileReader = null;
+export function useProfileReader(fn) {
+  profileReader = typeof fn === "function" ? fn : null;
+}
+
+/** The account may no longer open plans at all, as its own profile says now, online (D8: turned off, the agents
+    account, a profile gone - planFilesFor). A read that fails on the network says nothing: no. Asked before
+    checkUpdates purges on a 403, because an OLDER broker answers an active person without prices with the same 403
+    ("Plan files are for the people who see prices.", review R1-FLOW-1): that person keeps everything. */
+async function plansClosedNow() {
+  let p;
+  try {
+    p = await (profileReader ? profileReader() : readProfile({ fresh: true }));
+  } catch (e) {
+    return !!(e && e.code === "account_inactive");
+  }
+  return !planFilesFor(p);
+}
+
 /** Ask OneDrive for the version of every saved plan of this person -> {checked, updates, gone, denied, revoked,
-    purged?}. A refusal of plans_list itself (Sees prices taken away) removes this person's plans from the device
-    (`purged`: purgeOwner's answer, `revoked` its plans). */
+    purged?}. A refusal of plans_list itself (the broker's 403: an account turned off, or the agents account - it
+    answers everyone else) removes this person's plans from the device (`purged`: purgeOwner's answer, `revoked` its
+    plans) - once the profile, read again, says the account may no longer open plans (plansClosedNow); otherwise the
+    refusal is thrown and nothing changes. */
 export async function checkUpdates() {
   const who = owner();
   if (!who) throw err("signin", "Sign in first.");
@@ -1014,7 +1044,7 @@ export async function checkUpdates() {
     try {
       answer = await onedrive.plansList(ids);
     } catch (x) {
-      if (x && x.code === "forbidden" && x.info && x.info.error === "forbidden") {
+      if (x && x.code === "forbidden" && x.info && x.info.error === "forbidden" && await plansClosedNow()) {
         sum.purged = await purgeOwner(who);
         sum.revoked = sum.purged.plans;
         return sum;
@@ -1115,10 +1145,11 @@ export function autoWork() {
   return working;
 }
 
-/** On a portal page, for a person who sees prices, online, with plans saved: ask for new versions when the last check
-    is CHECK_EVERY_MS old, then (opts.download !== false) download what needs it - quietly (a failure waits for the next
-    page). For a person who no longer sees prices, on a page that read their profile online (opts.fresh), the plans
-    they saved here go. */
+/** On a portal page, for a person signed in (map/plans.js planFilesFor: everyone but the agents account and a person
+    turned off), online, with plans saved: ask for new versions when the last check is CHECK_EVERY_MS old, then
+    (opts.download !== false) download what needs it - quietly (a failure waits for the next page). For a profile that
+    may no longer open plans at all (turned off, the agents account - never for Sees prices: the owner's D8 of
+    2026-12-19), on a page that read it online (opts.fresh), the plans they saved here go. */
 export async function maybeCheck(me, opts) {
   const o = opts || {};
   try {
@@ -1126,8 +1157,8 @@ export async function maybeCheck(me, opts) {
     const who = owner();
     if (!who || (me && me.id && me.id !== who)) return;
     if (!planFilesFor(me)) {
-      // (and one who opened the takeoff app here: its drafts and kept copies carry prices too - js/takeoff-stores.js);
-      // said on the page (Search, a project, home: nothing else there says it)
+      // (and one who opened the takeoff app here: its drafts and kept copies - js/takeoff-stores.js); said on the page
+      // (Search, a project, home: nothing else there says it)
       if (o.fresh && tracesHere(who)) tellPurge(await purgeOwner(who));
       return;
     }
@@ -1164,6 +1195,18 @@ export async function maybeCheck(me, opts) {
 
 /* ── opening in the takeoff app ────────────────────────────────────────── */
 
+/** A test's stand-in for js/plan-handoff.js openInTakeoff (null: the real one) - it is handed what open() and
+    openOnline() would hand over (the plan's reader, the renewal, onDone, onOffline, opts with onSave). Never called by a
+    page. */
+let openerFn = null;
+export function useOpener(fn) {
+  openerFn = typeof fn === "function" ? fn : null;
+}
+const opener = () => openerFn || openInTakeoff;
+
+/** An opening refused because the person signed in changed while it opened (open(), openOnline()). */
+const SIGNED_IN_MEANWHILE = "Someone else signed in on this device since this plan started to open. Open it again.";
+
 /** "The takeoff app opened on this device" - only once it said it keeps itself for offline use. */
 function noteReady() {
   try { localStorage.setItem(READY_KEY, nowIso()); } catch (e) { /* a note only */ }
@@ -1172,9 +1215,10 @@ function noteReady() {
 
 /** Open a saved copy in the takeoff app (a computer's new tab, a phone's or tablet's frame). Call IN the click.
     onDone({ok, why, error, via}); opts.title: the frame's title (the plan's name); opts.me: the person (in the frame,
-    one who may save back - map/plans.js saveBackFor - is offered it, canSave, and keepSave takes the app's Save, only
-    while the record's latest plans_list / plan_link answer said the broker takes it: `saveBack`, contract addendum 3
-    D1 - offline, the last one known; an older broker never says so, and nothing is offered).
+    one who may save back - map/plans.js saveBackFor: "Can upload to OneDrive", prices or not - is offered it, canSave,
+    and keepSave takes the app's Save, only while the record's latest plans_list / plan_link answer said the broker
+    takes it: `saveBack`, contract addendum 3 D1 - offline, the last one known; an older broker never says so, and
+    nothing is offered; anyone else's Save is the takeoff app's own: its share sheet or a download).
     The person's own save waiting on this device (not in OneDrive yet) is what opens, when there is one. */
 export function open(itemId, onDone, opts) {
   const key = keyOf(itemId);
@@ -1187,8 +1231,10 @@ export function open(itemId, onDone, opts) {
   let closeNow = function () {};
   const closed = new Promise(function (resolve) { closeNow = resolve; });
   // what the frame's app has (map/plan-library.js saveBase): the file handed over, then each save of it kept here
-  const line = { file: "", base: "" };
-  openInTakeoff(async function () {
+  // (and whose opening it is - the person signed in as it opens, and the plan: a Save is kept only for them, on their
+  // record, never for whoever is signed in when it arrives - IM §8.5, review S5-R3-SD-1)
+  const line = { file: "", base: "", owner: owner(), itemId: String(itemId) };
+  opener()(async function () {
     // held (the frame: until it closes) or marked as handed over (a computer's tab: the week's grace) first, then read
     // again: a new version committed in between (here or in another window) would otherwise retire the very file being
     // handed over
@@ -1210,6 +1256,9 @@ export function open(itemId, onDone, opts) {
     if (!f) throw err("missing", mine ? "The save kept on this device is gone (the browser cleared this site's storage)." : "This saved plan is no longer on this device. Save it again from 📐 while online.");
     const want = mine ? Number(r.local.size) : Number(r.size);
     if (want > 0 && f.size !== want) throw err("missing", "This saved plan did not finish downloading. It carries on while the portal is open and online.");
+    // someone else signed in on this device meanwhile (another person stored now): nothing for anyone - never one
+    // person's record under the other's word (review R6-SD-3 / R6-PS-1)
+    if (owner() !== line.owner) throw err("signin", SIGNED_IN_MEANWHILE);
     line.file = which(r);
     line.base = String((mine ? r.local.base : r.version) || "");
     // the save's own time - also once OneDrive has it (the work's time, not the upload's: the app compares its drafts
@@ -1222,7 +1271,8 @@ export function open(itemId, onDone, opts) {
     if (offer && r.saveBack === true) plan.canSave = true;
     // whose work it is (the app keys its drafts by it; review PRICE-4), and which plan (its number, folder and name:
     // contract addendum 4 E4) - the frame's app only
-    const who = frame ? await whoWord(owner()) : "";
+    // (the person the opening is for: line.owner, never one read again after an await)
+    const who = frame ? await whoWord(line.owner) : "";
     if (who) plan.who = who;
     const word = frame ? await planWord(r.number, r.folder, r.name) : "";
     if (word) plan.plan = word;
@@ -1237,14 +1287,17 @@ export function open(itemId, onDone, opts) {
 export function openOnline(projectId, number, file, onDone, opts) {
   let version = null;
   let stale = false;                        // saved again in OneDrive since it was opened: no fresh link will match
-  if (usesFrame()) noteFrameUser(owner());
-  openInTakeoff(async function () {
+  const by = owner();                       // whose opening it is (as open()'s line.owner)
+  if (usesFrame()) noteFrameUser(by);
+  opener()(async function () {
     const l = await onedrive.planLink(projectId, file.id);
+    // (someone else signed in meanwhile: nothing for anyone - review R6-SD-3 / R6-PS-1)
+    if (owner() !== by) throw err("signin", SIGNED_IN_MEANWHILE);
     if (!(Number(l.size) > 0)) throw err("no_size", "OneDrive did not say how big this file is.");
     version = l.version;
     const t = Date.parse(l.modified || "");
     const plan = { kind: "link", url: l.url, name: l.name, size: Number(l.size), lastModified: isFinite(t) ? t : 0, number: String(number || "") };
-    const who = usesFrame() ? await whoWord(owner()) : "";   // (the frame's app keys its drafts by it: PRICE-4)
+    const who = usesFrame() ? await whoWord(by) : "";   // (the frame's app keys its drafts by it: PRICE-4)
     if (who) plan.who = who;
     // (and by the plan: its number, folder and name - contract addendum 4 E4)
     const word = usesFrame() ? await planWord(number, l.folder, l.name) : "";
@@ -1268,7 +1321,8 @@ export function openOnline(projectId, number, file, onDone, opts) {
  *   · no room for it, or a browser that cannot keep plans: it opens ONLINE (over byte ranges, nothing kept) and the
  *     person is told so;
  *   · OneDrive busy, the file gone from OneDrive, the download stopped - with a copy here: that copy opens, and the
- *     person is told why it is not the newest; refused (Sees prices taken away): nothing opens;
+ *     person is told why it is not the newest; refused (the account may no longer open plans: turned off, the agents
+ *     account): nothing opens;
  *   · paused by the person meanwhile, or `o.still()` false (the menu was closed): nothing opens.
  *   · the person's own save waiting here (not in OneDrive yet): that opens, nothing is downloaded over it (and it is
  *     sent, when it can be);
@@ -1308,9 +1362,11 @@ async function openOnDeviceNow(o, itemId, key, onDone, onStep) {
     if (note) frameSay(note, "warn");
   };
   if (r && hasLocal(r)) {
-    // the person's latest work, not in OneDrive yet: it opens as it is (with no signal too) - nothing is fetched over it
+    // the person's latest work, not in OneDrive yet: it opens as it is (with no signal too) - nothing is fetched over it;
+    // it is sent only for a person who may save plans back (saveBackFor: "Can upload to OneDrive"): one who lost the
+    // switch since keeps the save on the device, never sent for them (review MR2-1)
     fromHere("");
-    if (online) sendSaved(itemId).catch(function () { /* the row says why */ });
+    if (online && saveBackFor(o.me)) sendSaved(itemId).catch(function () { /* the row says why */ });
     return;
   }
   const first = deviceOpenStep({ have: !!(r && r.file), online, writable });
@@ -1731,7 +1787,8 @@ function toastOf(text, kind) {
   if (typeof t === "function") { try { t(text, { kind: kind || "info", ms: 12000 }); } catch (e) { /* words only */ } }
 }
 
-/** A purge on lost prices said on the page (map/plan-library.js purgeText: the plans, the saves not yet in OneDrive,
+/** A purge said on the page - an account that may no longer open plans at all (turned off, the agents account, the
+    broker's 403 once the profile says so; never lost prices: D8) - (map/plan-library.js purgeText: the plans, the saves not yet in OneDrive,
     the takeoff app's own stores - review LW-4): on the frame's bar while it is open, else a toast. */
 function tellPurge(p) {
   const text = purgeText(p, deviceWord(here()));
@@ -1917,18 +1974,23 @@ function refused(why) {
  * The app's Save of the plan `itemId` (js/plan-handoff.js saveOf: {req, name, size, file}) kept on this device ->
  * {state: "kept" | "refused" | "no-room" | "failed", why, sent} - the hand-over's answer to the app (`sent`: the send
  * that follows at once, never rejecting: a test's to wait on). `tell(state, extra)`: the frame's news while it is open.
- * `line` {file, base} (open()'s, one per opening): what the frame's app has - so the Saves of one opening go on the
- * record that holds its work (the plan's; once a save of it became a separate file, that copy's), against the version
- * the work was done on (map/plan-library.js saveBase); it moves on to each save kept.
+ * `line` {file, base, owner, itemId} (open()'s, one per opening): what the frame's app has - so the Saves of one opening
+ * go on the record that holds its work (the plan's; once a save of it became a separate file, that copy's), against the
+ * version the work was done on (map/plan-library.js saveBase); it moves on to each save kept. Only for the person who
+ * opened it (line.owner, line.itemId): a Save that arrives once someone else is signed in is refused, and the app keeps
+ * its draft (review S5-R3-SD-1).
  */
 export async function keepSave(itemId, save, tell, line) {
-  let key = keyOf(itemId);
+  const who = line && line.owner ? String(line.owner) : owner();
+  const id = line && line.itemId ? String(line.itemId) : itemId;
+  if (!who || owner() !== who) return refused("someone else signed in on this " + deviceWord(here()) + " since this plan opened");
+  let key = keyOf(id, who);
   const s = save || {};
   spooling++;
   try {
     if (!PLAN_SAVE_BACK) return refused("saving plans back from here is switched off for now");
     let r = await get("plans", key);
-    const ours = line && line.file ? recordOfLine(await getAll("plans"), owner(), line.file) : null;
+    const ours = line && line.file ? recordOfLine(await getAll("plans"), who, line.file) : null;
     if (ours) { r = ours; key = ours.key; }
     if (!r || !(r.file || hasLocal(r))) return refused("this plan is no longer saved on this device");
     // another opening's save waits there (a second window or tab on this plan): never superseded - this one is refused,
@@ -1952,14 +2014,30 @@ export async function keepSave(itemId, save, tell, line) {
     };
     // the copy AND its record under the spool's lock: until a record names the new file, the lock (and `spooling`) is
     // what keeps every window's sweep off it (review LW-3)
-    let old = "", kept = false, base = "", other = false;
+    let old = "", kept = false, base = "", other = false, found = false, unsure = false;
     const spool = async function () {
       const w = await runSpool(key, name, s.file, size, beat);
       if (w.error || w.magic !== MAGIC || w.size !== size) return w;
+      // a save found lost at ONE check (lostSave: `sent.was`) is let go with a new save only when a second look says it
+      // is not there (the two looks of LW-2): this opening never held its work (open() hands the plan's copy then), so a
+      // file the storage finds after all is the person's waiting save again and this save is refused (the app keeps its
+      // draft); a storage that does not answer decides nothing (review R6-SD-2)
+      const pre = await get("plans", key);
+      const pw = pre && !hasLocal(pre) ? lostSave(pre) : null;
+      const look = pw ? { file: pw.file, state: (await fileState(pw.file, pw.size)).state } : null;
       // the record as it is now (another window may have removed it, or kept another opening's save, meanwhile)
       await mutate("plans", key, function (c) {
         if (!c) return undefined;
         if (otherOpening(c, line)) { other = true; return undefined; }
+        const lw = !hasLocal(c) ? lostSave(c) : null;
+        if (lw) {
+          const at = look && look.file === lw.file ? look.state : "";
+          if (at === "ok") {
+            found = true;
+            return Object.assign({}, c, { local: lw, sent: null });     // as verifyFiles' next check would
+          }
+          if (at !== "missing") { unsure = true; return undefined; }
+        }
         const a = withSave(c, name, w.size, nowIso(), saveBase(c, line), w.hash);
         old = a.old;
         base = a.rec.local.base;
@@ -1979,6 +2057,12 @@ export async function keepSave(itemId, save, tell, line) {
     if (w.magic !== MAGIC) { await removeFile(name); return refused("what the takeoff app saved is not a takeoff project file"); }
     if (w.size !== size) { await removeFile(name); return { state: "failed", why: "The save was not kept whole on this device. Save again." }; }
     if (other) { await removeFile(name); return refused(otherSaveWhy()); }
+    if (found) {
+      await removeFile(name);
+      changed(key);
+      return refused("an earlier save of this plan on this " + deviceWord(here()) + " was found after all, and it is not in OneDrive yet");
+    }
+    if (unsure) { await removeFile(name); return { state: "failed", why: "This " + deviceWord(here()) + "'s storage did not answer just now. Save again." }; }
     if (!kept) { await removeFile(name); return refused("this plan was removed from this device meanwhile"); }
     // the app's work is this save now (the next Save of this opening builds on it)
     if (line) { line.file = name; line.base = String(base || ""); }

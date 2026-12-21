@@ -6,9 +6,10 @@
    online; "Check now" asks at once. Remove takes a copy off the device.
 
    Works offline: the page is in the service worker's list, and the sign-in this device holds is read without the
-   network (boot's offline mode). Only for the people who see prices (map/plans.js planFilesFor): plan files carry
-   prices, and the broker refuses anyone else; a person whose Sees prices was taken away finds their saved plans gone
-   from the device once this page (or Search, a project, Home) reads their profile online.
+   network (boot's offline mode). For everyone signed in, prices or not (map/plans.js planFilesFor - IM step 5, the
+   owner's D1 of 2026-12-19: every active person but the agents account; the broker refuses anyone else); an account
+   plans are no longer open to (turned off, the agents account - never for Sees prices: D8) finds its saved plans gone
+   from the device once this page (or Search, a project, Home) reads its profile online.
 
    On a phone or a tablet (owner decision Q4, 2026-11-04) Open first brings the copy here up to the version OneDrive
    holds (when online), then opens it in the portal's own copy of the takeoff app, in a frame over this page
@@ -18,11 +19,13 @@
    The save back (owner decisions Q1-Q3, 2026-11-04): a Save in the frame's takeoff app is kept on this device and sent
    to OneDrive (js/plan-library.js keepSave / sendSaved); its row says "Saved on this iPad", "Sending 45% — keep this
    screen open", "Sent", "Saved as a separate file" or "Not sent — tap to retry" (map/plan-library.js saveText), with
-   Send now / Retry; it is never downloaded over, and Remove says first that it is not in OneDrive yet. */
+   Send now / Retry - only for a person who holds "Can upload to OneDrive" (map/plans.js saveBackFor; one who lost it
+   reads map/plan-library.js heldSaveWords / heldLandedWords: reviews MR2-1, R3-FLOW-1); it is never downloaded over, and
+   Remove says first that it is not in OneDrive yet. Every plan name is shown as typed (D2). */
 
 import { boot, el, esc, confirmBox } from "./shell.js";
-import { planFilesFor, deviceWord } from "../map/plans.js";
-import { folderLabel, fmtSize, fmtAgo, statusText, readyFresh, progressOf, progressHtml, saveText, sendBar, hasLocal, purgeText } from "../map/plan-library.js";
+import { planFilesFor, deviceWord, saveBackFor, PLAN_SAVE_BACK, PLANS_CLOSED } from "../map/plans.js";
+import { folderLabel, fmtSize, fmtAgo, statusText, readyFresh, progressOf, progressHtml, saveTextFor, sendBar, hasLocal, purgeText } from "../map/plan-library.js";
 import { handoffProblem, lastReady, iosHomeRefused, usesFrame, IOS_HOME } from "../plan-handoff.js";
 import * as L from "../plan-library.js";
 
@@ -74,7 +77,9 @@ function paintNet() {
 
 function stateLine(r, done, size) {
   // the person's own save (kept here, on its way to OneDrive, sent, not sent) says more than the copy's status
-  if (r.save && r.status !== "downloading") return { text: saveText(r.save, deviceWord(window)), bar: sendBar(r.save) };
+  // (for the person: a waiting save they may not send reads so, one that may be in OneDrive says that - reviews MR2-1,
+  // R3-FLOW-1)
+  if (r.save && r.status !== "downloading") return { text: saveTextFor(r.save, deviceWord(window), saveBackFor(state.me), !PLAN_SAVE_BACK), bar: sendBar(r.save) };
   const pct = size ? Math.min(99, Math.floor((done / size) * 100)) : null;
   let s = r.status === "downloading" && pct !== null ? "Downloading " + pct + "%" +
     (r.job && r.job.rate ? " · " + fmtSize(r.job.rate) + "/s" : "") : statusText(r.status, !!r.file);
@@ -103,8 +108,9 @@ function rowHtml(r) {
   if (r.file || hasLocal(r)) b.push('<button type="button" class="btn btn-sm" data-act="open" data-id="' + esc(r.itemId) + '">Open</button>');
   if (r.status === "downloading") b.push('<button type="button" class="btn btn-ghost btn-sm" data-act="pause" data-id="' + esc(r.itemId) + '">Pause</button>');
   if (hasLocal(r)) {
-    // the person's own save waits here: it is sent (Send now / Retry), never downloaded over
-    if (sv === "kept" || sv === "failed") {
+    // the person's own save waits here: it is sent (Send now / Retry), never downloaded over - offered only to a person
+    // who may save back (one who lost "Can upload to OneDrive" keeps it on the device: review MR2-1)
+    if (saveBackFor(state.me) && (sv === "kept" || sv === "failed")) {
       b.push('<button type="button" class="btn btn-ghost btn-sm" data-act="send" data-id="' + esc(r.itemId) + '"' +
         (navigator.onLine === false ? " disabled" : "") + ">" + (sv === "failed" ? "Retry" : "Send now") + "</button>");
     }
@@ -297,15 +303,16 @@ async function main() {
   state.me = await boot("", { offline: true });
   const fresh = !!(window.DCR2 && window.DCR2.offline === false);
   if (!planFilesFor(state.me)) {
-    // Sees prices taken away: what this person saved here goes (plan files carry prices) - once the profile was read
-    // online, never on an old copy of it, and only for a person with a trace here (plans saved, the takeoff app opened:
-    // the takeoff app's stores are the device's - anyone else reaching this page takes nothing from anyone; PRICE-2)
+    // an account plans are no longer open to (turned off, the agents account - never for Sees prices: the owner's D8 of
+    // 2026-12-19; a fail-safe, as boot turns such an account away first): what it saved here goes - once the profile was
+    // read online, never on an old copy of it, and only for a person with a trace here (plans saved, the takeoff app
+    // opened: the takeoff app's stores are the device's - anyone else reaching this page takes nothing from anyone;
+    // PRICE-2)
     let gone = null;
     if (fresh && L.supported() && L.tracesHere(L.owner())) { try { gone = await L.purgeOwner(L.owner()); } catch (e) { gone = null; } }
     if (fresh) import("../plan-pictures.js").then(function (P) { return P.forgetAll(L.owner()); }).catch(function () { /* none kept */ });
     const said = purgeText(gone, deviceWord(window));
-    el("libList").innerHTML = '<div class="lib-empty">The Plans Library is for the people who see prices: plan files carry prices.' +
-      (said ? "<br>" + esc(said) : "") + "</div>";
+    el("libList").innerHTML = '<div class="lib-empty">' + esc(PLANS_CLOSED) + (said ? "<br>" + esc(said) : "") + "</div>";
     el("libBar").textContent = "";
     return;
   }

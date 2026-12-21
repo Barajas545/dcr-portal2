@@ -37,8 +37,8 @@
      transfer_card);
    * no activity row is written by any of it (P5 acceptance check 5: no amount in any activity row).
    Made-up data only: a demo approver (a manager with the approve and financials switches, no prices - Q1), kinds
-   and a QuickBooks mark on the sandbox's bills, and bills, payments and invoices on three more made-up jobs (A303,
-   A294, A284) in every state the desk can show (waiting with and without paperwork, approved for check / cash /
+   and a QuickBooks mark on the sandbox's bills, and bills, payments and invoices on three more made-up jobs (A803,
+   A794, A784) in every state the desk can show (waiting with and without paperwork, approved for check / cash /
    either, part paid, paid and not told, told, entered; a memo a spreadsheet would run as a formula; approved for a bank
    transfer - one part paid by ACH - and for a card). */
 (function (root) {
@@ -529,8 +529,8 @@
       if (mine[0] && mine[0].approved_at) entered(mine[0], 10, "QB-1042");
     }
 
-    /* A303 (approved): waiting for an approval - one with its paperwork, one without */
-    const roof = byNumber("A303");
+    /* A803 (approved): waiting for an approval - one with its paperwork, one without */
+    const roof = byNumber("A803");
     if (roof) {
       bill(roof, { vendor: contact("Quarryman Concrete"), kind: "Subcontractor", amount: 3850, description: "Footings and stem wall, phase 1",
         doc: "Quarryman phase 1 invoice.pdf", due_date: day(-5) }, 4);
@@ -543,8 +543,8 @@
       invoice(roof, { description: "Roof framing, deposit" }, [["Deposit - 30% of the contract", 8400]], 6, null);
     }
 
-    /* A294 (in progress): approved for cash and for either, one part paid; a late one */
-    const shop = byNumber("A294");
+    /* A794 (in progress): approved for cash and for either, one part paid; a late one */
+    const shop = byNumber("A794");
     if (shop) {
       const a = bill(shop, { vendor: contact("Oakfield Concrete"), kind: "Subcontractor", amount: 680, description: "Slab patch at the roll-up door",
         doc: "Oakfield patch.pdf", due_date: day(6) }, 30);
@@ -552,12 +552,12 @@
       const b = bill(shop, { vendor_name: "Hillside Equipment Rental", kind: "Equipment", amount: 1200, description: "Telehandler, one week",
         doc: "Telehandler rental.pdf" }, 14);
       approve(b, 12, "both", APPROVER.id, "Cash for the deposit, the rest by check");
-      pay(b, 400, 11, "cash", "Petty cash slip 18", { payee: "Hillside Equipment Rental", memo: "A294 · Telehandler deposit" });
+      pay(b, 400, 11, "cash", "Petty cash slip 18", { payee: "Hillside Equipment Rental", memo: "A794 · Telehandler deposit" });
       // approved to be paid by bank transfer: one part paid by ACH (nobody is told - it is never picked up), one not yet
       const t = bill(shop, { vendor_name: "Summit Steel Fabricators", kind: "Subcontractor", amount: 4120, description: "Moment frame, shop and install",
         doc: "Summit moment frame.pdf" }, 16);
       approve(t, 13, "transfer", APPROVER.id, "Wire or ACH - their bank details are on file");
-      pay(t, 2000, 9, "ach", "ACH 0041-7781", { payee: "Summit Steel Fabricators", memo: "A294 · Moment frame, first half" });
+      pay(t, 2000, 9, "ach", "ACH 0041-7781", { payee: "Summit Steel Fabricators", memo: "A794 · Moment frame, first half" });
       const t2 = bill(shop, { vendor_name: "Northgate Rebar Supply", kind: "Material supplier", amount: 1388.25, description: "Rebar for the slab extension",
         doc: "Northgate rebar.pdf", due_date: day(-8) }, 5);
       approve(t2, 3, "transfer", P.admin);
@@ -565,18 +565,18 @@
       entered(out.invoices[out.invoices.length - 1], 20, "INV-QB-2207");
     }
 
-    /* A284 (in progress): paid by check and not told yet; paid, told and entered */
-    const porch = byNumber("A284");
+    /* A784 (in progress): paid by check and not told yet; paid, told and entered */
+    const porch = byNumber("A784");
     if (porch) {
       const a = bill(porch, { vendor: contact("Brightwater Concrete"), kind: "Subcontractor", amount: 2950, description: "Porch footings",
         doc: "Brightwater footings.pdf" }, 21);
       approve(a, 18, "check", P.admin);
-      pay(a, 2950, 2, "check", "5310", { payee: "Brightwater Concrete", memo: "A284 · Inv " + a.invoice_number + " · Porch footings" });
+      pay(a, 2950, 2, "check", "5310", { payee: "Brightwater Concrete", memo: "A784 · Inv " + a.invoice_number + " · Porch footings" });
       entered(a, 15, "QB-1051");
       const b = bill(porch, { vendor: contact("Larkspur Lumber Supply"), kind: "Material supplier", amount: 812.4, description: "Porch decking and hardware",
         doc: "Larkspur decking.pdf" }, 40);
       approve(b, 36, "check", APPROVER.id);
-      pay(b, 812.4, 33, "check", "5288", { payee: "Larkspur Lumber Supply", memo: "A284 · Porch decking", pickup_told_at: at(32, 3),
+      pay(b, 812.4, 33, "check", "5288", { payee: "Larkspur Lumber Supply", memo: "A784 · Porch decking", pickup_told_at: at(32, 3),
         pickup_told_by: "Casey Accounts", pickup_told_how: "email" });
       entered(b, 30, "QB-1033");
       // approved to be paid on the company card

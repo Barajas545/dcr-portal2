@@ -33,10 +33,10 @@ test("checkFile: up to 25 MB, not empty, with a label", () => {
   assert.equal(F.fmtSize(3.4 * 1024 * 1024), "3.4 MB");
 });
 
-test("a found job reads 'A041 — Deck rebuild' over its town; a street address is never shown (owner, 2026-10-23)", () => {
-  const p = { id: 41, number: "A041", name: "Deck rebuild", address: "12 Cedar Ln", city: "Pine Hollow" };
-  assert.deepEqual(F.hitLines(p), { title: "A041 — Deck rebuild", where: "Pine Hollow" });
-  assert.equal(F.pickedLabel(p), "A041 — Deck rebuild · Pine Hollow");
+test("a found job reads 'A541 — Deck rebuild' over its town; a street address is never shown (owner, 2026-10-23)", () => {
+  const p = { id: 41, number: "A541", name: "Deck rebuild", address: "0000 Cedar Ln", city: "Pine Hollow" };
+  assert.deepEqual(F.hitLines(p), { title: "A541 — Deck rebuild", where: "Pine Hollow" });
+  assert.equal(F.pickedLabel(p), "A541 — Deck rebuild · Pine Hollow");
   assert.deepEqual(F.hitLines({ id: 1, number: "A1" }), { title: "A1", where: "" });
 });
 
@@ -55,7 +55,7 @@ test("the page checks only what it alone knows (job picked, signed, paperwork), 
 });
 
 const ROW = {
-  id: 7, version: 2, reference: "SUB-7KQ4-HM3D", kind: "invoice", state: "pending", project_id: 41, project_label: "A041 — Deck rebuild (then)",
+  id: 7, version: 2, reference: "SUB-7KQ4-HM3D", kind: "invoice", state: "pending", project_id: 41, project_label: "A541 — Deck rebuild (then)",
   vendor_company: "Northwind Roofing", contact_name: "Ari Northwind", contact_email: "ari@northwind-roofing.example", contact_phone: "(805) 555-0161",
   invoice_number: "1042", amount: "4250.00", description: "Trusses set", invoice_date: "2026-10-19", due_date: "2026-11-02", signature_name: "Ari Northwind",
   signed_at: "2026-10-21T17:05:00Z", signature_path: "f/41/receipts/" + "a".repeat(32) + "/SUB INVOICE SUB-7KQ4-HM3D signature.png",
@@ -65,14 +65,14 @@ const ROW = {
 };
 
 test("toSubmission: the job from the projects read (the label it was sent with otherwise), the paperwork once attached", () => {
-  const s = S.toSubmission(ROW, { projects: new Map([["41", { number: "A041", name: "Deck rebuild" }]]), nameOf: () => "" });
+  const s = S.toSubmission(ROW, { projects: new Map([["41", { number: "A541", name: "Deck rebuild" }]]), nameOf: () => "" });
   assert.deepEqual([s.reference, s.kindLabel, s.isCo, s.state, s.stateLabel, s.pending, s.projectLabel, s.amount, s.amountText],
-    ["SUB-7KQ4-HM3D", "Invoice", false, "pending", "Waiting", true, "A041 — Deck rebuild", 4250, "$4,250.00"]);
+    ["SUB-7KQ4-HM3D", "Invoice", false, "pending", "Waiting", true, "A541 — Deck rebuild", 4250, "$4,250.00"]);
   assert.deepEqual(s.document, { name: "SUB INVOICE SUB-7KQ4-HM3D.jpg", path: ROW.document_path, mime: "image/jpeg", size: 1240000 });
   assert.equal(s.signature.path, ROW.signature_path);
   assert.equal(s.signedDay, "2026-10-21");
   assert.deepEqual([s.canAccept, s.acceptWhy, s.hasDocument], [true, "", true]);
-  assert.equal(S.toSubmission(ROW, {}).projectLabel, "A041 — Deck rebuild (then)");
+  assert.equal(S.toSubmission(ROW, {}).projectLabel, "A541 — Deck rebuild (then)");
 });
 
 test("an invoice whose paperwork never arrived cannot be accepted, and says why (a change order can)", () => {

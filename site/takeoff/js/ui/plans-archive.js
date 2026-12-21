@@ -38,8 +38,8 @@ import { pyFixed, pyRoundInt } from '../core/pyformat.js';
 // it does get a plan, and what its Save really does (HANDHELD_SAVE: a new
 // file, through the share sheet only up to its cap, a download above it, and
 // what replacing the plan in Files would do). Only what exists is promised:
-// the portal's 📐 menu opens plans for the people who see prices, with the
-// portal in Safari when it asks for that (FROM_THE_PORTAL).
+// the portal's 📐 menu opens plans, with the portal in Safari when it asks
+// for that (FROM_THE_PORTAL).
 const UNSUPPORTED_COMPUTER =
   'Opening plans from a folder needs Chrome or Edge on a computer. In this '
   + 'browser, use “Open a .takeoff project” and pick the plan file in your '
@@ -354,7 +354,7 @@ export class PlansArchive {
         const ok = await D.confirmDialog('No project folders in it',
           (look.isProjectFolder
             ? `${handle.name} is one project's folder. `
-            : `${handle.name} holds no folders named by a project number (A249, A250 …). `)
+            : `${handle.name} holds no folders named by a project number (A949, A950 …). `)
           + 'The Plans Archive is the folder that holds all the project folders.'
           + '\n\nUse this folder anyway?',
           { okLabel: 'Use it anyway' });
@@ -431,7 +431,7 @@ export class PlansArchive {
   }
 
   /**
-   * A `#plans` / `#plans=A249` link. Opens the browser when the folder can be
+   * A `#plans` / `#plans=A949` link. Opens the browser when the folder can be
    * read; otherwise says which step comes first and remembers the project.
    * Where no folder can be opened at all, the link panel (linkPanel).
    */
@@ -453,7 +453,7 @@ export class PlansArchive {
 
   /**
    * A link that landed where this browser cannot open a folder — Firefox or
-   * Safari on a computer, any phone or tablet. "Plans for A249": that job's
+   * Safari on a computer, any phone or tablet. "Plans for A949": that job's
    * plans already kept on this device, each opened by the start screen's own
    * open path; "Open a .takeoff project", with where to pick the file; and on
    * a computer, the link itself to copy into Edge or Chrome. A dialog, so a

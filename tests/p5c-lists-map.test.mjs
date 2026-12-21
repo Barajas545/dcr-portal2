@@ -26,9 +26,9 @@ test("leads: a row to the old shape and back (trimmed, empty is NULL, the date a
   const row = { id: 7, version: 3, client_name: "Rowan Thistlewood", client_phone: "(805) 555-0141", client_address: "120 Juniper Ln",
     project_name: null, category: "ADU", source: "Website", lead_date: "2026-10-18", last_contacted: "2026-10-20", notes: "Line one\nline two",
     converted_project_id: 12, legacy_sp_id: 4 };
-  const l = L.toLead(row, { 12: { internalIDNumber: "A306", projectName: "Thistlewood ADU" } });
+  const l = L.toLead(row, { 12: { internalIDNumber: "A806", projectName: "Thistlewood ADU" } });
   assert.deepEqual([l.leadClientName, l.leadProjectName, l.leadDate, l.leadLastcontactedDate, l.leadCreateEstimate, l.projectID, l.convertedProjectId, l.version],
-    ["Rowan Thistlewood", "", "2026-10-18", "2026-10-20", true, "A306", 12, 3]);
+    ["Rowan Thistlewood", "", "2026-10-18", "2026-10-20", true, "A806", 12, 3]);
   assert.equal(L.toLead(Object.assign({}, row, { converted_project_id: null }), {}).leadCreateEstimate, false);
   assert.equal(L.toLead(Object.assign({}, row, { last_contacted: "2026-10-20T07:00:00+00:00" }), {}).leadLastcontactedDate, "2026-10-20", "a stamp read as its day");
   assert.deepEqual(L.toLeadRow({ leadClientName: "  Rowan   T.  ", leadClientPhone: "", leadNotes: "  keep\n  my spacing  \n", leadDate: "2026-10-01", nope: "x" }),
@@ -60,7 +60,7 @@ test("leads: chips, suggestions, search (every word), Show open / converted / al
     { id: 1, leadClientName: "Rowan", leadCategory: "ADU", leadSource: "Website", leadDate: "2026-10-18", leadLastcontactedDate: "", leadCreateEstimate: false, leadNotes: "permit set" },
     { id: 2, leadClientName: "Marisol", leadCategory: "Deck", leadSource: "Referral", leadDate: "2026-10-09", leadLastcontactedDate: "2026-10-03", leadCreateEstimate: false, leadNotes: "" },
     { id: 3, leadClientName: "Ezra", leadCategory: "", leadSource: "Website", leadDate: "2026-10-18", leadLastcontactedDate: "2026-10-19", leadCreateEstimate: false, leadNotes: "" },
-    { id: 4, leadClientName: "Hollis", leadCategory: "ADU", leadSource: "", leadDate: "2026-08-01", leadLastcontactedDate: "", leadCreateEstimate: true, projectID: "A306", leadNotes: "" },
+    { id: 4, leadClientName: "Hollis", leadCategory: "ADU", leadSource: "", leadDate: "2026-08-01", leadLastcontactedDate: "", leadCreateEstimate: true, projectID: "A806", leadNotes: "" },
   ];
   assert.deepEqual(L.categories(leads), [{ id: "ADU", n: 2 }, { id: "Deck", n: 1 }, { id: "Uncategorized", n: 1 }]);
   assert.deepEqual(L.suggestions(leads, "leadSource"), ["Referral", "Website"]);
@@ -69,7 +69,7 @@ test("leads: chips, suggestions, search (every word), Show open / converted / al
   assert.deepEqual(L.visibleLeads(leads, { show: "converted" }).map((l) => l.id), [4]);
   assert.deepEqual(L.visibleLeads(leads, { cat: "Uncategorized" }).map((l) => l.id), [3]);
   assert.deepEqual(L.visibleLeads(leads, { q: "website PERMIT" }).map((l) => l.id), [1], "every word, any case");
-  assert.deepEqual(L.visibleLeads(leads, { q: "a306" }).map((l) => l.id), [4], "the converted project's number");
+  assert.deepEqual(L.visibleLeads(leads, { q: "a806" }).map((l) => l.id), [4], "the converted project's number");
   assert.deepEqual(L.leadsSummary(leads, "2026-10-21"), { open: 3, stale: 2 }, "never contacted and 18 days count; 2 days does not");
 });
 
@@ -240,13 +240,13 @@ test("marketing: the chips, the totals over all tasks, the groups (General last)
     { id: 4, marketingTaskName: "Case study", projectID: 11, marketingTaskDate: "2026-08-22", marketingTaskPrice: 650.25, marketingTaskMarkComplete: true, marketingTaskCheckInvoiced: true, marketingTaskCheckPaid: true },
     { id: 5, marketingTaskName: "Yard signs", projectID: null, marketingTaskDate: "2026-10-06", marketingTaskPrice: null, marketingTaskMarkComplete: false },
   ];
-  const byId = { 9: { internalIDNumber: "A267", projectName: "Sandbox" }, 10: { internalIDNumber: "A304", projectName: "Kitchen" }, 11: { internalIDNumber: "A1000", projectName: "Big" } };
+  const byId = { 9: { internalIDNumber: "A267", projectName: "Sandbox" }, 10: { internalIDNumber: "A804", projectName: "Kitchen" }, 11: { internalIDNumber: "A1000", projectName: "Big" } };
   assert.deepEqual(M.totals(tasks), { open: 450, uninv: 300, unpaid: 1200, paid: 650.25, priced: 4, unpriced: 1 });
   assert.deepEqual(M.FILTERS.map((f) => tasks.filter((t) => M.passes(t, f[0])).length), [2, 3, 1, 1, 5]);
   const g = M.groups(tasks, { filter: "all", byId });
-  assert.deepEqual(g.map((x) => x.label), ["A267 — Sandbox", "A304 — Kitchen", "A1000 — Big", M.GENERAL], "numbers in order; General last");
+  assert.deepEqual(g.map((x) => x.label), ["A267 — Sandbox", "A804 — Kitchen", "A1000 — Big", M.GENERAL], "numbers in order; General last");
   assert.deepEqual(g[0].rows.map((t) => t.id), [1, 2], "newest first");
-  assert.deepEqual(M.groups(tasks, { filter: "all", byId, q: "kitchen" }).map((x) => x.label), ["A304 — Kitchen"], "the project's name is searched");
+  assert.deepEqual(M.groups(tasks, { filter: "all", byId, q: "kitchen" }).map((x) => x.label), ["A804 — Kitchen"], "the project's name is searched");
   assert.equal(M.projectLabel(99, byId), "Project 99", "a project the person cannot read");
   const projects = [{ id: 9, internalIDNumber: "A267", projectName: "Sandbox" }];
   assert.equal(M.resolveProject("a267", projects), 9);

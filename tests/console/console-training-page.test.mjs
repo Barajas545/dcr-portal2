@@ -86,7 +86,7 @@ function luis(over = {}) {
 function agent(over = {}) {
   return scope(AGENT, {
     describe: { title: "Timesheet reminder", subtitle: "Watches: Timesheets.", head_button: "Open in the agent editor…", example: "e.g. Start at 5:30" },
-    examples: [{ id: 7, agent_id: "ab12cd34", input: `8 a081 ${EVIL}`, meaning: `8 hours on A081 ${EVIL}`, source: "coach", created_at: "x",
+    examples: [{ id: 7, agent_id: "ab12cd34", input: `8 a581 ${EVIL}`, meaning: `8 hours on A581 ${EVIL}`, source: "coach", created_at: "x",
       source_words: "the coach", added_words: "Oct 3" }],
     wording: { status: `Claude rewrites ${EVIL}`, template: { subject: `Hours ${EVIL}`, body: "Hi {first}, log your hours.", sms: "Log hours" },
       rows: [
@@ -283,11 +283,11 @@ test("reply examples: add one (said and meant), delete after the question", asyn
   const page = await open([AGENT], { view: "examples" }, {
     over: { "training.example.add": () => ({ id: 8, words: "Example added." }),
       "training.example.delete": (a) => (a.confirmed ? { words: "Example deleted." } : { confirm: { title: "Delete the example", question: "Delete this example?" } }) },
-    modal: [{ said: " 8  a081 ", meant: "8 hours on A081 today" }],
+    modal: [{ said: " 8  a581 ", meant: "8 hours on A581 today" }],
   });
-  assert.match(page.el("ctLeft").innerHTML, /«8 a081 &lt;img/);
+  assert.match(page.el("ctLeft").innerHTML, /«8 a581 &lt;img/);
   await page.click({ "data-ct": "ex-add" });
-  assert.deepEqual(page.last("training.example.add").args, { scope: AGENT, said: "8 a081", meant: "8 hours on A081 today" });
+  assert.deepEqual(page.last("training.example.add").args, { scope: AGENT, said: "8 a581", meant: "8 hours on A581 today" });
   await page.click({ "data-ct": "ex-del", "data-id": "7" });
   assert.deepEqual(page.calls.filter((c) => c.method === "training.example.delete").map((c) => c.args), [{ id: 7 }, { id: 7, confirmed: true }]);
   page.modalAnswers.push({ said: "x", meant: "" });

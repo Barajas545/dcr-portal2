@@ -28,6 +28,7 @@ import { toNewStatus, isStatus } from "./status.js";
 import { FLAG_STATES } from "../pm-chart.js";
 import { maskAmounts } from "../money-mask.js";
 import { scrubMoney } from "../scrub-money.js";
+import { planNameAsTyped } from "./onedrive.js";
 
 const ident = function (t) { return t == null ? "" : String(t); };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -290,11 +291,18 @@ export function toPmTask(row, ctx) {
   };
 }
 
-/** An item's document; its name is typed words too (masked without prices, as on the Files tab and in search). */
+/** An item's document; its name is typed words too (masked without prices, as on the Files tab and in search) - but a
+    plan file's (.takeoff / .pdfnotes) name as typed, as on the Files tab and in search (the owner's D2 of 2026-12-19:
+    plan names as typed everywhere; review R1-FLOW-4). The worksite sheet (worksitePayload) still masks every name. A plan
+    file is told by the name as stored, as the database, the Files tab, search and Desktop 2 tell it (never after a space
+    clean-up: "x.takeoff " is no plan file to any of them); the name is trimmed for display only (review R3-AUTH-1). A
+    PDF's markup file ("Invoice 4.pdf.PDFNotes") is shown as its PDF's name: masked (rule M, 2026-12-20: planNameAsTyped). */
 export function toItemFile(row, ctx) {
   const mask = (ctx && ctx.mask) || ident;
+  const raw = row.name == null ? "" : String(row.name);
+  const name = trim(raw);
   return {
-    id: row.id, itemId: row.estimate_item_id, name: mask(trim(row.name)) || "(file)", storage: row.storage === "local" ? "local" : "cloud",
+    id: row.id, itemId: row.estimate_item_id, name: (planNameAsTyped(raw) ? name : mask(name)) || "(file)", storage: row.storage === "local" ? "local" : "cloud",
     path: row.storage_path || null, size: num(row.size), day: dayOf(row.modified_at || row.created_at),
   };
 }

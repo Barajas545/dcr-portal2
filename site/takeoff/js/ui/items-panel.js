@@ -18,7 +18,7 @@ import { reportQty } from '../core/measure.js';
 import { STANDALONE_PAGE } from '../core/takeoff-file.js';
 import {
   CountingModel, sheetRows, sheetTitle, sheetTip, sheetNotes, sheetValueStr, sheetPageWords,
-  countsHere, notCountedHereWhy, soloCount,
+  countsHere, notCountedHereWhy, soloCount, nWords,
 } from '../core/counting.js';
 import { headerAct, headerTip, rowsUnder, HDR_FIELD, HDR_WHAT, SOLO } from '../core/classify.js';
 import {
@@ -1569,22 +1569,32 @@ export class ItemsPanel extends EventTarget {
     const nc = left ? `   ·   ${left} not counted` : '';
     // ...and printed when the Estimate's GRAND TOTAL prints it: whenever it
     // is not zero to the cent, a credit too (the estimator's decision
-    // 2026-12-05) -- "$-250"
+    // 2026-12-05) -- "$-250". One item is "1 item", as the desktop's list
+    // counts (TakeoffItemsPanel._n).
     this.footEl.textContent = lead + (!pairs.length ? `0 items   ·   ${money(cost)}`
       : moneyShows(cost)
-        ? `${items.length} items   ·   ${totals}   ·   ${money(cost)}${nc}`
-        : `${items.length} items   ·   ${totals}${nc}`);
+        ? `${nWords(items.length, 'item')}   ·   ${totals}   ·   ${money(cost)}${nc}`
+        : `${nWords(items.length, 'item')}   ·   ${totals}${nc}`);
     const why = [left
       ? `${left} item${left === 1 ? ' is' : 's are'} taken off on a drawing ${left === 1 ? 'its sheet does' : 'their sheets do'} not count from — marked NOT COUNTED above, and in no total.`
       : '', filterNote].filter(Boolean).join('\n');
     const one = !!tl && tl.others.length === 1;
     // (its own report's GRAND TOTAL only while no filter narrows it: under
     // a floor or group filter it is that report filtered, and under LAB /
-    // MAT no report's -- the filter's own words, below, say which)
+    // MAT no report's -- the filter's own words, below, say which). That
+    // report's GRAND TOTAL leaves the items' materials out when Include
+    // associated materials is unticked, as the desktop 3.11's does (its
+    // _grouped_html: money(entries, with_mats=inc_mats)) -- so the hover
+    // names the tick the footer matches (Portal 2's v37 review MP37-2). And
+    // the area's money buys its own whole boxes of the nails and screws
+    // counted in it, so the areas' totals added up can come to more than the
+    // whole job's (MP37-1).
     this.footEl.title = areaName
       ? `Totals of ${areaName} alone${this._filtering() ? '.'
-        : ' — the GRAND TOTAL of its own report (Report on the area bar).'} `
+        : ' — the GRAND TOTAL of its own report (Report on the area bar) with Include associated materials ticked.'} `
         + `${tl ? `The rest of ${tl.label} and ${tl.words} are` : 'The rest of the job is'} not in them.`
+        + ' Each area buys its own whole boxes of the nails and screws counted in it, so the areas\' '
+        + 'totals added up can come to more than the whole job\'s.'
         + `${why ? `\n${why}` : ''}`
       : tl
         ? `Totals of the takeoff ${tl.label} only — ${tl.words} ${one ? 'is' : 'are'} not in them; `

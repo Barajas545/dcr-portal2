@@ -205,7 +205,7 @@ function hoursWords(a, b) {
   if (hrs < 48) return Math.round(hrs) + " h";
   return Math.round(hrs / 24) + " days";
 }
-/** A bill in a few words: "Kestrel Lumber #4101 · A303". */
+/** A bill in a few words: "Kestrel Lumber #4101 · A803". */
 export function billWords(b, projects) {
   if (!b) return "";
   const pr = projects ? projects.get(String(b.project_id)) : null;

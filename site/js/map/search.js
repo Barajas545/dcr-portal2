@@ -6,10 +6,16 @@
    carries `contact` ({id, name, company, picture_path}: its picture - Books release A3, migration 20261030000200 -
    or its initials, pages/avatar.js).
 
+   A plan file's name (.takeoff / .pdfnotes: map/onedrive.js planNameAsTyped) is shown as typed to everyone, prices or
+   not (IM step 5, the owner's D2/D3 of 2026-12-19) - but a PDF's markup file's is masked as its PDF's (rule M, the
+   owner's answer of 2026-12-20: "Markup follows its PDF"); every other file's, an item's and a task's keep their masks
+   (D6).
+
    Pure module. */
 
 import { statusLabel } from "./status.js";
 import { folderLabel } from "./files.js";
+import { planNameAsTyped } from "./onedrive.js";
 import { scrubMoney } from "../scrub-money.js";
 
 export const LIMIT = 20;
@@ -35,10 +41,12 @@ export function toGroups(res, opts) {
   const mask = typeof opts.mask === "function" ? opts.mask : function (t) { return t; };
   // an item's name and group without prices: the database's own no-price words (the Estimate tab's estimate_print)
   const itemMask = opts.prices === false ? function (t) { return scrubMoney(mask(t)); } : mask;
+  // a file's name: a plan file's as typed (D3), any other masked - a PDF's markup file's too (rule M)
+  const fileMask = function (t) { return planNameAsTyped(t) ? String(t) : mask(t); };
   const needle = opts.prices === false ? String(opts.q == null ? "" : opts.q).trim().slice(0, 100).toLowerCase() : "";
   function shown(key, r) {
     if (!needle || !SHOWN[key]) return true;
-    const m = key === "items" ? itemMask : mask;
+    const m = key === "items" ? itemMask : key === "files" ? fileMask : mask;
     const has = function (t) { return String(t).toLowerCase().indexOf(needle) !== -1; };
     const field = function (f) { return r && r[f] != null ? String(r[f]) : ""; };
     if (SHOWN[key].some(function (f) { return has(m(field(f))); })) return true;
@@ -89,7 +97,7 @@ export function toGroups(res, opts) {
   });
   add("Files", "files", res.files, function (f) {
     return {
-      title: f.name ? mask(f.name) : "(no name)",
+      title: f.name ? fileMask(f.name) : "(no name)",
       sub: join([numberOf(f.project_id), folderLabel(f.folder), f.version_no > 1 ? "v" + f.version_no : ""]),
       href: "project.html?id=" + encodeURIComponent(f.project_id) + "&tab=files",
     };

@@ -71,7 +71,7 @@ test("books_desk (M5b): the bill's columns, the project label, paid_total, owed,
   assert.equal(r.owed, 800);
   assert.equal(r.pay_state, "part_paid");
   assert.equal(r.kind, "Equipment");
-  assert.match(r.project_label, /^A294 — /);
+  assert.match(r.project_label, /^A794 — /);
   const blocked = rows.find((x) => x.id === bill("Roof framing package (back order)").id);
   assert.deepEqual([blocked.state, blocked.reason, blocked.documented], ["blocked", "No invoice attached, so it cannot be approved.", false]);
   for (const k of ["manager", "lead", "agents"]) assert.deepEqual((await clientAs(E, id(k)).from("books_desk").select("*")).data, [], k);

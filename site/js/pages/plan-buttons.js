@@ -8,31 +8,35 @@
    sees it (decision 2). When no answer comes (the takeoff folder not set up, the function not deployed, the broker
    busy, offline) nothing is said and the slots stay hidden: the page works as before.
 
-   The Plans Library (owner 2026-10-26): for a person who sees prices (map/plans.js planFilesFor), 📐 opens a menu of
-   the project's plan files instead (op plans_list): each one opens in the takeoff app (online, over byte ranges), or is
-   saved on this device to open with no signal - and kept up to date by itself (js/plan-library.js). Offline, the menu
-   lists what is saved for the project. The page's own link (the Plans Archive on this computer) stays at its foot.
+   The Plans Library (owner 2026-10-26): for everyone signed in, prices or not (map/plans.js planFilesFor - IM step 5,
+   the owner's D1 of 2026-12-19: every active person but the agents account), 📐 opens a menu of the project's plan
+   files instead (op plans_list): each one opens in the takeoff app (online, over byte ranges), or is saved on this
+   device to open with no signal - and kept up to date by itself (js/plan-library.js). Offline, the menu lists what is
+   saved for the project. The page's own link (the Plans Archive on this computer) stays at its foot.
 
    On a phone or a tablet (owner decision Q4, 2026-11-04; map/plans.js handheld) the Plans Archive is no door (a folder
    only Chrome or Edge on a computer opens): the menu's foot leads to the Plans Library only; Open puts the plan on the
    device first (its green bar), then opens it in the portal's own copy of the takeoff app, in a frame over the page
-   (js/plan-library.js openOnDevice, js/plan-frame.js) - the home-screen app included, so it saves there too; and a
-   person who does not see prices gets a plain "Plans are for the people who see prices" from 📐 (data-plan-none)
-   instead of a dead end. openPlans() is the same 📐 for another door (the Takeoffs tab's).
+   (js/plan-library.js openOnDevice, js/plan-frame.js) - the home-screen app included, so it saves there too; and an
+   account plans are not open to gets a plain map/plans.js PLANS_CLOSED from 📐 (data-plan-none) instead of a dead end.
+   openPlans() is the same 📐 for another door (the Takeoffs tab's).
 
    The save back (owner decisions Q1-Q3, 2026-11-04): a Save in the frame's takeoff app is kept on this device and sent
    to OneDrive by the Plans Library (js/plan-library.js keepSave / sendSaved); a row says where it is - "Saved on this
    iPad", "Sending 45%", "Sent", "Saved as a separate file", "Not sent — tap to retry" (map/plan-library.js saveText) -
-   with Send now / Retry, and no download is offered over a save waiting there. */
+   with Send now / Retry - only for a person who holds "Can upload to OneDrive" (map/plans.js saveBackFor; one who lost
+   it reads map/plan-library.js heldSaveWords, or heldLandedWords for a save that may be in OneDrive: reviews MR2-1,
+   R3-FLOW-1) - and no download is offered over a save waiting there.
+   Every plan name is shown as typed (D2). */
 
 import * as onedrive from "../repo/onedrive.js";
-import { planButtonHtml, planFilesFor, plansLink, handheld, deviceWord, PRICES_ONLY } from "../map/plans.js";
-import { folderLabel, sortFiles, fmtSize, statusText, progressOf, progressHtml, saveText, sendBar, hasLocal } from "../map/plan-library.js";
+import { planButtonHtml, planFilesFor, plansLink, handheld, deviceWord, PLANS_CLOSED, saveBackFor, PLAN_SAVE_BACK } from "../map/plans.js";
+import { folderLabel, sortFiles, fmtSize, statusText, progressOf, progressHtml, saveTextFor, sendBar, hasLocal } from "../map/plan-library.js";
 import { handoffProblem, iosHomeRefused, usesFrame, frameOpen, IOS_HOME } from "../plan-handoff.js";
 
 const wired = new WeakSet();
 let lib = null;
-/** js/plan-library.js, loaded the first time a price person needs it (a crew phone never loads it); a failed load is
+/** js/plan-library.js, loaded the first time a page needs it (a menu opened, the saved plans kept fresh); a failed load is
     tried again next time, never kept. */
 function library() {
   if (!lib) lib = import("../plan-library.js").catch(function (e) { lib = null; throw e; });
@@ -40,7 +44,7 @@ function library() {
 }
 
 /** The user ids that have plans saved on this device (js/plan-library.js keeps this list: ids only), and those that
-    opened the takeoff app in the frame here (js/takeoff-stores.js: its drafts carry prices too). */
+    opened the takeoff app in the frame here (js/takeoff-stores.js: its drafts go in the same purge). */
 function ownersHere() {
   const ids = [];
   ["dcr2-plan-owners", "dcr2-takeoff-users"].forEach(function (k) {
@@ -52,10 +56,10 @@ function ownersHere() {
   return ids;
 }
 
-/** On a page that opens often (Search, a project, the home page): for a person who sees prices, ask OneDrive for new
-    versions of the plans saved on this device now and then, and (opts.download !== false) download what needs it -
-    quietly. For a person whose Sees prices was taken away, read online just now, the plans they saved here go (plan files
-    carry prices). Never throws. */
+/** On a page that opens often (Search, a project, the home page): for everyone signed in (map/plans.js planFilesFor),
+    ask OneDrive for new versions of the plans saved on this device now and then, and (opts.download !== false)
+    download what needs it - quietly. For a profile plans are no longer open to (turned off, the agents account - never
+    for Sees prices: the owner's D8 of 2026-12-19), read online just now, the plans they saved here go. Never throws. */
 export function keepPlansFresh(me, opts) {
   if (!onedrive.LIVE || !me) return;
   const fresh = !!(typeof window !== "undefined" && window.DCR2 && window.DCR2.offline === false);
@@ -98,9 +102,9 @@ export async function paintPlans(root, me, still) {
   return drawn;
 }
 
-/** The 📐 of a project for another door (the Takeoffs tab's on a phone or a tablet): the menu of its plan files for a
-    person who sees prices, the plain "Plans are for the people who see prices" for anyone else. o: {projectId, number,
-    title, me, from}. */
+/** The 📐 of a project for another door (the Takeoffs tab's on a phone or a tablet): the menu of its plan files for
+    everyone signed in, the plain PLANS_CLOSED for an account plans are not open to. o: {projectId, number, title, me,
+    from}. */
 export function openPlans(o) {
   openMenu(Object.assign({}, o, { none: !planFilesFor(o.me) }));
 }
@@ -136,11 +140,12 @@ export function menuRows(files, saved) {
 }
 
 /** A row's state line: "Downloading 45%", the person's own save ("Saved on this iPad", "Sending 45%", "Sent", "Saved as
-    a separate file", "Not sent — tap to retry"), or what its status says. */
-function stateText(s, done, size) {
+    a separate file", "Not sent — tap to retry"; for `me` - a person who may not save back reads that a waiting save is
+    not sent, or may already be in OneDrive: reviews MR2-1, R3-FLOW-1), or what its status says. */
+function stateText(s, done, size, me) {
   if (!s) return "";
   if (s.status === "downloading" && size) return "Downloading " + Math.min(99, Math.floor((done / size) * 100)) + "%";
-  if (s.save && s.status !== "downloading") return saveText(s.save, deviceWord(typeof window !== "undefined" ? window : null));
+  if (s.save && s.status !== "downloading") return saveTextFor(s.save, deviceWord(typeof window !== "undefined" ? window : null), saveBackFor(me), !PLAN_SAVE_BACK);
   return statusText(s.status, !!s.file) + (s.dl && s.dl.error && s.status !== "downloading" ? " — " + s.dl.error : "");
 }
 /** A row's bar: its download's, or its save's on the way to OneDrive. */
@@ -149,17 +154,20 @@ function barOf(s, done, size) {
   return s ? progressOf(s, done, size) : null;
 }
 
-function rowHtml(r, noSave) {
+/** A row for `me` (the signed-in person): the name as typed (D2), Send now / Retry only for a person who may save back
+    (saveBackFor: "Can upload to OneDrive" - review MR2-1). Exported for tests/p11-plans-all.test.mjs. */
+export function rowHtml(r, noSave, me) {
   const s = r.saved;
   const meta = [r.where, r.size != null ? fmtSize(r.size) : "", day(r.modified)].filter(Boolean).join(" · ");
-  const state = s ? stateText(s, s.job ? s.job.done : 0, s.job ? s.job.size : 0) : "";
+  const state = s ? stateText(s, s.job ? s.job.done : 0, s.job ? s.job.size : 0, me) : "";
   const openable = (s && (s.file || hasLocal(s))) || r.file;
   const btns = [];
   if (openable) btns.push('<button type="button" class="btn btn-sm" data-pl-act="open" data-id="' + esc(r.id) + '">Open</button>');
   if (noSave) { /* an iPhone or iPad home-screen app: no saving here (IOS_HOME) */ }
   else if (s && hasLocal(s)) {
-    // the person's own save waits here: it is sent (Send now / Retry), never downloaded over
-    if (s.save && (s.save.state === "kept" || s.save.state === "failed")) {
+    // the person's own save waits here: it is sent (Send now / Retry), never downloaded over - offered only to a person
+    // who may save back (one who lost "Can upload to OneDrive" keeps it on the device: review MR2-1)
+    if (saveBackFor(me) && s.save && (s.save.state === "kept" || s.save.state === "failed")) {
       btns.push('<button type="button" class="btn btn-ghost btn-sm" data-pl-act="send" data-id="' + esc(r.id) + '">' +
         (s.save.state === "failed" ? "Retry" : "Send now") + "</button>");
     }
@@ -214,10 +222,10 @@ function say(text, kind) {
   n.className = "pl-say" + (kind ? " " + kind : "");
 }
 
-/** The menu's words for this device and person: its lead and its foot (pure: the tests read them). `none`: a person who
-    does not see prices on a phone or a tablet (no list, no library: PRICES_ONLY). */
+/** The menu's words for this device and person: its lead and its foot (pure: the tests read them). `none`: an account
+    plans are not open to (map/plans.js planFilesFor false: no list, no library - PLANS_CLOSED). */
 export function menuText(number, hand, none) {
-  if (none) return { lead: PRICES_ONLY, foot: "" };
+  if (none) return { lead: PLANS_CLOSED, foot: "" };
   return {
     lead: hand
       ? "Open puts the plan on this device first (the green bar), then opens it in the takeoff app — with no signal next time too. " +
@@ -271,7 +279,8 @@ async function openMenu(o) {
     if (b && !b.disabled) act(c, b.getAttribute("data-pl-act"), b.getAttribute("data-id"));
   });
   setTimeout(function () { const x = host.querySelector(".pl-x"); if (x) x.focus(); }, 20);
-  // a person who does not see prices: the plain sentence, nothing asked of the broker, the library never loaded
+  // an account that may not open plans (a profile missing, turned off or the agents account: planFilesFor - D1): the
+  // plain sentence, nothing asked of the broker, the library never loaded
   if (o.none) return;
 
   try {
@@ -310,7 +319,7 @@ function paintProgress(c, m) {
   if (s.status !== "downloading") { clearTimeout(c.repaint); c.repaint = setTimeout(function () { if (current === c) paint(c); }, 150); return; }
   const n = row.querySelector(".pl-state");
   n.hidden = false;
-  n.textContent = stateText(s, m.done, m.size);
+  n.textContent = stateText(s, m.done, m.size, c.o.me);
   setBar(row.querySelector(".plan-prog"), progressOf(s, m.done, m.size));
 }
 
@@ -323,7 +332,7 @@ function paintSend(c, m) {
   s.save = { state: "sending", pct: m.size ? Math.min(99, Math.floor((m.sent / m.size) * 100)) : 0 };
   const n = row.querySelector(".pl-state");
   n.hidden = false;
-  n.textContent = stateText(s, 0, 0);
+  n.textContent = stateText(s, 0, 0, c.o.me);
   setBar(row.querySelector(".plan-prog"), sendBar(s.save));
 }
 
@@ -353,7 +362,7 @@ async function paint(c) {
   if (!rows.length) {
     list.innerHTML = notes || '<div class="pl-empty">' + esc(c.files ? "No plan files for this project in OneDrive." : "Nothing is saved on this device for this project.") + "</div>";
   } else {
-    list.innerHTML = notes + rows.map(function (r) { return rowHtml(r, ios); }).join("");
+    list.innerHTML = notes + rows.map(function (r) { return rowHtml(r, ios, c.o.me); }).join("");
   }
   if (wasId !== null) {
     // the same button of the same row; else that row's last one (the Save / Pause / Resume that took its place)

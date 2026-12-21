@@ -10,16 +10,22 @@
    * drift: the broker's contract as Portal 2 knows it - the ops, every error code, the site's origin in CORS, the
      chunk unit and its 191 x 320 KiB cap, the upload allowlist and the download blocklist - and the page's rules
      (map/onedrive.js) answering as the broker's paths.ts on made-up names: stems, amounts, what is hidden from whom,
-     segments, the upload names, the files table's shape;
+     segments, the upload names, the files table's shape - and the plan files' own rules (IM step 5, the owner's D3 of
+     2026-12-19, the broad reading of 2026-12-20: isPlanFile, fileNameHidden, no planMoneyHidden on either side, no
+     priced upload type left);
    * the plan buttons (owner 2026-10-26), once the broker has op plans_for (until then a line says the checks wait): the
      op and takeoff_not_configured in the drift; the takeoff folder not set up (no ONEDRIVE_TAKEOFF_ITEM_ID) is a quiet {}
      for repo/onedrive.js plansFor; set up (when test_world.ts's settings have it), a field person's answer carries the
-     project's number and a count only, a deleted project left out; signed out 401, the agents account 403;
+     project's number and a count only, a deleted project left out; signed out 401, the agents account 403; and the
+     Plans Library's plans_list / plan_link for everyone signed in (D1): a lead and a viewer without prices list the
+     plans and get a link, names as they are (D2) - the viewer never save_back -, the agents account 403;
    * the iPad's save back (owner decisions Q1-Q3 of 2026-11-04; contract C1), once the broker has plan_save_session /
      plan_save_done (until then a line says the check waits): the ops and not_saved / plan_changed in the drift; an
      admin's save through Portal 2's own uploader replaces the made-up plan (its id kept, a new version as plans_list
      words it), a device with the old version saves a copy beside it ("<stem> - iPad <date> <time>.takeoff"), and a
-     person without prices or without the switch is refused; and, once the broker has plan_save_commit (contract
+     person without the switch is refused - and, once the broker's gate is the upload switch alone (DCR Desktop 2
+     imp/plans-all after the owner's 2026-12-14: no PLAN_SAVE_FORBIDDEN export), a person with the switch and without
+     prices passes it (before that, refused too); and, once the broker has plan_save_commit (contract
      addendum 2, C1b), as Portal 2's library drives it - the plan's name to the session, a replace DEFERRED (every chunk
      202, the broker's commit with the session's address and the save's quickXorHash from site/js/quickxor.js, which
      must be OneDrive's - fake_graph.ts hashes with the broker's quickxor.ts), an office save during the upload made the
@@ -64,8 +70,20 @@
    * Make the folder (a manager; a viewer refused); an upload by a lead through the page's uploader - chunks straight to
      the (fake) upload URL with no Authorization header, the last one's driveItem, upload_done - becomes the lead's own
      files row (storage local, source portal2, Floor Plans, its rel_path) with the activity line, read back by
-     repo/files.js and merged onto the OneDrive row; a lost last answer never makes a second file; the takeoff rule (a
-     lead 415, a manager with prices recorded and read with prices only); a program never opened.
+     repo/files.js and merged onto the OneDrive row; a lost last answer never makes a second file; the plan files (D3):
+     a lead without prices or financials uploads "Bid $12,000.takeoff", "Plan.pdfnotes" and "Invoice 4.takeoff" (the
+     broad reading of 2026-12-20: a plan file's own name has no word or amount test), lists them and reads their rows
+     back as typed - a field person with neither switch and a manager with prices only read "Invoice 4.takeoff"'s row
+     too -, while "Estimate.pdf" stays hidden and refused, "Invoice 4.pdf" is refused, a plan under an Invoices, Bids or
+     amount folder is refused for the lead, and one the admin puts under Floor Plans/Invoices lands in OneDrive
+     unrecorded (priced_name) and stays hidden from the lead; a takeoff a manager with prices recorded is the lead's to
+     read too; a program never opened;
+   * rule M (the owner's answer of 2026-12-20, "Markup follows its PDF"): the drift over DCR Desktop 2's shared markup
+     cases (pdfOfMarkup and every name rule, person by person); a lead with neither switch is refused
+     "Invoice 4.pdf.PDFNotes", never lists or opens it and never reads its row (the select policy's markup clause), while
+     "Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes" and "Invoice 4.takeoff" stay open; a manager with prices and without
+     financials: the invoice's markup hidden like its PDF (refused, not listed, its row not read), the estimate's seen;
+     the admin's uploads of both land unrecorded (priced_name, as their PDFs' names).
    Made-up people, project and files only. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -97,6 +115,7 @@ export async function run(h) {
   await site("quickxor.js");                                  // the device's quickXorHash (a classic script: self.DCR2QuickXor)
   const QX = globalThis.DCR2QuickXor;
   const files = await site("repo/files.js");
+  const MARKUP = JSON.parse(readFileSync(path.join(SITE, "..", "tests", "vectors", "pdf-markup-cases.json"), "utf8"));
   const id = (k) => PEOPLE[k].id;
 
   /* ── the made-up project and switches (the admin's, as DCR Desktop 2's Users page or the Access tab sets them) ── */
@@ -142,6 +161,9 @@ export async function run(h) {
   // and its repair round 5 (contract addendum 6 H1: a restore is ONE POST, and one whose answer does not say whether it
   // went through is read from the version history again) - no new export: its log line is the mark
   const HAS_R5 = HAS_R4 && /the restore's answer was lost/.test(readFileSync(path.join(FN, "handler.ts"), "utf8"));
+  // and the save gate as the owner re-decided it on 2026-12-14 (IM §7.1.4): the upload switch, prices or not - the mark
+  // is that the prices-only refusal PLAN_SAVE_FORBIDDEN is no longer exported (its words are gone with it)
+  const SWITCH_ONLY = HAS_SAVE && !("PLAN_SAVE_FORBIDDEN" in fn);
   let onFetch = null;                  // a check's: run before a request reaches the fake Graph (an office save just then)
   let takeoffSet = true;               // false: the settings without ONEDRIVE_TAKEOFF_ITEM_ID (the takeoff folder not set up)
   let planSave;                        // ONEDRIVE_PLAN_SAVE for a check (undefined: test_world.ts's own)
@@ -262,7 +284,11 @@ export async function run(h) {
       same(fn.CHUNK_MULTIPLE, OD.CHUNK_UNIT, "320 KiB");
       same(fn.MAX_CHUNK_BYTES, OD.MAX_CHUNK, "191 x 320 KiB");
       same(Array.from(P.UPLOAD_EXTS).sort(), OD.UPLOAD_EXTS.slice().sort(), "the upload allowlist");
-      same(Array.from(P.PRICED_UPLOAD_EXTS).sort(), OD.PRICED_UPLOAD_EXTS.slice().sort(), "the priced upload types");
+      // (the plan files for everyone who uploads: D3 - no priced upload type left on either side)
+      ok(OD.UPLOAD_EXTS.includes("takeoff") && OD.UPLOAD_EXTS.includes("pdfnotes"), "the plan files in the allowlist");
+      ok(!("PRICED_UPLOAD_EXTS" in P) && !("PRICED_UPLOAD_EXTS" in OD), "no priced upload types (paths.ts and map/onedrive.js)");
+      // (the broad reading of "any name", 2026-12-20: the narrow reading's switch point is gone on both sides)
+      ok(!("planMoneyHidden" in P) && !("planMoneyHidden" in OD), "no planMoneyHidden (paths.ts and map/onedrive.js)");
       same(Array.from(P.BLOCKED_DOWNLOAD_EXTS).sort(), OD.BLOCKED_DOWNLOAD_EXTS.slice().sort(), "the download blocklist");
       same([P.MAX_NEW_FILE_NAME, P.MAX_FOLDER_NAME, P.MAX_SUBPATH, P.MAX_SUBPATH_PARTS, P.MAX_PROJECT_PATH, P.MAX_PATH_TEXT],
         [OD.MAX_NEW_FILE_NAME, OD.MAX_FOLDER_NAME, OD.MAX_SUBPATH, OD.MAX_SUBPATH_PARTS, OD.MAX_PROJECT_PATH, OD.MAX_PATH_TEXT], "the limits");
@@ -273,17 +299,25 @@ export async function run(h) {
       const names = ["Estimates", "Change_Orders", "Ｅｓｔｉｍａｔｅｓ", "Morbid", "2026 bids", "Invoices", "Old portal records", "Old portal documents", "Deck $4,500.pdf",
         "paid 4500 cash.txt", "L1.takeoff", "notes.PDFNOTES", "~$x.docx", "desktop.ini", ".hidden", "x.tmp", "_vti_cnf", "Floor Plans", "Permit.pdf", "a∕b",
         "con", "COM¹.txt", "x.", " x", "..", "a:b", "a‮b", "．．", "Macro.xlsm", "tool.exe", "Plan.PDF", "x".repeat(201) + ".pdf", "Quote 3.pdf", "README",
-        "Subcontractor Invoices", "Contract payments.xlsx", "Change order invoice 3.pdf", "Invoice 12.pdf", "A253Estimate.pdf", "2026Invoice.pdf",
-        "A305Quote.pdf", "Old.takeoff", "Tabidze survey.pdf"];
-      const viewers = [{ prices: false, financials: false }, { prices: true, financials: false }, { prices: true, financials: true }];
+        "Subcontractor Invoices", "Contract payments.xlsx", "Change order invoice 3.pdf", "Invoice 12.pdf", "A753Estimate.pdf", "2026Invoice.pdf",
+        "A805Quote.pdf", "Old.takeoff", "Tabidze survey.pdf", "Invoice 4.takeoff", "Contract payments.takeoff", "Bid $12,000.takeoff",
+        "A900 Estimate.pdfnotes", "Plan.Takeoff", "Ｂid.ｔａｋｅｏｆｆ", "~$Bid.takeoff", "x.takeoff.tmp", "Plan．takeoff", "Plan.ｐｄｆｎｏｔｅｓ"]
+        // rule M (2026-12-20): DCR Desktop 2's shared markup cases (tests/vectors/pdf-markup-cases.json, its byte copy)
+        .concat(MARKUP.cases.map((c) => c.in), MARKUP.not_plan, ["~$Invoice 4.pdf.PDFNotes", ".Invoice 4.pdf.PDFNotes"]);
+      ok(typeof P.pdfOfMarkup === "function", "the broker has rule M (paths.ts pdfOfMarkup)");
+      const viewers = [{ prices: false, financials: false }, { prices: true, financials: false }, { prices: true, financials: true },
+        { prices: false, financials: true }];
       for (const n of names) {
         same(OD.stemOf(n), P.stemOf(n), "stem " + n);
         same(OD.stems(n), P.stems(n), "stems " + n);
         same(OD.quotesAmount(n), P.quotesAmount(n), "amount " + n);
         same(OD.segmentProblem(n), P.segmentProblem(n), "segment " + n);
         same(OD.downloadable(n), P.downloadable(n), "download " + n);
+        same(OD.isPlanFile(n), P.isPlanFile(n), "a plan file " + n);
+        if (typeof P.pdfOfMarkup === "function") same(OD.pdfOfMarkup(n), P.pdfOfMarkup(n), "a PDF's markup " + n);
         for (const v of viewers) {
           same(OD.nameHidden(n, v), P.nameHidden(n, v), "hidden " + n + " " + JSON.stringify(v));
+          same(OD.fileNameHidden(n, v), P.fileNameHidden(n, v), "a file hidden " + n + " " + JSON.stringify(v));
           const mine = OD.uploadProblem(n, v), theirs = P.uploadName(n, v);
           same(mine ? mine.code : null, "code" in theirs ? theirs.code : null, "upload " + n + " " + JSON.stringify(v));
           same(OD.folderProblem(n, v), P.folderSegmentProblem(n, v), "folder " + n);
@@ -360,25 +394,119 @@ export async function run(h) {
       same(Number((await client.run(() => sql("select count(*)::int as n from public.files where name like 'Permit%' and project_id = $1", [pid]), "owner"))[0].n), 1, "one row");
     });
 
-    await check("Part 4 OneDrive: who may upload what - a field person without the switch, a viewer, the allowlist, the takeoff rule (D8)", async () => {
+    await check("Part 4 OneDrive: who may upload what - a field person without the switch, a viewer, the allowlist, the plan files (D3, the broad reading: any name, a money one too; their folders keep every test)", async () => {
       const ask = (o) => od.uploadSession(Object.assign({ projectId: pid, folder: "Documents", name: "a.pdf", size: 10 }, o));
       for (const k of ["field2", "viewer", "manager", "accountant"]) { client.as(id(k)); same((await refused(() => ask({}), "forbidden", k)).status, 403, k); }
       client.as(id("lead"));
       same((await refused(() => ask({ name: "tool.exe" }), "file_type", "a program")).status, 415, "exe");
-      same((await refused(() => ask({ name: "L1.takeoff", folder: "Floor Plans" }), "file_type", "a takeoff without prices")).status, 415, "takeoff");
       same((await refused(() => ask({ name: "Quote 3.pdf" }), "invalid", "a priced name without prices")).field, "name", "quote");
+      same((await refused(() => ask({ name: "Estimate.pdf" }), "invalid", "an estimate's name without prices")).field, "name", "estimate");
+      same((await refused(() => ask({ name: "Invoice 4.pdf" }), "invalid", "a non-plan money name without prices")).field, "name", "invoice pdf");
+      // a plan file's folders keep every test: under a money, priced or amount folder, refused for the lead
+      for (const relDir of ["Invoices", "Bids", "Deck $4,500"]) {
+        same((await refused(() => ask({ name: "Level 3.takeoff", folder: "Floor Plans", relDir }), "invalid", "a plan under " + relDir)).field, "rel_dir", relDir);
+      }
       same((await refused(() => ask({ relDir: "Items/12 - Beam" }), "invalid", "Documents/Items")).field, "rel_dir", "items");
       same((await refused(() => ask({ folder: "Photos" }), "invalid", "Photos")).field, "folder", "photos");
-      client.as(id("manager2"));
+      // the lead (no prices or financials, the switch) uploads plan files with any name, a money one too (the broad
+      // reading): recorded, listed and read back as typed
       const up = uploader();
-      up.add({ projectId: pid, file: file(40, "L1.takeoff"), folder: "Floor Plans", relDir: "", name: "L1.takeoff" });
-      const [job] = await settle(up);
-      same([job.state, job.result && job.result.recorded], ["done", true], "a manager with prices records a takeoff");
+      up.add({ projectId: pid, file: file(40, "Bid $12,000.takeoff"), folder: "Floor Plans", relDir: "", name: "Bid $12,000.takeoff" });
+      up.add({ projectId: pid, file: file(30, "Plan.pdfnotes"), folder: "Floor Plans", relDir: "", name: "Plan.pdfnotes" });
+      up.add({ projectId: pid, file: file(20, "Invoice 4.takeoff"), folder: "Floor Plans", relDir: "", name: "Invoice 4.takeoff" });
+      const jobs = await settle(up);
+      same(jobs.map((j) => [j.state, j.result && j.result.recorded]), [["done", true], ["done", true], ["done", true]], "the lead records all three: " + jobs.map((j) => j.error).join(" "));
+      const listed = (await od.list(pid, "Floor Plans")).entries.map((e) => e.name);
+      ok(["Bid $12,000.takeoff", "Plan.pdfnotes", "Invoice 4.takeoff"].every((n) => listed.includes(n)), "listed in OneDrive for the lead, as typed: " + JSON.stringify(listed));
+      const rows = (await files.listCurrent(pid)).map((x) => x.name);
+      ok(["Bid $12,000.takeoff", "Plan.pdfnotes", "Invoice 4.takeoff"].every((n) => rows.includes(n)), "and their rows read back (D3): " + JSON.stringify(rows));
+      // the money-named plan's row: read by a field person with neither switch and a manager with prices only too
+      for (const k of ["field2", "manager2"]) {
+        client.as(id(k));
+        ok((await files.listCurrent(pid)).some((x) => x.name === "Invoice 4.takeoff"), k + " reads Invoice 4.takeoff's row");
+      }
       client.as(id("lead"));
-      ok(!(await od.list(pid, "Floor Plans")).entries.some((e) => /takeoff/i.test(e.name)), "hidden in OneDrive for the lead");
-      ok(!(await files.listCurrent(pid)).some((f) => /takeoff/i.test(f.name)), "and its row too (D8)");
+      // an estimate PDF in the same folder stays hidden from the lead, and listed for prices
+      const fp = Array.from(g.items.values()).find((i) => i.name === "Floor Plans" && i.folder && Array.from(g.items.values()).some((p) => p.id === i.parent && p.name === folderName));
+      g.file(fp.id, "Estimate.pdf", 5);
+      ok(!(await od.list(pid, "Floor Plans")).entries.some((e) => e.name === "Estimate.pdf"), "Estimate.pdf hidden for the lead");
+      // a plan under a money folder (the admin's upload): in OneDrive, not recorded (priced_name - its folders' words),
+      // and hidden from the lead with its folder
+      client.as(id("admin"));
+      const up2 = uploader();
+      up2.add({ projectId: pid, file: file(20, "Level 4.takeoff"), folder: "Floor Plans", relDir: "Invoices", name: "Level 4.takeoff" });
+      const [inv] = await settle(up2);
+      same([inv.state, inv.result && inv.result.recorded, inv.result && inv.result.reason], ["done", false, "priced_name"], "a plan under Invoices lands unrecorded: " + inv.error);
+      ok(Array.from(g.items.values()).some((i) => i.name === "Level 4.takeoff"), "it is in OneDrive");
+      client.as(id("lead"));
+      ok(!(await od.list(pid, "Floor Plans")).entries.some((e) => e.name === "Invoices"), "its Invoices folder hidden from the lead");
+      await refused(() => od.list(pid, ["Floor Plans", "Invoices"]), "not_found", "listing into it");
+      // a takeoff a manager with prices recorded: the lead's to list and read too (D3)
       client.as(id("manager2"));
-      ok((await od.list(pid, "Floor Plans")).entries.some((e) => e.name === "L1.takeoff"), "listed for prices");
+      const up3 = uploader();
+      up3.add({ projectId: pid, file: file(40, "L1.takeoff"), folder: "Floor Plans", relDir: "", name: "L1.takeoff" });
+      const [job] = await settle(up3);
+      same([job.state, job.result && job.result.recorded], ["done", true], "a manager with prices records a takeoff");
+      ok((await od.list(pid, "Floor Plans")).entries.some((e) => e.name === "Estimate.pdf"), "Estimate.pdf listed for prices");
+      client.as(id("lead"));
+      ok((await od.list(pid, "Floor Plans")).entries.some((e) => e.name === "L1.takeoff"), "the manager's takeoff listed for the lead");
+      ok((await files.listCurrent(pid)).some((x) => x.name === "L1.takeoff"), "and its row too (D3)");
+      client.as(null);
+    });
+
+    await check("Part 4 OneDrive: rule M (the owner's answer of 2026-12-20, \"Markup follows its PDF\") - a PDF's markup file follows its PDF through the broker and the database: a lead with neither switch is refused \"Invoice 4.pdf.PDFNotes\", never lists or opens it and never reads its row, while \"Level 2.pdf.PDFNotes\" and \"Invoice 4.takeoff\" stay open; a manager with prices and without financials: the invoice's markup hidden like its PDF, the estimate's markup seen; the admin all", async () => {
+      ok(typeof P.pdfOfMarkup === "function", "the broker has rule M (paths.ts pdfOfMarkup)");
+      const fp = Array.from(g.items.values()).find((i) => i.name === "Floor Plans" && i.folder && Array.from(g.items.values()).some((p) => p.id === i.parent && p.name === folderName));
+      const ask = (name) => od.uploadSession({ projectId: pid, folder: "Floor Plans", name, size: 10 });
+      // the lead (the switch, no prices or financials): a priced or money PDF's markup refused by its name, as its PDF
+      client.as(id("lead"));
+      for (const name of ["Invoice 4.pdf.PDFNotes", "Estimate 2.pdf.PDFNotes", "Receipt 7.pdf 2.PDFNotes"]) {
+        same((await refused(() => ask(name), "invalid", "the lead: " + name)).field, "name", name);
+      }
+      // ...a plain PDF's markup and a plan file that is no markup: any name, recorded and read back
+      const up = uploader();
+      up.add({ projectId: pid, file: file(30, "Level 2.pdf.PDFNotes"), folder: "Floor Plans", relDir: "", name: "Level 2.pdf.PDFNotes" });
+      up.add({ projectId: pid, file: file(30, "Invoice 4.pdfnotes"), folder: "Floor Plans", relDir: "", name: "Invoice 4.pdfnotes" });
+      const mine = await settle(up);
+      same(mine.map((j) => [j.state, j.result && j.result.recorded]), [["done", true], ["done", true]], "the lead records them: " + mine.map((j) => j.error).join(" "));
+      // the admin: the money and the priced PDFs' markups land in OneDrive unrecorded (record_onedrive_file reads the PDF's
+      // name: priced_name, as for "Invoice 4.pdf"); their rows as DCR Desktop 2's PC copy adds them (the admin's own insert)
+      client.as(id("admin"));
+      const up2 = uploader();
+      up2.add({ projectId: pid, file: file(20, "Invoice 4.pdf.PDFNotes"), folder: "Floor Plans", relDir: "", name: "Invoice 4.pdf.PDFNotes" });
+      up2.add({ projectId: pid, file: file(20, "Estimate 2.pdf.PDFNotes"), folder: "Floor Plans", relDir: "", name: "Estimate 2.pdf.PDFNotes" });
+      const theirs = await settle(up2);
+      same(theirs.map((j) => [j.state, j.result && j.result.recorded, j.result && j.result.reason]), [["done", false, "priced_name"], ["done", false, "priced_name"]],
+        "the admin's markups of an invoice and an estimate land unrecorded: " + theirs.map((j) => j.error).join(" "));
+      const rowIds = {};
+      for (const name of ["Invoice 4.pdf.PDFNotes", "Estimate 2.pdf.PDFNotes"]) {
+        rowIds[name] = Number((await asAdmin("insert into public.files (project_id, folder, name, storage, rel_path, subpath) values ($1, 'plans', $2, 'local', $3, 'Floor Plans') returning id",
+          [pid, name, folderName + "/Floor Plans/" + name]))[0].id);
+      }
+      const items = {};
+      for (const e of (await od.list(pid, "Floor Plans")).entries) items[e.name] = e.id;
+      const NAMES = ["Invoice 4.pdf.PDFNotes", "Estimate 2.pdf.PDFNotes", "Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes", "Invoice 4.takeoff"];
+      ok(NAMES.every((n) => items[n]), "the admin lists them all: " + JSON.stringify(Object.keys(items)));
+      const rowsOf = async () => (await files.listCurrent(pid)).map((x) => x.name);
+      const adminRows = await rowsOf();
+      ok(NAMES.every((n) => adminRows.includes(n)), "and reads every row: " + JSON.stringify(adminRows.filter((n) => NAMES.includes(n))));
+      // who sees what: the lead (neither switch), the manager with prices only, a field person with neither switch
+      for (const [k, want] of [["lead", ["Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes", "Invoice 4.takeoff"]], ["field2", ["Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes", "Invoice 4.takeoff"]],
+        ["manager2", ["Estimate 2.pdf.PDFNotes", "Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes", "Invoice 4.takeoff"]]]) {
+        client.as(id(k));
+        const listed = (await od.list(pid, "Floor Plans")).entries.map((e) => e.name).filter((n) => NAMES.includes(n));
+        same(listed.slice().sort(), want.slice().sort(), k + " lists in OneDrive");
+        const rows = (await rowsOf()).filter((n) => NAMES.includes(n));
+        same(rows.slice().sort(), want.slice().sort(), k + " reads the rows (the select policy's markup clause)");
+        for (const n of NAMES.filter((x) => !want.includes(x))) {
+          await refused(() => od.download(pid, items[n]), "not_found", k + " opens " + n);
+          ok(OD.fileNameHidden(n, OD.viewerOf({ role: PEOPLE[k].role, can_see_prices: k === "manager2", can_see_financials: false })), "the page hides it too: " + k + " " + n);
+        }
+      }
+      // the manager with prices only: the invoice's markup refused by its name, as "Invoice 4.pdf" (money: financials)
+      client.as(id("manager2"));
+      same((await refused(() => ask("Invoice 4.pdf.PDFNotes"), "invalid", "manager2: the invoice's markup")).field, "name", "manager2");
+      client.as(null);
     });
 
     await check("Part 4 OneDrive: opening a file - a link on the OneDrive host only; a program never", async () => {
@@ -440,7 +568,7 @@ export async function run(h) {
     } else if (!(g.takeoff && g.takeoff.id && "ONEDRIVE_TAKEOFF_ITEM_ID" in (TW.SETTINGS_OK || {}))) {
       results.push({ section, name: "the save back: the fake Graph has no takeoff folder here - its check waits for one", ok: true });
     } else {
-      await check("the save back (contract C1): Portal 2's repo and uploader over the REAL plan_save_session / plan_save_done - an admin's save replaces the plan (its id kept, a new version as plans_list says it); a device whose version is old saves a copy beside it; prices without the switch, or the switch without prices, 403", async () => {
+      await check("the save back (contract C1): Portal 2's repo and uploader over the REAL plan_save_session / plan_save_done - an admin's save replaces the plan (its id kept, a new version as plans_list says it); a device whose version is old saves a copy beside it; without the switch 403 - and the switch without prices " + (SWITCH_ONLY ? "passes the gate (2026-12-14)" : "403 (a broker from before 2026-12-14)"), async () => {
         client.as(id("admin"));
         const listed = (await od.plansList([pid]))[String(pid)];
         const plan = listed && listed.files.find((f) => f.name === made.number + " Bid.takeoff");
@@ -467,10 +595,37 @@ export async function run(h) {
         same(copy.result.mode, "copy", "the plan changed since the device got it");
         ok(/ - iPad \d{4}-\d{2}-\d{2} \d{4}\.takeoff$/.test(copy.result.name), "the copy's name: " + copy.result.name);
         same((await od.plansList([pid]))[String(pid)].files.find((f) => f.id === plan.id).version, job.result.version, "the plan untouched");
-        // the gate (Q2): prices AND "Can upload to OneDrive"
-        for (const k of ["manager", "field"]) {
+        // the Plans Library for everyone signed in (D1): a lead and a viewer without prices list the plans and get a link,
+        // the names as they are (D2); the viewer is never offered the save back; the agents account 403
+        for (const k of ["lead", "viewer"]) {
           client.as(id(k));
-          same((await refused(() => od.planSaveSession({ projectId: pid, itemId: plan.id, version: now.version, size: 5 }), "forbidden", k)).status, 403, k);
+          const theirs = (await od.plansList([pid]))[String(pid)];
+          const p = theirs && theirs.files.find((f) => f.id === plan.id);
+          ok(!!p && p.name === plan.name, k + " lists the plan, its name as it is");
+          const l = await od.planLink(pid, plan.id);
+          ok(od.linkOk(l.url) && l.name === plan.name, k + " gets its link");
+          if (k === "viewer") same([theirs.saveBack, l.saveBack], [false, false], "a viewer: never the save back");
+        }
+        client.as(id("agents"));
+        same((await refused(() => od.plansList([pid]), "forbidden", "the agents account")).status, 403, "agents: plans_list");
+        // (the request key of a never-published Portal: any other key is 400, as the broker's onlyKeys)
+        client.as(id("lead"));
+        same((await refused(() => od.call({ op: "plans_list", project_ids: [pid], masked: true }), "", "a request key no Portal sends")).status, 400, "masked: 400");
+        // the gate: "Can upload to OneDrive" (the owner's Q2, 2026-11-04), prices or not since 2026-12-14 - a manager
+        // without the switch (and without prices) is refused with the switch's words; a field person with the switch and
+        // without prices gets a session (the broker's switch ONEDRIVE_PLAN_SAVE is test_world.ts's "all" here) - nothing is
+        // uploaded on it. A broker from before 2026-12-14 (PLAN_SAVE_FORBIDDEN still exported) refuses them both
+        client.as(id("manager"));
+        const m = await refused(() => od.planSaveSession({ projectId: pid, itemId: plan.id, version: now.version, size: 5 }), "forbidden", "manager");
+        same(m.status, 403, "manager");
+        if (SWITCH_ONLY) ok(/Can upload to OneDrive/.test(String(m.message)), "the switch's words: " + m.message);
+        client.as(id("field"));
+        if (SWITCH_ONLY) {
+          const sess = await od.planSaveSession({ projectId: pid, itemId: plan.id, version: now.version, size: 5 });
+          same(sess.mode, "replace", "the field person with the switch and without prices: a session on the plan");
+          ok(!!sess.ticket && !!sess.uploadUrl, "a ticket and an upload address");
+        } else {
+          same((await refused(() => od.planSaveSession({ projectId: pid, itemId: plan.id, version: now.version, size: 5 }), "forbidden", "field")).status, 403, "field");
         }
         client.as(null);
       });

@@ -312,7 +312,7 @@ async function main() {
       await acc.until(sheetOpen + " && !!document.querySelector('#bhSheet [data-pick=\"1\"]')", 8000);
       const dlg = await acc.eval("({ t: document.querySelector('#bhSheet').innerText, p0: document.querySelector('#bhSheet [data-pick=\"0\"]').checked, p1: document.querySelector('#bhSheet [data-pick=\"1\"]').checked, n0: document.querySelector('#bhSheet [data-ap=\"0\"]').innerText })");
       check("3a. two bills of the kitchen job; the usual approver (the job's last) ticked for her, the other not",
-        /2 bills/.test(dlg.t) && dlg.p0 && !dlg.p1 && /Avery Admin/.test(dlg.n0) && /Usual for A303/.test(dlg.n0) && /Messages carry no amounts/.test(dlg.t) && !AMOUNT.test(dlg.t), JSON.stringify(dlg).slice(0, 300));
+        /2 bills/.test(dlg.t) && dlg.p0 && !dlg.p1 && /Avery Admin/.test(dlg.n0) && /Usual for A803/.test(dlg.n0) && /Messages carry no amounts/.test(dlg.t) && !AMOUNT.test(dlg.t), JSON.stringify(dlg).slice(0, 300));
       await four(acc, "ask_dialog_accountant", false);
       await click(acc, '#bhSheet [data-pick="1"]');
       await click(acc, '#bhSheet input[name="bhCh1"][value="sms"]');

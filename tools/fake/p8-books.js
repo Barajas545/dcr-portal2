@@ -275,10 +275,10 @@
     }
     const SAMPLE = () => ({
       approverName: "Alex Approver", approverFirstName: "Alex", billsPhrase: "2 bills are",
-      billList: "Sample Framing Sub LLC · invoice #1043 · A101 · due " + monDay(E.addDaysYmd ? E.addDaysYmd(today(), 7) : today()) + " · " + portal() + "/bill.html?id=1\n" +
-        "Valley Truss Co · invoice #77 · A102 · " + portal() + "/bill.html?id=2",
+      billList: "Sample Framing Sub LLC · invoice #1043 · A601 · due " + monDay(E.addDaysYmd ? E.addDaysYmd(today(), 7) : today()) + " · " + portal() + "/bill.html?id=1\n" +
+        "Valley Truss Co · invoice #77 · A602 · " + portal() + "/bill.html?id=2",
       link: portal() + "/dashboard.html", firstName: "Sam", name: "Sam Sample", payee: "Sample Framing Sub LLC",
-      projectLabel: "A101 " + DASH + " Sample Job", invoiceNumber: "1043", writtenDate: monDayYear(today()), checkNumber: "1001",
+      projectLabel: "A601 " + DASH + " Sample Job", invoiceNumber: "1043", writtenDate: monDayYear(today()), checkNumber: "1001",
     });
 
     function templateRow(key, channel) { return rows.message_templates.find((t) => t.key === key && t.channel === channel) || null; }
@@ -699,7 +699,7 @@
     out.notifications_outbox.forEach((o) => { if (!("money_message_id" in o)) o.money_message_id = null; if (!("to_name" in o)) o.to_name = null; });
     if (!P.accountant || !P.admin || !out.projects || !out.contacts) return;
     const byNumber = (n) => out.projects.find((p) => p.number === n);
-    const kitchen = byNumber("A303");
+    const kitchen = byNumber("A803");
     // another made-up job, one with no bills yet
     const job = out.projects.find((p) => p.status === "in_progress" && !p.deleted_at && !out.bills.some((b) => b.project_id === p.id));
     const used = new Set(out.bills.map((b) => b.vendor_contact_id).filter((x) => x !== null && x !== undefined));

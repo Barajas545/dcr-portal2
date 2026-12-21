@@ -21,7 +21,7 @@
    * the RPCs void_payment (55000 while the switch is off), payment_picked_up (told "in person" too when nobody was),
      clear_payments ({changed, unchanged, refused, clearedOn}), spoil_check, unspoil_check, next_check_number (all-digit
      keys only) and check_number_info; payment_told refuses a voided payment and never clears a picked-up one's mark.
-   Made-up data only: on the made-up job A284 a check picked up and cleared, one check paying two bills of one supplier
+   Made-up data only: on the made-up job A784 a check picked up and cleared, one check paying two bills of one supplier
    on one day (told, waiting at the office), a spoiled blank between them and a missing number after them. */
 (function (root) {
   "use strict";
@@ -430,7 +430,7 @@
     out.spoiled_checks = out.spoiled_checks || [];
     out.payments.forEach((p) => Object.keys(PAYMENT_M3).forEach((k) => { if (!(k in p)) p[k] = null; }));
     (out.settings || []).forEach((s) => { if (!("payments_void_enabled" in s)) s.payments_void_enabled = false; });
-    const porch = (out.projects || []).find((p) => p.number === "A284");
+    const porch = (out.projects || []).find((p) => p.number === "A784");
     const contact = (company) => (out.contacts || []).find((c) => c.company === company) || null;
     if (!porch || !P.accountant) return;
     const maxId = (t) => out[t].reduce((m, r) => Math.max(m, Number(r.id) || 0), 0);
@@ -456,7 +456,7 @@
     }
     function pay(b, number, days, extra) {
       const row = Object.assign({ id: ++ids.p, bill_id: b.id, project_id: b.project_id, paid_date: day(days), amount: b.amount, method: "check",
-        check_number: number, reference: null, notes: null, payee: b.vendor_name, memo: "A284 · Inv " + b.invoice_number,
+        check_number: number, reference: null, notes: null, payee: b.vendor_name, memo: "A784 · Inv " + b.invoice_number,
         pickup_told_at: null, pickup_told_by: null, pickup_told_how: null }, PAYMENT_M3, extra || {}, audit(days, P.accountant));
       out.payments.push(row);
       return row;

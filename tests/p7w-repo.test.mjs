@@ -106,10 +106,10 @@ test("setAccess: rpc admin_set_profile(p_id, p_switches, p_version) with only th
 
 /* ── New Project and the picture ── */
 test("createProject: the dialog's fields as they are (blank text left out), the old modal's keys still map, anything else throws", async () => {
-  const c = stub({}, { "rpc:create_project": (a) => ({ data: Object.assign({ id: 31, number: "A306", status: "new_request", version: 1 }, a.fields), error: null }) });
+  const c = stub({}, { "rpc:create_project": (a) => ({ data: Object.assign({ id: 31, number: "A806", status: "new_request", version: 1 }, a.fields), error: null }) });
   const p = await projects.createProject({ name: " Hillside ", city: "Oak Vista", state: "CA", zip: "", status: "estimating", rate_source: "local", scope: " Deck " });
   assert.deepEqual(c.calls[0].args, { fields: { name: "Hillside", city: "Oak Vista", state: "CA", status: "estimating", rate_source: "local", scope: "Deck" } });
-  assert.equal(p.internalIDNumber, "A306");
+  assert.equal(p.internalIDNumber, "A806");
   await projects.createProject({ projectName: "Old", projectAddress: "1 Sandbox Rd", projectCity: "" });
   assert.deepEqual(c.calls[1].args, { fields: { name: "Old", address: "1 Sandbox Rd" } });
   await projects.createProject({ name: "Rate", rate_source: "custom", labor_rate: "95.555" });
@@ -207,11 +207,11 @@ test("lineChoices: the project's live lines of live, unarchived estimates, estim
 
 /* ── OneDrive (the folder step) ── */
 test("onedrive.ensureFolder: op ensure_folder with the project's id; made / exists / not deployed / not configured / another folder / offline", async () => {
-  let c = stub({}, { invoke: () => ({ data: { created: ["A306 - x"], existed: [] }, error: null }) });
+  let c = stub({}, { invoke: () => ({ data: { created: ["A806 - x"], existed: [] }, error: null }) });
   const made = await onedrive.ensureFolder("31");
   assert.deepEqual([made.state, made.message], ["made", ""]);
   assert.deepEqual(c.calls[0], { invoke: "onedrive", body: { op: "ensure_folder", project_id: 31 } });
-  stub({}, { invoke: () => ({ data: { created: [], existed: ["A306 - x"] }, error: null }) });
+  stub({}, { invoke: () => ({ data: { created: [], existed: ["A806 - x"] }, error: null }) });
   assert.equal((await onedrive.ensureFolder(31)).state, "exists");
   stub({}, { invoke: () => httpError(404, { code: "NOT_FOUND", message: "Requested function was not found" }) });
   assert.deepEqual(await onedrive.ensureFolder(31), { state: "not_deployed", message: "" }, "the gateway's 404: quiet");
@@ -243,7 +243,7 @@ test("onedrive.ensureFolder: op ensure_folder with the project's id; made / exis
   stub({}, { invoke: () => httpError(403, { error: "forbidden", message: "x" }) });
   assert.equal((await onedrive.ensureFolder(31)).state, "forbidden");
   c = stub({});
-  assert.equal((await onedrive.ensureFolder("A306")).state, "failed");
+  assert.equal((await onedrive.ensureFolder("A806")).state, "failed");
   assert.equal(c.calls.length, 0, "a project id only");
 });
 

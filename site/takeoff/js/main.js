@@ -92,6 +92,10 @@ import { decodeSheet, decodeReduces } from './core/page-store.js';
 import { pyFixed, pyRoundInt, pyIntStr } from './core/pyformat.js';
 import { dropCatalogStampOnRename } from './core/classify.js';
 
+// The first line main.js runs (the "being updated" line of js/ui-mode-boot.js waits for it): from here on, an error
+// is the app's own, never a page whose files did not link.
+window.__pttMainStarted = true;
+
 const $ = id => document.getElementById(id);
 
 const app = {
@@ -178,6 +182,7 @@ let waDropped = null;        // the area a sheet delete took {id, label, sheet}
 let waPageOp = false;        // a sheet op (Delete Sheet) moved the page
 let waLayoutHold = false;    // inside a sheet op: its check waits for its sentence
 let waEnterFell = '';        // the filters the last going-in let go of, said
+let waMovesUnsaved = -1;     // the job (waJob) whose open-time proof moved an area in View Only (FSD-1); a save spends it
 
 const controller = new ToolController({
   canvas, viewport,
@@ -1093,6 +1098,13 @@ function setEditing(on, { announce = true } = {}) {
   const want = !!on;
   const changed = app.editing !== want;
   app.editing = want;
+  // An area the open-time proof put right while this job was in View Only:
+  // it can be saved now, so it is unsaved now (sayLeftOutAtOpen, FSD-1).
+  if (want && waMovesUnsaved !== -1) {
+    const mine = waMovesUnsaved === waJob;
+    waMovesUnsaved = -1;
+    if (mine) app.project.markDirty();
+  }
 
   if (changed) {
     // Whatever was half-drawn belonged to the other mode.
@@ -1634,12 +1646,32 @@ function sayLeftOutAtOpen() {
     // -> _unsaved): the proof first writes it while the open draws the
     // first sheet, and the open marks the job saved after that, so the
     // proof's own mark was lost and the stale page stayed in the file
-    // without a word (v37 review TD-1).
-    if (moves.length) app.project.markDirty();
+    // without a word (v37 review TD-1). Not where this view cannot save
+    // (Portal 2's v37 review FSD-1): in View Only the move is proved
+    // silently and the job is marked unsaved when Edit Mode is pressed
+    // (setEditing), so the next save still writes it; a plan read over the
+    // internet from a portal link is never saved back, and stays as opened.
+    if (moves.length) {
+      const when = proofMarksUnsaved();
+      if (when === 'now') app.project.markDirty();
+      else if (when === 'edit') waMovesUnsaved = job;
+    }
     const moved = workAreaMovedWords(moves, sheetWords).join(' ');
     sayAlsoAtOpen([tw, moved, workAreasOpenWords(md, { pageCount: app.project.pageCount, proof })]
       .filter(Boolean).join(' '));
   }, err => console.error(err));
+}
+
+/**
+ * When the open-time proof's move of a work area marks the job unsaved
+ * (FSD-1): 'now' where the job can be changed and saved (Edit Mode, its
+ * sheets on this device); 'edit' in View Only, which changes nothing --
+ * marked when Edit Mode is pressed; 'never' for a plan whose sheets are read
+ * over the internet (a portal link: it is never saved back).
+ */
+function proofMarksUnsaved() {
+  if (remoteSaveBytes(app.pages.saveSources(), app.pages.saveRevisionSources()) > 0) return 'never';
+  return app.editing ? 'now' : 'edit';
 }
 
 /** sayLeftOutAtOpen's second sentence (the takeoffs', the work areas'),
@@ -3454,18 +3486,29 @@ function scaleSetWords(page) {
 // ── toolbar ───────────────────────────────────────────────────────────────
 
 function buildToolButtons() {
-  fillToolRow($('toolButtons'), TAKEOFF_TOOLS);
+  // A tool picked by a finger puts the toolbars away at once (the
+  // estimator's answer, v38): pulled down they cover the top of the Items
+  // list, its AREA row and the work area bar's Report and Leave, and the
+  // sheet tap that put them away was, in Count, a count -- and, with Note or
+  // Callout, a note or a callout. The markup row too (TUI-2), but for Pen
+  // and Highlight (his answer of 2026-12-12): they LEAVE the toolbars down,
+  // so the colour can be picked next; a pen or highlight colour, any other
+  // tool, a finger on the Items or Sheets list, or the sheet, then puts them
+  // away. A pencil is a finger here (pressedByFinger); the mouse never puts
+  // them away.
+  fillToolRow($('toolButtons'), TAKEOFF_TOOLS, { putsBarsAway: true });
   fillToolRow($('viewToolButtons'), VIEW_TOOLS, {
     // The same three tools, said in the words that are true here: these read
     // a drawing, they do not take off from it.
     labels: { distance: 'Measure', area: 'Area', pitch: 'Pitch' },
     hint: 'Temporary — not saved with the project.',
+    putsBarsAway: true,
   });
-  fillToolRow($('markupButtons'), MARKUP_TOOLS);
+  fillToolRow($('markupButtons'), MARKUP_TOOLS, { putsBarsAway: true, leavesBarsDown: ['draw', 'highlight'] });
   buildMarkupStyleControls();
 }
 
-function fillToolRow(wrap, tools, { labels = null, hint = '' } = {}) {
+function fillToolRow(wrap, tools, { labels = null, hint = '', putsBarsAway = false, leavesBarsDown = [] } = {}) {
   wrap.textContent = '';
   for (const [mode, label] of tools) {
     const b = document.createElement('button');
@@ -3473,7 +3516,10 @@ function fillToolRow(wrap, tools, { labels = null, hint = '' } = {}) {
     b.dataset.mode = mode;
     b.textContent = (labels && labels[mode]) || label;
     b.title = (HINTS[mode] || label) + (hint && mode !== 'pan' ? `\n\n${hint}` : '');
-    b.addEventListener('click', () => controller.setMode(mode));
+    b.addEventListener('click', () => {
+      controller.setMode(mode);
+      if (putsBarsAway && !leavesBarsDown.includes(mode) && pressedByFinger()) closeChrome();
+    });
     wrap.appendChild(b);
   }
 }
@@ -3502,6 +3548,8 @@ function buildMarkupStyleControls() {
         // highlighter colour meaning to keep drawing with the pen.
         controller.setMode(key === 'highlightColor' ? 'highlight' : 'draw');
         buildMarkupStyleControls();
+        // ...so it is a tool picked: by a finger, the toolbars go away (TUI-2)
+        if (pressedByFinger()) closeChrome();
       });
       wrap.appendChild(b);
     }
@@ -3583,6 +3631,8 @@ function chromePinned() { return !!app.settings.get('chrome_pinned'); }
 
 function syncChrome() {
   const pinned = chromePinned();
+  // (the stylesheet floats the stack by this, as js/ui-mode-boot.js stamped it before the first paint)
+  document.documentElement.dataset.chrome = pinned ? 'pinned' : 'float';
   appEl.classList.toggle('chrome-float', !pinned);
   appEl.classList.toggle('chrome-open', !pinned && chromeOpen);
   $('chromePin')?.classList.toggle('on', pinned);
@@ -3625,8 +3675,23 @@ function setChromePinned(on) {
 
 // Reaching the top of the window brings them down; leaving them sends them
 // away again, after a moment so that crossing a gap does not close them.
-$('chromeEdge').addEventListener('pointerenter', () => openChrome());
+// A pencil HOVERING over the edge (nothing pressed: an iPad that reports
+// Apple Pencil hover, a Windows pen) on its way to the sheet does not: only
+// a mouse sends them away again on leaving, so the pencil left them down
+// over the sheet (Portal 2's v38 re-review, UI-1). Its tap on the edge does.
+// A mouse brings them down by MOVING on the edge: Chrome also says the mouse
+// entered wherever a pencil hovers, with no move of the mouse's own, and
+// that mouse never leaves either. A finger's touch brings them down as before.
+$('chromeEdge').addEventListener('pointerenter', ev => {
+  if (ev.pointerType === 'mouse' || (ev.pointerType === 'pen' && !ev.buttons)) return;
+  openChrome();
+});
+$('chromeEdge').addEventListener('pointermove', ev => {
+  if (ev.pointerType === 'mouse' || !ev.pointerType) openChrome();
+});
 $('chromeEdge').addEventListener('pointerdown', ev => {
+  // (a pencil that hovered onto the edge enters it before it touches)
+  if (ev.pointerType === 'pen') openChrome();
   // A pull DOWN from the edge, for a tablet, where there is no pointer to
   // hover with. Taken on the edge strip only, so it can never be confused
   // with a pan of the drawing.
@@ -3674,6 +3739,14 @@ $('toolOpts').addEventListener('focusin', () => clearTimeout(chromeHold));
 
 // The sheet is what you went back to looking at.
 $('stage').addEventListener('pointerdown', () => closeChrome());
+// ...and so is a finger on the Items or Sheets list (v38, the estimator's
+// answer): from 1024px up the lists are columns the pulled-down toolbars
+// lie over (the Items list's AREA row and filters), and a tap on the sheet
+// to put them away is, in Count, a count. A mouse leaves them as it does
+// (the stack closes when the pointer leaves it).
+for (const id of ['itemsPanel', 'thumbsPanel']) {
+  $(id).addEventListener('pointerdown', ev => { if (ev.pointerType !== 'mouse') closeChrome(); });
+}
 
 // No click listener here on purpose: the button carries data-act="toggle-chrome-pin"
 // and the menu dispatcher already runs it. Wiring both fired the toggle twice
@@ -4412,6 +4485,9 @@ async function saveProjectOnce({ saveAs = false } = {}) {
       }
       if (next.markSaved) {
         app.project.markSaved();
+        // The file just written holds the area the open-time proof put right
+        // in View Only: Edit Mode has nothing left to mark unsaved (MOP-1).
+        waMovesUnsaved = -1;
         syncTitle();
       }
     }
@@ -4913,6 +4989,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void saveDraftNow();
 });
 window.addEventListener('pagehide', () => { void saveDraftNow(); });
+// Leaving with unsaved work (a reload, a bookmark, the tab's address): the draft is started while the page is still
+// alive, as the browser asks "Leave site?" -- a write the pagehide and the hide start while leaving is often gone with
+// the page, and the work after the last draft with it (Portal 2's v38 delta review MAIN-3; tests/draft-reload-browser).
+window.addEventListener('beforeunload', () => { if (app.project.dirty) void saveDraftNow(); });
 
 function suggestedFileName() {
   const n = (app.project.metadata.project_name || '').trim();
@@ -6930,7 +7010,8 @@ async function enterWorkArea(aid, { say = true } = {}) {
       waView = { page: app.currentPage, rev: String(versionView.revId || ''), view: viewport.serialize() };
     }
     // going in: a named count armed empties the Item box, so the next tap
-    // asks for the item's form (dropTransientForWorkArea, goingIn)
+    // asks for the item's form (dropTransientForWorkArea; leaving does too.
+    // goingIn is still passed, for an older cached controller.js)
     had = controller.dropTransientForWorkArea({ goingIn: true });
     // A turn like any other (the newest drawing when Newest is on), then
     // the sheet's own drawing only when the one up is other paper
@@ -7557,10 +7638,9 @@ async function receiveFromPortal(nonce) {
     // Nothing on another site can hold the portal's copy open (Web Locks are
     // per site): the portal keeps a copy it handed over for a week. `portal`
     // makes the save check send the person back to the portal. File › Keep
-    // on This Device refuses it: the copy carries prices and belongs to the
-    // person who saved it in the portal, which removes it when their Sees
-    // prices goes; a copy kept by this app belongs to the device, out of the
-    // portal's reach.
+    // on This Device refuses it: the portal is the one keeper of the copies
+    // kept on a device (the owner, 2026-12-19); a copy kept by this app
+    // belongs to the device, out of the portal's reach.
     const hold = { name: plan.name, file, portal: true, number: plan.number, release() {} };
     const opened = await loadProjectFile(file, null, { library: hold, fromPortal: true, plan: plan.plan });
     if (opened) {
@@ -7715,6 +7795,7 @@ async function settleLateKept(word, { stop, after, name, size, pages, epochAtSav
   if (next.home && !after.copy) app.draftHomes = nextDraftHomes(app.draftHomes, { name, size, pages });
   if (next.markSaved) {
     app.project.markSaved();
+    waMovesUnsaved = -1;       // the kept file holds the area put right in View Only (MOP-1)
     syncTitle();
   }
   if (next.dropDraft) {
@@ -8319,7 +8400,7 @@ window.addEventListener('pageshow', ev => {
 // `#portal=<nonce>`: Portal 2 handing a plan over, window to window.
 const PORTAL_HANDOFF = parsePortalHash(location.hash || '');
 const HANDOFF = PORTAL_HANDOFF ? null : /(?:^|[#&])open=([^&]+)/.exec(location.hash || '');
-// `#plans` / `#plans=A249`: the portal's search, or a bookmark, asking for the
+// `#plans` / `#plans=A949`: the portal's search, or a bookmark, asking for the
 // Plans Archive or one job's plans in it. A project number is no credential,
 // so unlike a handoff it may travel in the address.
 const PLANS_LINK = HANDOFF || PORTAL_HANDOFF ? null : parsePlansLink(location.hash || '');

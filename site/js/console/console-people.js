@@ -577,7 +577,7 @@
       message: "Claude reads the crew's replies with these examples in mind (Settings → Claude AI). Trim the words to the part that matters.",
       fields: [
         { name: "said", type: "textarea", rows: 3, label: "Someone wrote", value: String(r.body || "") },
-        { name: "meant", type: "text", label: "It means", placeholder: "e.g. 8 hours on job A081 today, framing" },
+        { name: "meant", type: "text", label: "It means", placeholder: "e.g. 8 hours on job A581 today, framing" },
       ],
       okText: "Teach",
       validate: function (v) {

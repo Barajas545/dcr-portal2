@@ -28,8 +28,12 @@
    translucent status bar: safe-area insets), so its bar never slides under either.
 
    The copy's page loads only once its own service worker is registered (takeoffWorker: else the app reloads itself
-   under the portal's worker on a first visit and loses the hand-over's word). Browser-only module (node tests import
-   its pure helpers: peerOf, closeQuestion, unsavedIn, viewportBox, takeoffWorker, keepDraft). */
+   under the portal's worker on a first visit and loses the hand-over's word).
+
+   A page that never starts (its own line for an older copy, or no program running) is looked at by the hand-over until
+   the ready and said at once, the frame closed (plan-handoff.js bootLook and peer.closeNow, review BOOT-1).
+   Browser-only module (node tests import its pure helpers: peerOf, closeQuestion, unsavedIn, viewportBox, takeoffWorker,
+   keepDraft). */
 
 /** What the frame's page may use: a same-site page has these by default anyway (their allowlists are 'self'); said so
     that its Save can still reach the share sheet (web-share) and a link be copied, whatever a browser's default. No
@@ -88,15 +92,25 @@ const guards = [];
 function el(id) { return document.getElementById(id); }
 function dcr2() { return (typeof window !== "undefined" && window.DCR2) || {}; }
 
-/** The hand-over's peer for this frame: its own window, this site's origin (never "*", never another site's). */
-export function peerOf(frame, loc) {
+/** The hand-over's peer for this frame: its own window, this site's origin (never "*", never another site's).
+    closeNow(): this frame closed at once (js/plan-handoff.js talk, before anything was posted: review R2-BEHAVE-1).
+    url: the address its page is opened at (`link` against this page's), "" without one - js/plan-handoff.js bootLook
+    knows the takeoff app's own page by it (review BOOT-1). */
+export function peerOf(frame, loc, link) {
   return {
     win: frame.contentWindow,
     origin: loc.origin,
     via: "frame",
     closed: function () { return !active || active.frame !== frame; },
     close: function () { closeIfIdle(); },
+    // this frame closed at once, whatever a guard says (review R2-BEHAVE-1: the hand-over's close before anything was
+    // posted - the app's program never ran); never another opening's frame
+    closeNow: function () { if (active && active.frame === frame) close(); },
+    url: wholeLink(link, loc),
   };
+}
+function wholeLink(link, loc) {
+  try { return link ? new URL(String(link), loc.href).href : ""; } catch (e) { return ""; }
 }
 
 /** Whether the takeoff app in this window has changes it has not saved: true, false, or null (no app there yet - still
@@ -306,7 +320,7 @@ export function open(link, opts) {
     try { if (active && active.frame === frame) frame.focus(); } catch (e) { /* */ }
   });
   setTimeout(function () { try { if (active && active.frame === frame && document.activeElement !== frame) el("ptfClose").focus(); } catch (e) { /* */ } }, 30);
-  return peerOf(frame, location);
+  return peerOf(frame, location, link);
 }
 
 /** A line on the frame's bar (the page under it cannot be read while it is open). */

@@ -59,15 +59,38 @@ function without(src, pieces, what) {
 const withoutAlsoEmail = (src) => without(src, ALSO_EMAIL_2_1_1, "the 2.1.1 'Also e-mail every message' piece");
 const withoutHistoryWords = (src) => without(src, HISTORY_WORDS_2_3_0, "the 2.3.0 History line piece");
 const withoutStep2 = (src) => without(src, STEP2_ROUND10_TAIL, "step 2's legend and grace box piece");
+/* The owner's rule of 2026-12-12: Portal 2's own files carry made-up job numbers (an A and three digits from 001 to 399,
+   all but the A267 sandbox, read 500 higher; A000…, A267 and every other number as they are), so the old portal's text
+   is compared with its numbers made up the same way. With them the Agents tab names the office project the DCR server picked by that
+   project's own number (from the server's list) instead of one written into the page; put back, the module is the old
+   portal's. */
+const madeUp = (src) => src.replace(/(?<![0-9A-Za-z_#%&])([Aa])([0-9]{3})(?![0-9])/g,
+  (m, a, d) => (Number(d) >= 1 && Number(d) <= 399 && Number(d) !== 267 ? a + (Number(d) + 500) : m));
+const OFFICE_BY_ITS_NUMBER = [
+  ["first time the pane opens; the saved project stays picked, and with\n     none saved the server's default (DCR Office) is, named by its own number. */",
+   "first time the pane opens; the saved project stays picked, and with\n     none saved A574 (DCR Office) is. */"],
+  ["\n      var pickedCode = picked ? text(S.rcProjMap[keep].code) : \"\";", ""],
+  ["(picked ? \" \" + (pickedCode ? pickedCode + \" \" : \"\") + \"DCR Office is picked — office tasks live there.\" : \"\")",
+   "(picked ? \" A574 DCR Office is picked — office tasks live there.\" : \"\")"],
+];
+const withoutOffice = (src) => without(src, OFFICE_BY_ITS_NUMBER, "the office project's own number piece");
+/* ...and the Assistants tab's example place has the made-up 0000 house number (only 0000 addresses are written into this
+   repository: tools/publish-check.mjs): the old portal's text is read with its house number made up the same way. */
+const EXAMPLE_PLACE = /(placeholder="e\.g\. A568 — )[1-9][0-9]{0,5}( El Camino Real")/;
+function oldExamplePlace(src) {
+  assert.equal((src.match(new RegExp(EXAMPLE_PLACE.source, "g")) || []).length, 1, "the Assistants tab's example place is in the old module once");
+  return src.replace(EXAMPLE_PLACE, "$10000$2");
+}
 
-test("the console's eight tab modules are the old portal's, byte for byte (BLUEPRINT 3.3.10: they port unchanged) — but for the Agents tab's 2.1.1 'Also e-mail every message' box and the Photo & Video tab's 2.3.0 History line and step 2's legend and grace box",
+test("the console's eight tab modules are the old portal's, byte for byte (BLUEPRINT 3.3.10: they port unchanged) — but for the Agents tab's 2.1.1 'Also e-mail every message' box and the Photo & Video tab's 2.3.0 History line and step 2's legend and grace box; the job numbers and the example place's house number made up and the office project named by its own number",
   { skip: !existsSync(OLD + "console-agents.js") && "the old portal's source is not on this computer" }, () => {
     for (const m of MODULES) {
       const mine = lf(site("js/console/" + m));
-      const old = m === "console-agents.js" ? withoutAlsoEmail(mine) : m === "console-photo.js" ? withoutHistoryWords(withoutStep2(mine)) : mine;
-      assert.equal(old, lf(readFileSync(OLD + m, "utf8")), m);
+      const old = m === "console-agents.js" ? withoutOffice(withoutAlsoEmail(mine)) : m === "console-photo.js" ? withoutHistoryWords(withoutStep2(mine)) : mine;
+      const theirs = madeUp(lf(readFileSync(OLD + m, "utf8")));
+      assert.equal(old, m === "console-assistants.js" ? oldExamplePlace(theirs) : theirs, m);
     }
-    for (const c of ["agents-console.css", "console-print.css"]) assert.equal(lf(site("css/" + c)), lf(readFileSync(OLD + c, "utf8")), c);
+    for (const c of ["agents-console.css", "console-print.css"]) assert.equal(lf(site("css/" + c)), madeUp(lf(readFileSync(OLD + c, "utf8"))), c);
   });
 
 test("the console's shell differs from the old agents-console.js only at its network points and its words", () => {
@@ -158,7 +181,7 @@ test("the service worker keeps My Assistant ahead (a phone page), not the admins
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["my-assistant.html", "js/pages/my-assistant.js", "js/repo/assistant.js", "js/map/assistant.js"]) assert.ok(shell.includes(f), f);
   for (const f of ["agents-console.html", "assistant-admin.html", "js/console/shell.js", "css/agents-console.css"]) assert.ok(!shell.includes(f), f);
-  assert.match(sw, /const CACHE = "dcr-portal2-v10";/);         // v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
+  assert.match(sw, /const CACHE = "dcr-portal2-v11";/);         // v11: plans for everyone with the money hidden (IM §7.1); v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
 });
 
 test("Guided Assist is not built (Q21 default: dropped)", () => {

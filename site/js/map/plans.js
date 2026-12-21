@@ -6,11 +6,11 @@
 
    (1) a project whose takeoff folder(s) hold at least one .takeoff file shows 📐 in Search and on its page, opening
        takeoff-web at its number (#plans=<number>) in a new tab;
-   (2) EVERYONE who can see the project sees the button (the owner's choice: the price gate stays the OneDrive
-       sharing of the folder - takeoff-web opens only what that person's computer has);
-   (4) the home page's Floor Plans card (takeoff-web's #plans) for the people who see prices (an admin, Sees prices).
+   (2) EVERYONE who can see the project sees the button;
+   (4) the home page's Floor Plans card (takeoff-web's #plans) for everyone signed in (IM step 5, the owner's D1 of
+       2026-12-19).
 
-   * plansLink(number)            takeoff-web at a project's plans ("#plans=A249"), or the archive itself ("#plans");
+   * plansLink(number)            takeoff-web at a project's plans ("#plans=A749"), or the archive itself ("#plans");
    * PLANS_HOME                   takeoff-web's plans: the Floor Plans card;
    * planEntry(v)                 one project of a plans_for answer as the pages use it ({number, plans}), or null;
    * planLabel / planTitle        the button's accessible name and its tooltip (the count);
@@ -23,7 +23,7 @@
    home-screen app and in Safari alike; a computer keeps the new tab (and its Plans Archive folder, saved in place
    through OneDrive sync). And no door of a phone or a tablet leads to the Plans Archive any more (a folder only Chrome
    or Edge on a computer can open: a dead end there): the 📐 button, the Floor Plans card and the Takeoffs tab's link
-   open the 📐 menu or the Plans Library instead, and for the people who do not see prices they say so.
+   open the 📐 menu or the Plans Library instead.
    * PLAN_FRAME                   the frame's switch (on): off, a phone or a tablet opens the tab as a computer does;
    * handheld(win)                a phone or a tablet (an iPad that calls itself a Mac included), as takeoff-web's own
                                   isPhoneOrTablet says it (js/core/plans-link.js): both apps call the same device one;
@@ -36,13 +36,27 @@
    plan (js/plan-library.js keepSave / sendSaved; the broker's plan_save_session / plan_save_done):
    * PLAN_SAVE_BACK               the save back's switch (on): off, the frame never offers it (canSave is not sent) and
                                   nothing kept on a device is sent;
-   * canSaveBack(me)              a person who may save a plan back (Q2): an admin, or Sees prices AND "Can upload to
-                                  OneDrive" - the broker asks the same (403 forbidden otherwise);
+   * canSaveBack(me)              a person who may save a plan back: one who holds "Can upload to OneDrive" (Q2,
+                                  2026-11-04), prices or not (the owner, 2026-12-14 and D5 of 2026-12-19) - the broker
+                                  asks the switch (403 forbidden otherwise);
    * saveBackFor(me, on)          the switch and the person together: whether the frame offers a save of the plan;
    * deviceWord(win)              "iPad", "iPhone" or "device": what the words call this device ("Saved on this iPad");
    * whoWord(id)                  the opaque per-person word the frame's app keys its drafts by (ptt-open's `who`);
    * planWord(number, folder, name)  the opaque per-plan word it keys them by too (ptt-open's `plan`, contract addendum
                                   4 E4: one plan copied into two lots' folders never shares a draft).
+
+   And plans for everyone (IM step 5, the owner's decisions D1-D8 of 2026-12-19 - they replace the "no prices" mode of
+   2026-12-07 / 2026-12-14, which was never published): Professional Takeoff Tools has no price limits. Every person
+   signed in - an admin, a manager, a lead, an accountant, a field person and a view-only person - but never the agents
+   account and never a person turned off, gets the 📐 menu, the Plans Library and the Floor Plans card on every device,
+   and the takeoff app shows the prices to all of them (the hand-over is exactly what the vendored copy understands:
+   no prices field, no keep-only). Names are shown as typed. Saving back to OneDrive stays the upload switch's, on the
+   projects the broker's ONEDRIVE_PLAN_SAVE lets in (canSaveBack: a view-only person never holds the switch); anyone
+   else's Save in the frame is the takeoff app's own (its share sheet or a download: no canSave). The purge of a
+   device's plan copies no longer follows prices: only a person who may no longer open plans at all (turned off, the
+   agents account) loses them (planFilesFor false; js/plan-library.js maybeCheck).
+   * planFilesFor(me)             the 📐 menu, the Plans Library and the card: every active person but the agents account;
+   * PLANS_CLOSED                 what a page says to anyone else (a missing, turned-off or agents profile).
 
    Pure module (node tests import it). */
 
@@ -101,12 +115,20 @@ export function planRoute(win, on) {
   return (on === undefined ? PLAN_FRAME : !!on) && handheld(win) ? "frame" : "tab";
 }
 
-/** The Plans Library (save plan files on this device, the 📐 menu of files): the people who see prices, as the
-    Floor Plans card - plan files carry prices (the broker's plans_list / plan_link refuse anyone else). */
-export function planFilesFor(me) {
-  return plansCardFor(me);
+/** Every active person but the agents account (the database's app.is_active(): active, and not the agents role). */
+function anyone(me) {
+  return !!me && me.active !== false && me.role !== "agents";
 }
-/** A project number as the broker answers one (A068, A024-B, A000T1): short text without control characters. */
+
+/** The Plans Library (save plan files on this device), the 📐 menu of files and the Floor Plans card: everyone signed
+    in - every active person but the agents account, on every device, prices or not (the owner's D1 of 2026-12-19: no
+    price limits in Professional Takeoff Tools; a view-only person opens and looks, never saves back - canSaveBack).
+    The broker's plans_list / plan_link answer the same people (the agents account and a turned-off person: 403). */
+export function planFilesFor(me) {
+  return anyone(me);
+}
+
+/** A project number as the broker answers one (A568, A524-B, A000T1): short text without control characters. */
 const NUMBER = /^[^\u0000-\u001f\u007f]{1,40}$/;
 
 function esc(v) {
@@ -115,7 +137,7 @@ function esc(v) {
   });
 }
 
-/** takeoff-web's Plans Archive at this project's plans ("#plans=A249"), or the archive itself without a number. */
+/** takeoff-web's Plans Archive at this project's plans ("#plans=A749"), or the archive itself without a number. */
 export function plansLink(number) {
   const n = String(number == null ? "" : number).trim();
   return TAKEOFF_WEB + (n ? "#plans=" + encodeURIComponent(n) : "#plans");
@@ -139,12 +161,19 @@ export function planTitle(number, plans) {
     " — opens its plans in the takeoff app (your Plans Archive, or the plans kept on this device)";
 }
 
-/** The 📐 button of a project with at least one takeoff file, or "" (no button). `menu`: the person sees prices, so
-    the button opens the menu of the project's plan files (js/pages/plan-buttons.js) - the link stays for a middle
-    click and for a page whose script has not run. `hand` (a phone or a tablet): the Plans Archive is no door there, so
-    the button of a person who does not see prices says why instead (data-plan-none: "Plans are for the people who see
-    prices"), and a price person's link is the Plans Library (the menu opens over it). */
+/** The 📐 button of a project with at least one takeoff file, or "" (no button). `menu`: the person gets plan files
+    (planFilesFor: everyone signed in), so the button opens the menu of the project's plan files
+    (js/pages/plan-buttons.js) - the link stays for a middle click and for a page whose script has not run. `hand` (a
+    phone or a tablet): the Plans Archive is no door there, so the button of a profile that gets no plan files (missing,
+    turned off, the agents account) says why instead (data-plan-none: PLANS_CLOSED), and the link of one who does is the
+    Plans Library (the menu opens over it).
+    planButtonHtml(entry, style, me, win) - a profile in place of `menu` - decides both from the person and the window:
+    menu = planFilesFor(me), hand = handheld(win). */
 export function planButtonHtml(entry, style, menu, hand) {
+  if (menu !== null && typeof menu === "object") {
+    const win = hand === undefined ? null : hand;
+    return planButtonHtml(entry, style, planFilesFor(menu), handheld(win));
+  }
   const e = planEntry(entry);
   if (!e || e.plans < 1) return "";
   const href = hand ? "plans-library.html" : plansLink(e.number);
@@ -159,12 +188,14 @@ export function planButtonHtml(entry, style, menu, hand) {
   return '<a class="se-plan-go"' + attrs + '><span class="ic" aria-hidden="true">📐</span><span class="tx" aria-hidden="true">Plans</span></a>';
 }
 
-/** What a phone or a tablet says to a person who does not see prices, where a computer opens the Plans Archive. */
-export const PRICES_ONLY = "Plans are for the people who see prices: plan files carry prices.";
+/** What the 📐 menu and the Plans Library page say to a profile planFilesFor leaves out (missing, turned off, the agents
+    account) - never to a person signed in and active. */
+export const PLANS_CLOSED = "Plans are not open to this account.";
 
-/** The home page's Floor Plans card: the people who see prices (an admin, or Sees prices) - decision 4. */
+/** The home page's Floor Plans card (decision 4): everyone signed in, as planFilesFor (the owner's D1 of 2026-12-19) - on
+    a computer it opens takeoff-web's plans, on a phone or a tablet the Plans Library (floorPlansCard). */
 export function plansCardFor(me) {
-  return !!me && me.active !== false && me.role !== "agents" && (me.role === "admin" || !!me.can_see_prices);
+  return planFilesFor(me);
 }
 
 /** The save back (contract C3, P4): on in the code. The go-live order keeps the owner's WRITE grant on the takeoff
@@ -173,12 +204,23 @@ export function plansCardFor(me) {
     ptt-open, so the takeoff app keeps its own Save a copy to Files), and nothing kept on a device is sent. */
 export const PLAN_SAVE_BACK = true;
 
-/** A person who may save a plan back to OneDrive (owner decision Q2, 2026-11-04): an admin, or Sees prices AND "Can
-    upload to OneDrive" (sb.js shapeProfile: an admin always holds every switch). Never the agents account or a person
-    turned off. The broker's plan_save_session asks the same (app.can_upload_onedrive()) - this only decides what is
-    offered. */
+/** "Can upload to OneDrive" as the database has it (app.can_upload_onedrive(): DCR Desktop 2
+    20261028000100_estimator.sql :113-118, profiles_onedrive_roles :87-88): an admin always, a manager, a lead, an
+    accountant or a field person with the switch - never a view-only person (the database never lets one hold it; sb.js
+    sets the flag from the row without a role check, so the role is asked here). A copy of pages/shell.js RULES
+    .onedrive_upload (this module stays pure: tests/p11-plans-all.test.mjs holds the two equal). */
+function uploadSwitch(me) {
+  return !!me && (me.role === "admin" || (!!me.can_upload_onedrive && ["manager", "lead", "accountant", "field"].indexOf(me.role) !== -1));
+}
+
+/** A person who may save a plan back to OneDrive: one who holds "Can upload to OneDrive" (uploadSwitch; the owner's Q2
+    of 2026-11-04), prices or not (the owner, 2026-12-14: "anyone whose Can upload to OneDrive switch is on saves the
+    office copy"; kept by his D5 of 2026-12-19) - an admin always; a manager, a lead, an accountant or a field person
+    when an admin turned it on; never a view-only person, the agents account or a person turned off. The broker's
+    plan_save_session asks the switch (app.can_upload_onedrive()) and its ONEDRIVE_PLAN_SAVE the project - this only
+    decides what is offered. */
 export function canSaveBack(me) {
-  return planFilesFor(me) && (me.role === "admin" || !!me.can_upload_onedrive);
+  return anyone(me) && uploadSwitch(me);
 }
 
 /** The frame offers a save of the plan it opens: the switch (`on` stands in for PLAN_SAVE_BACK: a test) and the

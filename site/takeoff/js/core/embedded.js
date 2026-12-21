@@ -12,17 +12,16 @@
  * as the peer.
  *
  * There the portal is the keeper of plans. Its Plans Library saves them on
- * the device, gated by prices, and removes them — and this app's own copies
- * and drafts on its site — when a person's Sees prices goes. So inside it:
+ * the device and is the one keeper of the copies kept there (the owner,
+ * 2026-12-19). So inside it:
  *
  *   · plans come from the portal's 📐 menu: no Plans Archive folder section,
  *     no Keep on This Device (a copy the portal could not account for), and
  *     not the OLD portal's Plans Library list (another site's names: never
  *     this one's) — PLANS_SOURCE behaves as 'sharepoint', the portal's way;
  *   · no File › Recent, and nothing noted for it: a list of the names of
- *     plans gated by prices, on the portal's site, would outlive the
- *     person's prices (the portal's purge clears this app's drafts and kept
- *     copies; Recent could only offer the file picker there anyway);
+ *     the portal's plans, on the portal's site, that the portal does not
+ *     keep (Recent could only offer the file picker there anyway);
  *   · a draft of a plan the portal handed over is offered back, never
  *     dropped because the file is dated later (draftFate in save-route.js);
  *   · Save hands the saved project back to the portal when it said it would
@@ -105,8 +104,8 @@ export const EMBEDDED_NOTHING = 'Nothing came from the portal — close this and
  * A plan opened over the internet inside the portal (its Plans Library had
  * no room to keep it on the device, C3): it is never handed back, and how
  * its work may yet reach OneDrive — only where the portal lets this person
- * save plans back (its switch on, and admin or Sees prices with "Can upload
- * to OneDrive"), which this page cannot know, so it is said as an "if" —
+ * save plans back (its OneDrive upload switch on, and the plan on its list
+ * of projects that may), which this page cannot know, so it is said as an "if" —
  * then what Save does here (HANDHELD_SAVE). Said inside the portal only: a
  * tab of its own is never offered a save, whatever it reopens.
  */

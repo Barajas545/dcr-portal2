@@ -31,8 +31,8 @@ async function refusal(p) {
   assert.fail("expected a refusal");
 }
 // the made-up takeoff folder (the fake's header): what each project's folder(s) hold right in them - never a sub-folder's
-// (Backup/: the owner, 2026-10-27); A003 has a Backup/ copy only
-const WANT = { A267: 3, A024: 1, "A024-B": 2, A120: 2, A005: 1, A007: 1, A003: 0, A001: 0, A000T2: 0, A305: 1, A304: 0 };
+// (Backup/: the owner, 2026-10-27); A503 has a Backup/ copy only
+const WANT = { A267: 3, A524: 1, "A524-B": 2, A620: 2, A505: 1, A507: 1, A503: 0, A501: 0, A000T2: 0, A805: 1, A804: 0 };
 
 test("demo plans_for: every active person gets the same counts (decision 2) - right in the folders, never a Backup's, a suffix number's folder apart, two folders added", { skip }, async () => {
   await setup();
@@ -48,7 +48,7 @@ test("demo plans_for: every active person gets the same counts (decision 2) - ri
 
 test("demo plans_for: the answer carries no name, item id or link; a deleted project is left out (an admin's ask too)", { skip }, async () => {
   await setup();
-  const gone = project("A150");
+  const gone = project("A650");
   gone.deleted_at = new Date().toISOString();
   for (const key of ["admin", "field"]) {
     as(key);
@@ -95,13 +95,14 @@ test("demo plans_for: the takeoff folder not set up - 503 takeoff_not_configured
   assert.deepEqual(await onedrive.plansFor([project("A267").id]), { [String(project("A267").id)]: { number: "A267", plans: 3 } }, "on again");
 });
 
-test("demo plan buttons: Search's slots as a field person - A267, A024-B and A120 get theirs, A001 and A003 none", { skip }, async () => {
+test("demo plan buttons: Search's slots as a field person - A267, A524-B and A620 get theirs, A501 and A503 none", { skip }, async () => {
   await setup();
   as("field");
-  const numbers = ["A267", "A024-B", "A120", "A001", "A003"];
+  const numbers = ["A267", "A524-B", "A620", "A501", "A503"];
   const made = numbers.map((n) => ({ n, attrs: { "data-plans": String(project(n).id), "data-plans-style": "icon" }, hidden: true, innerHTML: "",
     getAttribute(k) { return this.attrs[k] || null; } }));
   assert.equal(await paintPlans({ querySelectorAll: () => made }, { role: "field", active: true }), 3);
-  assert.deepEqual(made.map((s) => [s.n, !s.hidden]), [["A267", true], ["A024-B", true], ["A120", true], ["A001", false], ["A003", false]]);
-  assert.match(made[1].innerHTML, /#plans=A024-B" target="_blank" rel="noopener" aria-label="Plans for A024-B — open in the takeoff app" title="2 takeoff files for A024-B/);
+  assert.deepEqual(made.map((s) => [s.n, !s.hidden]), [["A267", true], ["A524-B", true], ["A620", true], ["A501", false], ["A503", false]]);
+  // (the menu of plan files for everyone signed in: the owner's D1 of 2026-12-19)
+  assert.match(made[1].innerHTML, /#plans=A524-B" target="_blank" rel="noopener" aria-label="Plans for A524-B — open or save the plan files" title="2 takeoff files for A524-B/);
 });

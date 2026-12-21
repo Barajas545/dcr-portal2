@@ -232,18 +232,22 @@ button { font-family: inherit; }
 
 /* Unpinned: out of flow, so the row it sits in collapses to nothing and the
    drawing gets the whole window. Nothing is hidden — hiding is what moved
-   the body and lost the canvas — it is simply not in the flow any more. */
-.app.chrome-float .chrome {
+   the body and lost the canvas — it is simply not in the flow any more.
+   Keyed on the page's data-chrome (v38), which js/ui-mode-boot.js stamps
+   before the first paint and main.js syncChrome keeps: keyed on the app's
+   chrome-float class, which only main.js sets, the first paint had the
+   stack in the flow and everything below it jumped up once main.js ran. */
+:root[data-chrome="float"] .app .chrome {
   position: absolute; top: 0; left: 0; right: 0;
   transform: translateY(-100%);
   transition: transform .18s cubic-bezier(.2, .7, .3, 1);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .55);
   border-bottom: 1px solid var(--border-hard);
 }
-.app.chrome-float.chrome-open .chrome { transform: translateY(0); }
+:root[data-chrome="float"] .app.chrome-open .chrome { transform: translateY(0); }
 
 /* Nothing animates on the first paint, or every launch slides. */
-.app.chrome-float.chrome-still .chrome { transition: none; }
+:root[data-chrome="float"] .app.chrome-still .chrome { transition: none; }
 
 /* The strip you pull it down from: four pixels of nothing at the very top,
    with a grip that shows itself when the pointer gets near. Pinned, it is
@@ -253,8 +257,8 @@ button { font-family: inherit; }
   z-index: 59; display: none;
   touch-action: none;
 }
-.app.chrome-float .chrome-edge { display: block; }
-.app.chrome-float.chrome-open .chrome-edge { display: none; }
+:root[data-chrome="float"] .app .chrome-edge { display: block; }
+:root[data-chrome="float"] .app.chrome-open .chrome-edge { display: none; }
 .chrome-edge-grip {
   position: absolute; top: 0; left: 50%; transform: translateX(-50%);
   width: 86px; height: 4px; border-radius: 0 0 5px 5px;
@@ -1206,6 +1210,31 @@ button.es-lib-manage { background: none; border: 0; cursor: pointer; font-family
 .dlg-foot.stack .btn { text-align: left; min-height: var(--ctl-h); white-space: normal; }
 .choice-info { margin-top: 8px; color: var(--text-dim); }
 
+/* The Report Center (js/ui/reports.js openReportCenter): the report list
+   beside the preview. On a phone held upright that left the preview about
+   70 px wide, so there the list goes above it as a row of buttons that
+   wraps, and the dialog's own buttons wrap too (v38). */
+.rc-layout { display: grid; grid-template-columns: 250px 1fr; gap: 14px; min-height: 56vh; }
+.rc-list { border: 1px solid #2c2c2c; border-radius: 6px; overflow: auto; }
+.rc-rep {
+  display: block; width: 100%; text-align: left; border: 0; padding: 9px 11px; cursor: pointer;
+  background: transparent; color: var(--text); font: inherit; font-size: 12.5px;
+}
+.rc-rep.on { background: var(--select); }
+.rc-frame {
+  flex: 1; overflow: auto; background: #fff; color: #111; border-radius: 6px; padding: 18px; min-height: 0;
+}
+@media (max-width: 720px) {
+  .rc-layout { grid-template-columns: 1fr; min-height: 0; }
+  .rc-list { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; }
+  .rc-rep {
+    display: inline-block; width: auto; flex: 1 1 auto; text-align: center; border-radius: 4px;
+    min-height: var(--ctl-h);
+  }
+  .rc-frame { min-height: 60vh; padding: 10px; }
+  .rc-dlg .dlg-foot { flex-wrap: wrap; }
+}
+
 .form { display: grid; grid-template-columns: var(--form-cols); gap: 9px 12px; align-items: center; }
 .form > label { font-size: 12px; color: var(--text-dim); text-align: right; }
 .form .full { grid-column: 1 / -1; }
@@ -1329,6 +1358,10 @@ table.grid td.indent { padding-left: 26px; color: var(--text-dim); }
   padding-bottom: env(safe-area-inset-bottom);
 }
 .mbar[hidden] { display: none; }
+/* index.html ships it shown, for the first paint of a phone or tablet
+   (main.js syncMobileBar hides it from 1024px up, as this does until it
+   runs: the page no longer moves when it does). */
+@media (min-width: 1024px) { .mbar { display: none; } }
 .mbar-main, .mbar-chain { display: flex; flex: 1; }
 .mbar-main[hidden], .mbar-chain[hidden] { display: none; }
 .mbar-btn {

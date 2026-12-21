@@ -22,7 +22,34 @@ test("stems: both groups read apart (paths.ts stems) - a name about prices AND m
     assert.equal(s.money, c.stem === "money" || c.money === true, "money " + JSON.stringify(c.in));
   }
   assert.ok(STEMS.filter((c) => c.money === true).length >= 4, "the mixed names are in the shared cases");
-  assert.ok(STEMS.some((c) => c.in === "A253Estimate.pdf" && c.stem === "priced"), "a stem right after a number");
+  assert.ok(STEMS.some((c) => c.in === "A753Estimate.pdf" && c.stem === "priced"), "a stem right after a number");
+});
+
+test("rule M (the owner's answer of 2026-12-20, \"Markup follows its PDF\"): a PDF's markup file (\"<pdf name>.PDFNotes\", paths.ts pdfOfMarkup) is hidden, refused and shown as its PDF's name; every other plan file any name", () => {
+  const FIN = { prices: false, financials: true };
+  assert.equal(OD.pdfOfMarkup("Invoice 4.pdf.PDFNotes"), "Invoice 4.pdf");
+  assert.equal(OD.pdfOfMarkup("Receipt 7.PDF 2.pdfnotes"), "Receipt 7.PDF 2", "a save renamed aside");
+  // review fix round 1 of rule M (R1-AUTH-1): DCR Desktop 2's copy beside itself and Windows Explorer's copy
+  assert.equal(OD.pdfOfMarkup("Invoice 4.pdf (2).PDFNotes"), "Invoice 4.pdf (2)", "DCR Desktop 2's copy beside itself");
+  assert.equal(OD.pdfOfMarkup("Invoice 4.pdf - Copy (2).PDFNotes"), "Invoice 4.pdf - Copy (2)", "Windows Explorer's second copy");
+  for (const v of [NONE, PRICES, FIN]) assert.ok(OD.fileNameHidden("Invoice 4.pdf (2).PDFNotes", v), JSON.stringify(v));
+  for (const n of ["Invoice 4.pdfnotes", "Invoice 4.takeoff", "Invoice 4.pdf.takeoff", "Invoice 4.pdf Copy.pdfnotes", "Invoice 4.ｐｄｆ.pdfnotes", "Invoice 4.pdf"]) {
+    assert.equal(OD.pdfOfMarkup(n), null, n);
+  }
+  // the owner's example: hidden and refused without financials, as "Invoice 4.pdf"
+  for (const v of [NONE, PRICES, FIN]) {
+    assert.ok(OD.fileNameHidden("Invoice 4.pdf.PDFNotes", v) && OD.uploadProblem("Invoice 4.pdf.PDFNotes", v), JSON.stringify(v));
+    for (const n of ["Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes", "Invoice 4.takeoff"]) {
+      assert.ok(!OD.fileNameHidden(n, v) && OD.uploadProblem(n, v) === null, n + " " + JSON.stringify(v));
+    }
+  }
+  assert.deepEqual(OD.uploadProblem("Invoice 4.pdf.PDFNotes", PRICES), { code: "invalid", message: OD.MESSAGES.money });
+  assert.deepEqual(OD.uploadProblem("Estimate 2.pdf.PDFNotes", NONE), { code: "invalid", message: OD.MESSAGES.priced });
+  assert.ok(OD.fileNameHidden("Estimate 2.pdf.PDFNotes", NONE) && !OD.fileNameHidden("Estimate 2.pdf.PDFNotes", PRICES), "an estimate's markup needs prices");
+  for (const n of ["Invoice 4.pdf.PDFNotes", "Estimate 2.pdf.PDFNotes", "Deck $4,500.pdf.PDFNotes"]) {
+    assert.ok(!OD.fileNameHidden(n, ALL) && OD.uploadProblem(n, ALL) === null, "prices and financials: every markup as now " + n);
+  }
+  assert.ok(!OD.planNameAsTyped("Deck $4,500.pdf.PDFNotes") && OD.planNameAsTyped("Deck $4,500.pdfnotes") && OD.planNameAsTyped("Deck $4,500.takeoff"));
 });
 
 test("segments: what Windows, OneDrive or a look-alike could read as something else is refused", () => {
@@ -41,12 +68,28 @@ test("segments: what Windows, OneDrive or a look-alike could read as something e
   assert.equal(OD.segmentProblem("😀".repeat(255)), null, "characters are code points");
 });
 
-test("hidden: lock and system files from everyone; priced, money, amounts and takeoffs by switch (paths.ts nameHidden)", () => {
+test("hidden: lock and system files from everyone; priced, money, amounts and takeoffs by switch (paths.ts nameHidden: folders); a plan file by its own rule (fileNameHidden: the owner's D3 of 2026-12-19)", () => {
   for (const n of ["~$Contract.docx", "desktop.ini", "Thumbs.db", ".DS_Store", ".~lock.plan.odt#", "x.tmp", "y.part", "_vti_cnf", ".hidden"]) {
     assert.ok(OD.nameHidden(n, ALL), n);
   }
-  assert.ok(OD.nameHidden("Bid set.takeoff", NONE) && OD.nameHidden("Plan notes.pdfnotes", NONE));
+  assert.ok(OD.nameHidden("Bid set.takeoff", NONE) && OD.nameHidden("Plan notes.pdfnotes", NONE), "a folder so named: as before");
   assert.ok(!OD.nameHidden("L1.takeoff", PRICES), "a takeoff with prices");
+  // a plan FILE (D3): shown to everyone who sees files, any name - a money name too (the broad reading, 2026-12-20)
+  const FIN = { prices: false, financials: true };
+  for (const n of ["Bid set.takeoff", "Plan notes.pdfnotes", "Bid $12,000.takeoff", "A900 Estimate.pdfnotes", "A753Quote.takeoff", "Plan.Takeoff"]) {
+    assert.ok(OD.isPlanFile(n), n);
+    for (const v of [NONE, PRICES, FIN, ALL]) assert.equal(OD.fileNameHidden(n, v), false, n + " " + JSON.stringify(v));
+  }
+  for (const n of ["Invoice 4.takeoff", "Contract payments.takeoff", "A753Receipt.pdfnotes"]) {
+    assert.ok(OD.isPlanFile(n) && OD.nameHidden(n, PRICES), n + ": a money name");
+    for (const v of [NONE, PRICES, FIN, ALL]) assert.equal(OD.fileNameHidden(n, v), false, n + " " + JSON.stringify(v));
+  }
+  assert.ok(!("planMoneyHidden" in OD), "the narrow reading's switch point is gone");
+  assert.ok(OD.fileNameHidden("~$Bid.takeoff", ALL) && OD.fileNameHidden(".~lock.Bid.takeoff#", ALL), "a lock file stays hidden from everyone");
+  for (const n of ["Bid.takeoff.tmp", "Plan.pdf", "Estimate A900.pdf", "Deck $4,500.pdf", "Invoice 4.pdf"]) {
+    assert.ok(!OD.isPlanFile(n), n);
+    for (const v of [NONE, PRICES, FIN, ALL]) assert.equal(OD.fileNameHidden(n, v), OD.nameHidden(n, v), "every other file as before: " + n + " " + JSON.stringify(v));
+  }
   assert.ok(OD.nameHidden("Estimates", NONE) && !OD.nameHidden("Estimates", PRICES));
   assert.ok(OD.nameHidden("Deck $4,500 option.pdf", NONE) && !OD.nameHidden("Deck $4,500 option.pdf", PRICES), "an amount");
   assert.ok(OD.nameHidden("Invoices", PRICES), "money names need financials too");
@@ -54,8 +97,8 @@ test("hidden: lock and system files from everyone; priced, money, amounts and ta
   for (const n of ["Subcontractor Invoices", "Contract payments.xlsx", "Change order invoice 3.pdf", "Invoice for the estimate.pdf"]) {
     assert.ok(OD.nameHidden(n, NONE) && OD.nameHidden(n, PRICES) && !OD.nameHidden(n, ALL), "about prices and money: financials too - " + n);
   }
-  for (const n of ["A253Estimate.pdf", "A305Quote.pdf", "2026Invoice.pdf"]) assert.ok(OD.nameHidden(n, NONE), "a stem after a digit - " + n);
-  assert.ok(!OD.nameHidden("A253Estimate.pdf", PRICES) && OD.nameHidden("2026Invoice.pdf", PRICES));
+  for (const n of ["A753Estimate.pdf", "A805Quote.pdf", "2026Invoice.pdf"]) assert.ok(OD.nameHidden(n, NONE), "a stem after a digit - " + n);
+  assert.ok(!OD.nameHidden("A753Estimate.pdf", PRICES) && OD.nameHidden("2026Invoice.pdf", PRICES));
   assert.ok(!OD.nameHidden("Old portal documents", NONE) && !OD.nameHidden("Floor Plans", NONE) && !OD.nameHidden("Permit.pdf", NONE));
   assert.ok(OD.quotesAmount("paid 4500") && OD.quotesAmount("$1,200") && !OD.quotesAmount("Level 2 framing.pdf"));
   assert.deepEqual(OD.viewerOf({ role: "admin" }), ALL);
@@ -63,38 +106,55 @@ test("hidden: lock and system files from everyone; priced, money, amounts and ta
   assert.deepEqual(OD.viewerOf(null), NONE);
 });
 
-test("uploads: the allowlist (no macros, no programs), .takeoff with prices, lock names, priced names and amounts", () => {
+test("uploads: the allowlist (no macros, no programs), plan files for everyone with any name, a money one too (D3, the broad reading), lock names, priced names and amounts", () => {
   for (const n of ["Plan.pdf", "IMG_1.JPG", "x.heic", "Deck.dwg", "Notes.txt", "Sheet.xlsx", "Clip.mov", "Scope.docx"]) {
     assert.equal(OD.uploadProblem(n, NONE), null, n);
   }
   for (const n of ["Macro.xlsm", "Macro.docm", "tool.exe", "run.bat", "x.js", "link.url", "shortcut.lnk", "page.html", "noext", "archive.zip"]) {
     assert.equal(OD.uploadProblem(n, ALL).code, "file_type", n);
   }
-  assert.equal(OD.uploadProblem("L1.takeoff", NONE).message, OD.MESSAGES.takeoff);
-  assert.equal(OD.uploadProblem("L1.takeoff", PRICES), null);
+  const FIN = { prices: false, financials: true };
+  for (const n of ["L1.takeoff", "Plan.pdfnotes", "Bid $12,000.takeoff", "A900 Estimate.pdfnotes", "Quote 3.takeoff"]) {
+    for (const v of [NONE, PRICES, FIN, ALL]) assert.equal(OD.uploadProblem(n, v), null, n + " " + JSON.stringify(v));
+  }
+  for (const n of ["Invoice 4.takeoff", "Contract payments.takeoff"]) {
+    for (const v of [NONE, PRICES, FIN, ALL]) assert.equal(OD.uploadProblem(n, v), null, n + " " + JSON.stringify(v));
+  }
+  assert.ok(!("takeoff" in OD.MESSAGES) && !("PRICED_UPLOAD_EXTS" in OD), "no priced upload type left");
+  // a plan file's type in other characters is a plan file nowhere: refused for everybody, before its bytes land (paths.ts
+  // uploadName; review R1-FLOW-2) - never accepted and then hidden from its uploader
+  for (const n of ["Plan.ｔａｋｅｏｆｆ", "Plan．takeoff", "Plan.ｐｄｆｎｏｔｅｓ", "Plan.takeo\uFB00"]) {
+    assert.ok(!OD.isPlanFile(n) && ["takeoff", "pdfnotes"].includes(OD.extOf(n)), n);
+    for (const v of [NONE, PRICES, FIN, ALL]) assert.deepEqual(OD.uploadProblem(n, v), { code: "file_type", message: OD.MESSAGES.planType }, n + " " + JSON.stringify(v));
+  }
+  assert.equal(OD.uploadProblem("Plan.TaKeOfF", NONE), null, "any ASCII case is a plan file");
   assert.equal(OD.uploadProblem("~$Plan.docx", ALL).message, OD.MESSAGES.system);
   assert.equal(OD.uploadProblem("desktop.ini", ALL).message, OD.MESSAGES.system);
   assert.equal(OD.uploadProblem("Quote 3.pdf", NONE).message, OD.MESSAGES.priced);
   assert.equal(OD.uploadProblem("Deck $4,500.pdf", NONE).message, OD.MESSAGES.priced);
   assert.equal(OD.uploadProblem("Quote 3.pdf", PRICES), null);
   // a money name needs financials too: never an upload hidden from its own uploader (upload_done would answer not_found)
-  for (const n of ["Invoice 12.pdf", "Contract payments.xlsx", "A253Receipt.jpg"]) {
+  for (const n of ["Invoice 12.pdf", "Contract payments.xlsx", "A753Receipt.jpg"]) {
     assert.equal(OD.uploadProblem(n, NONE).message, OD.MESSAGES.priced, n);
     assert.deepEqual(OD.uploadProblem(n, PRICES), { code: "invalid", message: OD.MESSAGES.money }, n);
     assert.equal(OD.uploadProblem(n, ALL), null, n);
   }
-  assert.equal(OD.uploadProblem("A305Quote.pdf", NONE).message, OD.MESSAGES.priced, "a stem right after the project number");
-  for (const v of [NONE, PRICES, ALL]) {
-    for (const n of ["Invoice 12.pdf", "Estimate.pdf", "Subcontractor Invoices.pdf", "L1.takeoff", "A253Quote.pdf", "Plan.pdf", "Deck $4,500.pdf"]) {
-      if (OD.uploadProblem(n, v) === null) assert.ok(!OD.nameHidden(n, v), n + " " + JSON.stringify(v));
+  assert.equal(OD.uploadProblem("A805Quote.pdf", NONE).message, OD.MESSAGES.priced, "a stem right after the project number");
+  for (const v of [NONE, PRICES, FIN, ALL]) {
+    for (const n of ["Invoice 12.pdf", "Estimate.pdf", "Subcontractor Invoices.pdf", "L1.takeoff", "A753Quote.pdf", "Plan.pdf", "Deck $4,500.pdf",
+      "Invoice 4.takeoff", "Bid $12,000.takeoff", "Plan.pdfnotes", "Plan.ｔａｋｅｏｆｆ", "Plan．takeoff", "Deck $4,500.ｐｄｆｎｏｔｅｓ"]) {
+      if (OD.uploadProblem(n, v) === null) assert.ok(!OD.fileNameHidden(n, v), n + " " + JSON.stringify(v));
       const folder = n.replace(/\.[a-z]+$/, "");
       if (OD.folderProblem(folder, v) === null) assert.ok(!OD.nameHidden(folder, v), folder + " " + JSON.stringify(v));
     }
   }
   assert.match(OD.uploadProblem("x".repeat(197) + ".pdf", ALL).message, /longer than 200/);
-  assert.equal(OD.acceptFor(NONE).split(",").includes(".takeoff"), false);
-  assert.equal(OD.acceptFor(PRICES).split(",").includes(".takeoff"), true);
-  assert.ok(OD.acceptFor(NONE).split(",").every((e) => /^\.[a-z0-9]+$/.test(e)));
+  for (const v of [NONE, PRICES, FIN, ALL]) {
+    const exts = OD.acceptFor(v).split(",");
+    assert.ok(exts.includes(".takeoff") && exts.includes(".pdfnotes"), "the plan files for everyone: " + JSON.stringify(v));
+    assert.equal(OD.acceptFor(v), OD.acceptFor(), "one list for everyone");
+  }
+  assert.ok(OD.acceptFor().split(",").every((e) => /^\.[a-z0-9]+$/.test(e)));
   for (const n of ["a.exe", "b.MSI", "c.ps1", "d.library-ms", "e.lnk", "f.url", "g.scf", "h.hta", "i.vbs", "j.cmd"]) assert.equal(OD.downloadable(n), false, n);
   for (const n of ["a.pdf", "b.dwg", "c", "d.takeoff"]) assert.equal(OD.downloadable(n), true, n);
 });

@@ -1,5 +1,5 @@
 /**
- * A `#plans` / `#plans=A249` link that lands where no folder can be opened.
+ * A `#plans` / `#plans=A949` link that lands where no folder can be opened.
  *
  * The employee portal puts a plan button beside every project that has a
  * takeoff — for everyone who can see the project, field crews on phones
@@ -36,11 +36,11 @@ export const PORTAL_SAFARI_IF_ASKED = 'On an iPhone or iPad, if the portal asks 
 
 /**
  * Where a phone or a tablet gets its plans, before anything else is said:
- * the DCR Portal, for the people who see prices there (a crew without prices
- * would be sent round in a loop: their 📐 leads back here) — with Safari
- * only when the portal asks for it (PORTAL_SAFARI_IF_ASKED).
+ * the DCR Portal's 📐 on the project — for everyone since v38, as the portal
+ * opens plans to everyone — with Safari only when the portal asks for it
+ * (PORTAL_SAFARI_IF_ASKED).
  */
-export const FROM_THE_PORTAL = 'Plans come from the DCR Portal: if you see prices there, use 📐 on the project. '
+export const FROM_THE_PORTAL = 'Plans come from the DCR Portal: use 📐 on the project. '
   + PORTAL_SAFARI_IF_ASKED;
 
 /**
@@ -149,8 +149,8 @@ export function portalCode(entry) {
 }
 
 /**
- * The plans on this device for job `code` — exactly that job: A024 is never
- * A024-B or A0245 (js/core/plans-folder.js). No number at all (a bare
+ * The plans on this device for job `code` — exactly that job: A920 is never
+ * A920-B or A9205 (js/core/plans-folder.js). No number at all (a bare
  * `#plans`) is every plan on the device; a number that is not one is none.
  * The lists keep their own order.
  */
@@ -168,7 +168,7 @@ export function plansForProject(code, { kept = [], portal = [] } = {}) {
 /**
  * The link, rebuilt — the address lost its hash when the link was read — on
  * this page's own origin and path (so a local copy of the app hands out its
- * own address): `…/index.html#plans=A249`, or `…/index.html#plans` for the
+ * own address): `…/index.html#plans=A949`, or `…/index.html#plans` for the
  * whole archive. '' when the page's address cannot be read.
  */
 export function plansLinkHref(pageHref, code = '') {

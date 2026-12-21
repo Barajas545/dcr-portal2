@@ -273,6 +273,22 @@ export async function deliverFile({ size = 0 } = {}, env = {}) {
 
 const MB = n => `${Math.round(Number(n) / 1048576)} MB`;
 
+// One space, tab, line end or dot: the class of the old /[\s.]+$/u, tried
+// on a single character (no g flag, so no lastIndex to carry).
+const SPACE_OR_DOT = /^[\s.]$/u;
+/**
+ * `s` without the spaces and dots at its end, in one pass from the end: what
+ * s.replace(/[\s.]+$/u, '') gave, without that regex's quadratic retries
+ * inside a long run of spaces or dots that does not reach the end
+ * (tests/perf-regex.mjs holds the two equal; `\s` is the same set with or
+ * without the u flag, and every member is one UTF-16 unit).
+ */
+export function trimEndSpacesDots(s) {
+  let e = s.length;
+  while (e > 0 && SPACE_OR_DOT.test(s[e - 1])) e -= 1;
+  return s.slice(0, e);
+}
+
 /**
  * What Save does on a phone or a tablet, in words — built from the cap, so
  * the words and the route cannot drift apart. Most real plan sets are well
@@ -399,7 +415,7 @@ export const REPLACE_WARNING = 'If Files asks whether to replace a file of the s
  *   dirty      there were unsaved changes when Save was tapped
  */
 export function portalRefusedWords({ portalWhy = '', dirty = true } = {}) {
-  const said = portalWhy ? ` (${String(portalWhy).replace(/[.\s]+$/, '')})` : '';
+  const said = portalWhy ? ` (${trimEndSpacesDots(String(portalWhy))})` : '';
   return `Not saved: the portal did not take this save${said}. `
     + (dirty
       ? 'Your changes are still in this window - use Save a copy to Files to keep them.'
@@ -479,7 +495,7 @@ export function afterSave(outcome, {
       if (why === 'refused') {
         return { markSaved: false, dropDraft: false, tell: true, confirmed, status: portalRefusedWords({ portalWhy, dirty }) };
       }
-      const said = portalWhy ? `: ${portalWhy.replace(/[.\s]+$/, '')}` : '';
+      const said = portalWhy ? `: ${trimEndSpacesDots(portalWhy)}` : '';
       const reason = {
         'no-room': `This ${device} has no room for the portal to keep the save${said}. Free some space — the portal's `
           + 'Plans Library can remove plans you no longer need — and Save again.',
@@ -594,7 +610,7 @@ export function portalNewsWords(news, { name = 'the plan', device = 'device' } =
       return `Your save of ${name} is in OneDrive and is being checked against office saves — keep the portal open; `
         + `there is nothing to do. It is saved on this ${device}.`;
     case 'failed':
-      return `The portal could not send ${name} to OneDrive yet${news.why ? `: ${news.why.replace(/[.\s]+$/, '')}` : ''}. `
+      return `The portal could not send ${name} to OneDrive yet${news.why ? `: ${trimEndSpacesDots(news.why)}` : ''}. `
         + `It is saved on this ${device}, and the portal's Plans Library sends it again.`;
     default:
       return '';
@@ -881,7 +897,7 @@ export function portalCopyKind(copy, plan) {
   const sibling = PORTAL_COPY_RE.exec(full);
   if (sibling && sibling[1] === kept) return '';
   const stem = full.replace(/\.takeoff$/i, '');
-  const tidy = stem.replace(/[\s.]+$/u, '');
+  const tidy = trimEndSpacesDots(stem);
   if (tidy === kept || (kept === 'Plan' && !tidy)) return 'whole';
   if (/[\s.]$/u.test(kept) || !stem.startsWith(kept)) return '';
   // The cut came at `kept`, or inside the spaces and dots right after it (dropped).

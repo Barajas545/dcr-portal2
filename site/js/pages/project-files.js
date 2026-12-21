@@ -10,8 +10,12 @@
      dropped on the box - to Documents or Floor Plans (or the folder of them open now), straight from the browser to
      Microsoft (js/onedrive-upload.js: chunks, progress, resumable within the page, never kept on the device); the
      broker then records the file's row, so DCR Desktop 2 lists it as it lists a file a PC copied there. Names the
-     broker hides (priced or money names, amounts, .takeoff / .pdfnotes for people without prices) never come here; a
-     row of the project's file list at the same path lends its caption and version. No folder yet: "Make the folder"
+     broker hides (priced or money names and amounts without prices, money names without financials) never come here -
+     but a plan file (.takeoff / .pdfnotes) comes for everyone who sees the files, with any name, shown as typed (IM step
+     5, the owner's D3 of 2026-12-19: map/onedrive.js fileNameHidden; a money name in it too - the broad reading of
+     2026-12-20; its folders keep every rule) - a PDF's markup file ("<pdf name>.PDFNotes") as its PDF would (rule
+     M, the owner's answer of 2026-12-20: "Markup follows its PDF"); a row
+     of the project's file list at the same path lends its caption and version. No folder yet: "Make the folder"
      for projects editors and uploaders (never a second folder beside another one with the project's number).
      Only while repo/onedrive.js LIVE is on - and, before that, for an admin on the self-test project A000T2, with the
      "OneDrive self-test" (pages/onedrive-selftest.js, loaded only when it is clicked).
@@ -48,9 +52,20 @@ function capBarHtml(ctx) {
     '<input type="file" id="capVideoIn" accept="video/*" capture="environment" hidden>';
 }
 
-/** A name typed by a person (a file, a sub-folder) as this person may see it: amounts masked
-    without the prices switch, as Desktop 2's file browser does (display_name -> redact_money). */
-function shownName(ctx, name) { return ctx.mask(String(name == null ? "" : name)); }
+/** A FILE's name typed by a person as this person may see it: amounts masked without the prices switch, as Desktop 2's
+    file browser does (display_name -> redact_money) - a plan file's name as typed (D3), a PDF's markup file's masked as
+    its PDF's (rule M: map/onedrive.js planNameAsTyped). */
+function shownName(ctx, name) {
+  const n = String(name == null ? "" : name);
+  return OD.planNameAsTyped(n) ? n : ctx.mask(n);
+}
+
+/** A FOLDER's name typed by a person (a crumb, a folder row, an upload's target): amounts masked without the prices
+    switch, always - D3 opens plan files, never folders, so a folder named like one ("Deck $4,500.takeoff") keeps the
+    mask (review R1-FLOW-3). */
+function shownFolder(ctx, name) {
+  return ctx.mask(String(name == null ? "" : name));
+}
 
 function listHtml(ctx) {
   const esc = ctx.esc;
@@ -62,12 +77,12 @@ function listHtml(ctx) {
     at = listAt(items, st.path);
   }
   const cr = crumbs(st.path).map(function (c, i, all) {
-    const n = i < 2 ? c.name : shownName(ctx, c.name);          // the top folder's label is ours, sub-folders are typed
+    const n = i < 2 ? c.name : shownFolder(ctx, c.name);        // the top folder's label is ours, sub-folders are typed
     return i === all.length - 1 ? "<b>" + esc(n) + "</b>" : '<a href="#" data-crumb="' + i + '">' + esc(n) + "</a>";
   }).join(' <span class="pj-sep">/</span> ');
   const rows = at.folders.map(function (f) {
     return '<div class="pj-file" data-path="' + esc(JSON.stringify(f.path)) + '" role="button" tabindex="0">' +
-      "<span>" + (f.icon || "📁") + "</span><span>" + esc(f.path.length > 1 ? shownName(ctx, f.name) : f.name) + '</span><span class="meta">' + f.count + " file" + (f.count === 1 ? "" : "s") + "</span></div>";
+      "<span>" + (f.icon || "📁") + "</span><span>" + esc(f.path.length > 1 ? shownFolder(ctx, f.name) : f.name) + '</span><span class="meta">' + f.count + " file" + (f.count === 1 ? "" : "s") + "</span></div>";
   }).concat(at.files.map(function (f) {
     const where = f.cloud ? CLOUD_LABEL : LOCAL_LABEL;
     const name = shownName(ctx, f.name);
@@ -165,7 +180,7 @@ function odBarHtml(ctx) {
   const want = choices.some(function (c) { return c.value === od.target; }) ? od.target : OD.defaultTarget(od.path);
   od.target = want;
   const opts = choices.map(function (c) {
-    return '<option value="' + esc(c.value) + '"' + (c.value === want ? " selected" : "") + ">" + esc(shownName(ctx, c.label)) + "</option>";
+    return '<option value="' + esc(c.value) + '"' + (c.value === want ? " selected" : "") + ">" + esc(shownFolder(ctx, c.label)) + "</option>";
   }).join("");
   const where = OD.isOldCopy(od.path) ? "The old portal's copy is read only: files go to the folder chosen here."
     : od.path.length && OD.sameName(od.path[0], "Photos") ? "Photos and videos: the 📷 and 🎬 buttons above (kept in DCR). Files picked here go to the folder chosen."
@@ -198,7 +213,7 @@ function paintJobs() {
     const bad = j.state === "failed" || j.state === "refused";
     return '<div class="od-job' + (bad ? " err" : j.state === "done" ? " ok" : "") + '">' +
       '<span class="od-jname">' + esc(shownName(ctx, j.result && j.result.name ? j.result.name : j.name)) +
-        ' <span class="pj-sep">→</span> ' + esc(shownName(ctx, j.label || j.folder || "")) + "</span>" +
+        ' <span class="pj-sep">→</span> ' + esc(shownFolder(ctx, j.label || j.folder || "")) + "</span>" +
       (busy ? '<span class="od-jbar" aria-hidden="true"><i style="width:' + j.pct + '%"></i></span>' : "") +
       '<span class="od-jstate">' + esc(jobText(j)) + "</span>" +
       (j.canRetry ? '<button class="pj-btn pj-btn-sm" type="button" data-odretry="' + esc(j.id) + '">↻ Retry</button>' : "") +
@@ -223,12 +238,13 @@ function odListHtml(ctx) {
   }
   const v = viewer();
   const cr = OD.crumbs(od.path).map(function (c, i, all) {
-    const n = i === 0 ? c.name : shownName(ctx, c.name);
+    const n = i === 0 ? c.name : shownFolder(ctx, c.name);
     return i === all.length - 1 ? "<b>" + esc(n) + "</b>" : '<a href="#" data-odcrumb="' + i + '">' + esc(n) + "</a>";
   }).join(' <span class="pj-sep">/</span> ');
-  const shown = OD.mergeLocal(od.entries.filter(function (e) { return !OD.nameHidden(e.name, v); }), st.items, od.path);
+  // (a folder by nameHidden, a file by fileNameHidden: a plan file with any name, a money one too - D3, the broad reading)
+  const shown = OD.mergeLocal(od.entries.filter(function (e) { return e.folder ? !OD.nameHidden(e.name, v) : !OD.fileNameHidden(e.name, v); }), st.items, od.path);
   const rows = shown.map(function (e) {
-    const name = shownName(ctx, e.name);
+    const name = e.folder ? shownFolder(ctx, e.name) : shownName(ctx, e.name);
     if (e.folder) {
       const old = OD.isOldCopy(od.path.concat([e.name]));
       const meta = e.children != null ? e.children + " item" + (e.children === 1 ? "" : "s") : "";
@@ -392,7 +408,7 @@ function ensureUploader() {
     paintJobs();
     if (!evt || evt.type !== "done" || !evt.job) return;
     const r = evt.job.result || {};
-    const label = shownName(st.ctx, evt.job.label || evt.job.folder || "");
+    const label = shownFolder(st.ctx, evt.job.label || evt.job.folder || "");
     const name = shownName(st.ctx, r.name || evt.job.name);
     if (r.recorded === false) st.ctx.toast(r.message || "Saved in OneDrive (not added to the project's file list).", "ok");
     else st.ctx.toast("✓ " + name + " added to " + label + (r.renamed ? " (OneDrive renamed it: a file of that name was there)" : ""), "ok");

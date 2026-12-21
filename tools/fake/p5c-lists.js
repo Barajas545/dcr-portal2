@@ -9,7 +9,7 @@
      import's only): read admin, manager, accountant, view-only; written by app.can_edit('leads') (admin, manager); a lead
      or field account reads none. The words tidied as app.one_line / app.text_block do; the phone formatted like every
      phone. rpc convert_lead(p_lead_id, p_project_fields) -> {lead, project}: admin, manager; create_project (the engine's
-     own rules: the number, the folder, "Project A3xx created", the prices row) from the lead's words (name: its project
+     own rules: the number, the folder, "Project A8xx created", the prices row) from the lead's words (name: its project
      name, else "<client> Residence"; its address; the client's name and phone) overridden by p_project_fields, the lead
      stamped converted and "Created from a lead" logged, in one step; a second convert is 23514 "already converted";
    * vehicles (only the used fields — NO insurance policy number; active) and vehicle_maintenance: every active person
@@ -299,7 +299,7 @@
     let id = 0;
 
     /* leads: open ones at every contact age, one converted to a made-up job, one imported */
-    const conv = byNumber("A305") || out.projects[out.projects.length - 1];
+    const conv = byNumber("A805") || out.projects[out.projects.length - 1];
     const lead = (f, days) => out.leads.push(Object.assign({}, COLS.leads, { id: ++id }, f, { client_phone: formatPhone(f.client_phone) }, audit(days)));
     lead({ client_name: "Rowan Thistlewood", client_phone: "(805) 555-0141", client_address: "120 Juniper Ln, Pine Hollow, CA 93401",
       project_name: "Thistlewood ADU", category: "ADU", source: "Website", lead_date: day(3), last_contacted: day(1),
@@ -366,7 +366,7 @@
 
     /* marketing tasks: every state, with prices (the financials table) and without */
     id = 0;
-    const sb = byNumber("A267"), kitchen = byNumber("A304"), shop = byNumber("A266");
+    const sb = byNumber("A267"), kitchen = byNumber("A804"), shop = byNumber("A766");
     const task = (f, days, price) => {
       out.marketing_tasks.push(Object.assign({}, COLS.marketing_tasks, { id: ++id }, f, audit(days, P.manager)));
       out.marketing_task_prices.push(Object.assign({}, COLS.marketing_task_prices, { task_id: id, price: price === undefined ? null : price }, audit(days, P.admin)));

@@ -41,8 +41,10 @@
                                      (only what is kept answers meanwhile);
    * plansList(projectIds)           op "plans_list" {project_ids: 1 to 20 a call} (the Plans Library, owner 2026-10-26;
                                      map/plan-library.js): {"<id>": {number, files: [{id, name, folder, size, modified,
-                                     version}], complete, saveBack}} - the project's .takeoff files; only an admin or Sees
-                                     prices (plan files carry prices: 403 forbidden for anyone else). saveBack (the
+                                     version}], complete, saveBack}} - the project's .takeoff files, names as typed: every
+                                     active person but the agents account, prices or not (IM step 5, the owner's D1 of
+                                     2026-12-19 - map/plans.js planFilesFor; 403 forbidden for a person turned off or
+                                     the agents account). saveBack (the
                                      broker's save_back, contract addendum 3 D1): plan_save_session would take this
                                      person's save of the project's plans now - the broker's switch ONEDRIVE_PLAN_SAVE
                                      allows the project and the person passes its gate; an older broker says nothing:
@@ -60,8 +62,9 @@
                                      separate file "<stem> - iPad <date> <time>.takeoff" beside it, committed by its last
                                      chunk: someone saved the plan meanwhile - or an office desktop save made the plan a
                                      new item, found by `name`: the plan's file name as the record has it). The upload
-                                     URL (https on ONEDRIVE_HOST, checked) is kept in memory only. Only an admin, or Sees
-                                     prices AND "Can upload to OneDrive" (403 forbidden); then the broker's switch (503
+                                     URL (https on ONEDRIVE_HOST, checked) is kept in memory only. Only a person who
+                                     holds "Can upload to OneDrive" - an admin always, prices or not (the owner,
+                                     2026-12-14; 403 forbidden otherwise); then the broker's switch (503
                                      save_back_off - "save_back_off" here - when ONEDRIVE_PLAN_SAVE does not allow the
                                      project: the save waits on the device);
    * planSaveCommit(o)               op "plan_save_commit" {itemId, ticket, uploadUrl, hash?, landed?} (addendum 2 C1b.2,
@@ -378,9 +381,9 @@ async function callOnceMore(body) {
 }
 
 /** {"<id>": {number, files: [{id, name, folder, size, modified, version}], complete, saveBack}} for the projects asked
-    (1 to 20 a call, more in turns): only an admin or a person with Sees prices (403 forbidden otherwise); a project the
-    person may not see is left out. saveBack: the broker's save_back (true only when it says so). Errors are thrown with
-    the broker's codes. */
+    (1 to 20 a call, more in turns): every active person but the agents account (403 forbidden otherwise: D1); a project
+    the person may not see is left out. saveBack: the broker's save_back (true only when it says so). Errors are thrown
+    with the broker's codes. */
 export async function plansList(projectIds) {
   const ids = [];
   (Array.isArray(projectIds) ? projectIds : [projectIds]).forEach(function (x) {

@@ -244,7 +244,7 @@
     const cur = saturdayOf(today), last = addDay(cur, -7);
     const days = (sat) => Array.from({ length: 7 }, (_, i) => { const d = addDay(sat, i); const w = new Date(d + "T12:00:00Z").getUTCDay();
       return { day: d, header: WD[w] + " " + Number(d.slice(8)), weekend: w === 0 || w === 6, ahead: d > today }; });
-    const cell = (day, h, where) => (h ? { day, top: h + "h", bottom: where || "", hours: h, filed: true, leave: "", entries: [{ hours: h, leave: "", project: "A301 Hillside ADU", address: where || "", work: "framing" }] }
+    const cell = (day, h, where) => (h ? { day, top: h + "h", bottom: where || "", hours: h, filed: true, leave: "", entries: [{ hours: h, leave: "", project: "A801 Hillside ADU", address: where || "", work: "framing" }] }
       : { day, top: "", bottom: "", hours: 0, filed: false, leave: "", entries: [] });
     const row = (name, sat, pattern) => { const ds = days(sat); const cells = ds.map((d, i) => cell(d.day, d.ahead ? 0 : pattern[i] || 0, pattern[i] ? "12 Oak Vista Rd" : ""));
       return { name, cells, total: cells.reduce((s, c) => s + c.hours, 0) }; };
@@ -279,26 +279,26 @@
     return { ai: { ok: true, words: "Claude Opus 5.5" }, model_words: "Claude Opus 5.5", dry_run: false, photographer: "Avery Admin", photographer_auto: false,
       hint: { name: "Avery Admin", count: 4 }, agent: { exists: true, enabled: false },
       projects: [
-        { id: 1, label: "A301 Hillside ADU", status: "active", chip: ["Active", "green"], subtitle: "Next: framing progress " + dayWord(addDay(today, 3)),
+        { id: 1, label: "A801 Hillside ADU", status: "active", chip: ["Active", "green"], subtitle: "Next: framing progress " + dayWord(addDay(today, 3)),
           counts: { total: 9, done: 3, overdue: 0 }, next_shoot: { date: addDay(today, 3), date_text: dayWord(addDay(today, 3)) } },
-        { id: 2, label: "A305 Cedar Flats garage", status: "review", chip: ["To review", "amber"], subtitle: "The plan was re-linked to DCR Desktop 2", counts: { total: 7 } },
-        { id: 3, label: "A298 Sage Valley remodel", status: "active", chip: ["Active", "green"], subtitle: "5 shoots", counts: { total: 5, done: 2, overdue: 1 } },
+        { id: 2, label: "A805 Cedar Flats garage", status: "review", chip: ["To review", "amber"], subtitle: "The plan was re-linked to DCR Desktop 2", counts: { total: 7 } },
+        { id: 3, label: "A798 Sage Valley remodel", status: "active", chip: ["Active", "green"], subtitle: "5 shoots", counts: { total: 5, done: 2, overdue: 1 } },
       ],
       header: { active: 2, week: 1, overdue: 1 }, suggestions_open: 1 };
   }
   function shootRow(id, name, day, extra) {
     return Object.assign({ id, project_id: 1, name, status: "planned", planned_date: day, date_text: dayWord(day), when_text: dayWord(day) + " · morning",
-      late: false, project_label: "A301 Hillside ADU", photographer: "Avery Admin", weather: "Sunny, 64°F", golden: "6:05-6:39 pm", link: "my-tasks.html",
+      late: false, project_label: "A801 Hillside ADU", photographer: "Avery Admin", weather: "Sunny, 64°F", golden: "6:05-6:39 pm", link: "my-tasks.html",
       chip: ["Planned", "blue"], time_of_day: "morning", phase_words: "Framing progress" }, extra || {});
   }
   function photoUpcoming(ctx) {
     const today = dayOf(ctx.now);
-    return { groups: { overdue: [shootRow(31, "Before drywall walk-through", addDay(today, -2), { project_id: 3, project_label: "A298 Sage Valley remodel", late: true, chip: ["Late", "red"] })],
+    return { groups: { overdue: [shootRow(31, "Before drywall walk-through", addDay(today, -2), { project_id: 3, project_label: "A798 Sage Valley remodel", late: true, chip: ["Late", "red"] })],
       week: [shootRow(12, "Framing progress — second floor", addDay(today, 3))], next: [shootRow(13, "Roof framing with the drone", addDay(today, 9))], later: [],
       undated: [], done: [shootRow(11, "Before framing", addDay(today, -12), { status: "done", chip: ["Done", "green"] })] },
       order: ["overdue", "week", "next", "later", "undated", "done"],
       group_words: { overdue: "Overdue", week: "This week", next: "Next week", later: "Later", undated: "No date yet", done: "Done recently" },
-      copied: {}, plans: [{ id: 1, label: "A301 Hillside ADU" }, { id: 3, label: "A298 Sage Valley remodel" }], title: "Shoots coming up", empty: false };
+      copied: {}, plans: [{ id: 1, label: "A801 Hillside ADU" }, { id: 3, label: "A798 Sage Valley remodel" }], title: "Shoots coming up", empty: false };
   }
   function photoCalendar(ctx, a) {
     const today = dayOf(ctx.now);
@@ -427,7 +427,7 @@
     "photo.overview": photoOverview,
     "photo.upcoming": photoUpcoming,
     "photo.calendar": photoCalendar,
-    "photo.suggestions": () => ({ rows: [{ id: 7, kind: "move_shoot", kind_words: "Move a shoot", tone: "blue", where: "A301 Hillside ADU · Framing progress",
+    "photo.suggestions": () => ({ rows: [{ id: 7, kind: "move_shoot", kind_words: "Move a shoot", tone: "blue", where: "A801 Hillside ADU · Framing progress",
       reason: "Rain is forecast that morning; the day after is clear.", confidence: "high", confidence_words: "fairly sure", source_words: "from the forecast" }], total: 1 }),
     "photo.rules": () => ({ rows: [{ id: 1, text: "Shoot the drone passes before 10 am (wind)", category: "shots", active: true }], categories: ["shots", "people", "safety", "other"] }),
     "assistants.list": assistantsList,
@@ -440,7 +440,7 @@
     "activity.runs": (ctx, a) => page(dashboardStatus(ctx).recent_runs, a),
     "activity.remote": (ctx, a) => page([{ at: ctx.now.toISOString(), admin: "Avery Admin admin@demo.test", method: "dashboard.status", summary: "", kind: "R", ok: true, code: "", ms: 80, late: false }], a),
     "replies.list": (ctx, a) => page([{ sid: "SMdemo0001", at: new Date(ctx.now.getTime() - 5 * 3600000).toISOString(), from: "+18055550106", person: "Jordan Field", channel: "sms",
-      body: "8 hrs A301 today", result: "filed a timesheet", reply: "Got it, Jordan — 8 hours on A301 today.", subject: "" }], a),
+      body: "8 hrs A801 today", result: "filed a timesheet", reply: "Got it, Jordan — 8 hours on A801 today.", subject: "" }], a),
     "replies.check": () => ({ words: "Nothing new." }),
     "people.list": (ctx) => ({ rows: people(ctx), prefs: [{ key: "", label: "agent's order" }, { key: "sms", label: "text only" }, { key: "app", label: "the phone app only" },
       { key: "none", label: "nothing — do not contact" }], note: "Names, roles, phones and emails come from DCR Desktop 2 (Employees & crews)." }),

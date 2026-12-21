@@ -2,9 +2,10 @@
    own copy of takeoff-web, site/takeoff/, in a frame - js/plan-frame.js - so that copy keeps its things on the portal's
    site, beside the Plans Library).
 
-   Plan files carry prices, and so does what the takeoff app keeps of them (its drafts carry every item's unit_cost).
-   So when the portal takes plans away from a person whose Sees prices was turned off (js/plan-library.js purgeOwner:
-   contract C3, "the purge on lost prices"), the takeoff app's own copies on this site go too:
+   Plan files are plan work, and so is what the takeoff app keeps of them (its drafts carry every item, unit_cost too).
+   So when the portal takes plans away from a person who may no longer open plans at all - an account turned off, or
+   the agents account (js/plan-library.js purgeOwner: contract C3's purge; never for Sees prices since IM step 5, the
+   owner's D8 of 2026-12-19: plans are open to everyone signed in) - the takeoff app's own copies on this site go too:
      · IndexedDB "ptt-drafts"          the unsaved work it keeps for a project (takeoff-web js/core/drafts.js);
      · the private file system's folder "plans-kept"   its File › Keep on This Device copies (js/core/device-plans.js
                                        KEPT_DIR), with their index in localStorage "ptt.keptPlans.v1";
@@ -13,16 +14,15 @@
                                        paths: js/core/plans-folder.js idbBackend) - never written inside the frame, but
                                        /takeoff/ opened as a tab of its own on a computer's Chrome or Edge writes it here.
    (takeoff-web's own list of them: its iPad review notes for the portal, 2026-11-04.)
-   These are the DEVICE's, not one person's (the app has no sign-in): on a shared tablet they go for everyone - the
-   only way the prices in them leave with the person who lost them - and only in a purge for a person with a trace
-   here (js/plan-library.js purgeOwner; review PRICE-2, contract addendum 3 D8): one on USERS_KEY below (they opened
-   the takeoff app in the frame here); or one with plans kept here (the Plans Library's owners) while stores are here
-   that only /takeoff/ opened as a page of its own writes (standaloneStores: "ptt.keptPlans.v1", the "plans-kept"
-   folder, "ptt-plans-archive" - the frame never writes those, and nothing on this site tells whose they are). Never
-   for a person with no trace here: their purge takes nothing of anyone's. The app's own price catalog
-   ("ptt.catalog.user.v1") and its settings ("ptt.settings.v1") are left on the device when a person loses prices:
-   the owner decided so on 2026-11-04 (iPads are not shared, and a departing person's iPad is factory reset; neither
-   holds a plan's detail).
+   These are the DEVICE's, not one person's (the app has no sign-in): on a shared tablet they go for everyone - the only
+   way what is in them leaves with the person who may no longer open plans - and only in a purge for a person with a
+   trace here (js/plan-library.js purgeOwner; review PRICE-2, contract addendum 3 D8): one on USERS_KEY below (they
+   opened the takeoff app in the frame here); or one with plans kept here (the Plans Library's owners) while stores are
+   here that only /takeoff/ opened as a page of its own writes (standaloneStores: "ptt.keptPlans.v1", the "plans-kept"
+   folder, "ptt-plans-archive" - the frame never writes those, and nothing on this site tells whose they are). Never for
+   a person with no trace here: their purge takes nothing of anyone's. The app's own price catalog
+   ("ptt.catalog.user.v1") and its settings ("ptt.settings.v1") are left on the device by a purge: the owner decided so
+   on 2026-11-04 (iPads are not shared, and a departing person's iPad is factory reset; neither holds a plan's detail).
 
    Whose: localStorage USERS_KEY holds only the user ids that opened the takeoff app in the frame here (no file, name
    or link), so a page that reads a person's profile online can tell, without opening anything, that the takeoff app's

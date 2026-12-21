@@ -64,7 +64,8 @@ test("demo OneDrive: every active person lists the project's folder; hidden name
     assert.ok(["Floor Plans", "Photos", "Documents", "Old portal documents"].every((n) => top.includes(n)), key + ": " + top.join(", "));
   }
   const field = await names("field", "Floor Plans");
-  assert.ok(field.includes("A1 - Floor plan.pdf") && !field.some((n) => /\.takeoff$|\.pdfnotes$/i.test(n)), "no takeoff without prices: " + field);
+  // the plan files for everyone who sees files, prices or not (IM step 5, the owner's D3 of 2026-12-19)
+  assert.ok(field.includes("A1 - Floor plan.pdf") && field.some((n) => /\.takeoff$/i.test(n)) && field.some((n) => /\.pdfnotes$/i.test(n)), "the plan files without prices: " + field);
   assert.ok((await names("manager_prices", "Floor Plans")).some((n) => /\.takeoff$/.test(n)), "with prices the takeoff is there");
   const docs = await names("field", "Documents");
   assert.ok(!docs.some((n) => /estimate|invoice|\$|~\$|desktop\.ini/i.test(n)), "priced, money, amount and lock names hidden: " + docs);
@@ -113,7 +114,7 @@ test("demo OneDrive: paging with a cursor bound to the person and the folder; pa
   }
   assert.equal((await refusal(onedrive.list(sandbox.id, "Nope"))).code, "not_found");
   // a deleted project's folder is never listed, an admin's ask too
-  const gone = E.rows.projects.find((p) => p.number === "A150");
+  const gone = E.rows.projects.find((p) => p.number === "A650");
   gone.deleted_at = new Date().toISOString();
   as("admin");
   assert.equal((await refusal(onedrive.list(gone.id))).code, "not_found");
@@ -134,7 +135,7 @@ test("demo OneDrive: opening a file - a link per click; programs refused; hidden
   const est = (await onedrive.list(sandbox.id, "Documents")).entries.find((e) => /^Estimate/.test(e.name));
   as("field");
   assert.equal((await refusal(onedrive.download(sandbox.id, est.id))).code, "not_found", "hidden for a field person: as missing");
-  assert.equal((await refusal(onedrive.download(project("A100").id, permit.id))).code, "not_found", "another project's item");
+  assert.equal((await refusal(onedrive.download(project("A600").id, permit.id))).code, "not_found", "another project's item");
 });
 
 test("demo OneDrive: a lead uploads a floor plan straight to the upload URL in chunks; the broker records its row", { skip }, async () => {
@@ -185,7 +186,7 @@ test("demo OneDrive: a lead uploads a floor plan straight to the upload URL in c
   assert.equal((await refusal(onedrive.uploadDone(sandbox.id, item.id, s.ticket))).field, "ticket");
 });
 
-test("demo OneDrive: who may upload what, where (the switch, the allowlist, prices, Documents/Items)", { skip }, async () => {
+test("demo OneDrive: who may upload what, where (the switch, the allowlist, prices, the plan files - D3 -, Documents/Items)", { skip }, async () => {
   await setup();
   const sandbox = project("A267");
   const ask = (o) => onedrive.uploadSession(Object.assign({ projectId: sandbox.id, folder: "Documents", name: "Permit.pdf", size: 10 }, o));
@@ -198,7 +199,6 @@ test("demo OneDrive: who may upload what, where (the switch, the allowlist, pric
   as("lead");
   assert.equal((await refusal(ask({ name: "tool.exe" }))).code, "file_type");
   assert.equal((await refusal(ask({ name: "Macro.xlsm" }))).code, "file_type");
-  assert.equal((await refusal(ask({ name: "Bid.takeoff" }))).code, "file_type", "a takeoff needs prices");
   assert.equal((await refusal(ask({ name: "Quote 3.pdf" }))).field, "name", "a priced name without prices");
   assert.equal((await refusal(ask({ name: "Deck $4,500.pdf" }))).field, "name", "an amount without prices");
   assert.equal((await refusal(ask({ name: "~$lock.docx" }))).field, "name");
@@ -207,6 +207,31 @@ test("demo OneDrive: who may upload what, where (the switch, the allowlist, pric
   assert.equal((await refusal(ask({ folder: "Photos" }))).field, "folder", "photos keep the capture bar");
   assert.equal((await refusal(ask({ size: 0 }))).field, "size");
   assert.equal((await refusal(ask({ size: 3 * 1024 * 1024 * 1024 }))).code, "too_large");
+  // the plan files (D3, the broad reading of 2026-12-20): the lead (the switch, no prices) uploads any name, a money one too
+  for (const name of ["Bid.takeoff", "Bid $12,000.takeoff", "Plan.pdfnotes", "Invoice 4.takeoff"]) {
+    const s = await ask({ name, folder: "Floor Plans" });
+    assert.ok(onedrive.linkOk(s.uploadUrl) && s.ticket, name);
+  }
+  const money = await refusal(ask({ name: "Invoice 4.pdf", folder: "Documents" }));
+  assert.deepEqual([money.code, money.field], ["invalid", "name"], "a non-plan money name without prices");
+  // rule M (the owner's answer of 2026-12-20, "Markup follows its PDF"): a PDF's markup file keeps its PDF's name rules
+  for (const name of ["Invoice 4.pdf.PDFNotes", "Estimate 2.PDF.pdfnotes", "Bid $40,000.pdf.PDFNotes", "Receipt 7.pdf 2.PDFNotes"]) {
+    const m = await refusal(ask({ name, folder: "Floor Plans" }));
+    assert.deepEqual([m.code, m.field], ["invalid", "name"], "a markup of a priced or money PDF without prices: " + name);
+  }
+  for (const name of ["Level 2.pdf.PDFNotes", "Invoice 4.pdfnotes"]) {
+    const s = await ask({ name, folder: "Floor Plans" });
+    assert.ok(onedrive.linkOk(s.uploadUrl) && s.ticket, "a plain PDF's markup, any other plan file: " + name);
+  }
+  const under = await refusal(ask({ name: "Level 2.takeoff", folder: "Floor Plans", relDir: "Invoices" }));
+  assert.deepEqual([under.code, under.field], ["invalid", "rel_dir"], "a plan under a money folder without the switch");
+  // ...and recorded, listed and read as typed
+  const up = uploader();
+  up.add({ projectId: sandbox.id, file: new File([new Uint8Array(40)], "Bid $12,000.takeoff"), folder: "Floor Plans", relDir: "", name: "Bid $12,000.takeoff" });
+  const [job] = await settle(up);
+  assert.equal(job.state, "done", job.error);
+  assert.deepEqual([job.result.recorded, job.result.name], [true, "Bid $12,000.takeoff"]);
+  assert.ok((await onedrive.list(sandbox.id, "Floor Plans")).entries.some((e) => e.name === "Bid $12,000.takeoff"), "listed for the lead as typed");
   as("manager_prices");
   const s = await ask({ name: "Bid.takeoff", folder: "Floor Plans" });
   assert.ok(onedrive.linkOk(s.uploadUrl) && s.ticket);
@@ -214,20 +239,20 @@ test("demo OneDrive: who may upload what, where (the switch, the allowlist, pric
 
 test("demo OneDrive: no folder yet - Make the folder; never beside another folder with the number (other_folder)", { skip }, async () => {
   await setup();
-  const a305 = project("A305"), a304 = project("A304");
+  const a805 = project("A805"), a804 = project("A804");
   as("field");
-  const none = await onedrive.list(a305.id);
+  const none = await onedrive.list(a805.id);
   assert.deepEqual([none.folderExists, none.entries.length, none.canMakeFolder], [false, 0, false]);
-  assert.equal((await onedrive.ensureFolder(a305.id)).state, "forbidden", "field: no switch, no projects editing");
+  assert.equal((await onedrive.ensureFolder(a805.id)).state, "forbidden", "field: no switch, no projects editing");
   as("manager");
-  const made = await onedrive.ensureFolder(a305.id);
+  const made = await onedrive.ensureFolder(a805.id);
   assert.deepEqual([made.state, made.madeProjectFolder, made.created], ["made", true, ["Floor Plans", "Photos", "Documents"]]);
-  assert.equal((await onedrive.ensureFolder(a305.id)).state, "exists");
-  assert.deepEqual((await onedrive.list(a305.id)).entries.map((e) => e.name), ["Documents", "Floor Plans", "Photos"]);
-  const other = await onedrive.ensureFolder(a304.id);
+  assert.equal((await onedrive.ensureFolder(a805.id)).state, "exists");
+  assert.deepEqual((await onedrive.list(a805.id)).entries.map((e) => e.name), ["Documents", "Floor Plans", "Photos"]);
+  const other = await onedrive.ensureFolder(a804.id);
   assert.deepEqual([other.state, other.count, other.folders], ["other_folder", 1, []], "names for an admin only");
   as("admin");
-  assert.deepEqual((await onedrive.ensureFolder(a304.id)).folders, ["A304 - Old name of the job"]);
+  assert.deepEqual((await onedrive.ensureFolder(a804.id)).folders, ["A804 - Old name of the job"]);
   // an upload into a project without a folder makes it (and is refused beside another one)
   as("lead");
   const test2 = project("A000T2");
@@ -235,7 +260,7 @@ test("demo OneDrive: no folder yet - Make the folder; never beside another folde
   const s = await onedrive.uploadSession({ projectId: test2.id, folder: "Documents", relDir: "DCR self-test", name: "a.txt", size: 3 });
   assert.ok(s.uploadUrl);
   assert.deepEqual((await onedrive.list(test2.id, "Documents")).entries.map((e) => e.name), ["DCR self-test"]);
-  assert.equal((await refusal(onedrive.uploadSession({ projectId: a304.id, folder: "Documents", name: "a.txt", size: 3 }))).code, "other_folder");
+  assert.equal((await refusal(onedrive.uploadSession({ projectId: a804.id, folder: "Documents", name: "a.txt", size: 3 }))).code, "other_folder");
 });
 
 test("demo OneDrive: status is an admin's; the test project A000T2 is in the demo, its folder not yet", { skip }, async () => {

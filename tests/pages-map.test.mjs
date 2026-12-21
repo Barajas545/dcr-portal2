@@ -114,9 +114,10 @@ test("projects: tags, titles, natural number order", () => {
   assert.equal(projectTitle(p), "A267 — Sandbox Residence");
   assert.equal(addressLine(p), "100 Sample Rd · Paso Robles");
   assert.match(switcherLabel(p), /A267 — Sandbox Residence · Pat Example · 100 Sample Rd, Paso Robles/);
-  const nums = ["A1000", "A024-B", "A99", "A024", "A000T1", "A001", "A000"];
+  const nums = ["A1000", "A901", "A525", "A524-B", "A99", "A900T1", "A524", "A000T1", "A900", "A501", "A000"];
   nums.sort((a, b) => (numberSortKey(a) < numberSortKey(b) ? -1 : 1));
-  assert.deepEqual(nums, ["A000", "A000T1", "A001", "A024", "A024-B", "A99", "A1000"]);
+  assert.deepEqual(nums, ["A000", "A000T1", "A99", "A501", "A524", "A524-B", "A525", "A900", "A900T1", "A901", "A1000"],
+    "a suffix (-B or T1) right after its base, before the next number");
 });
 
 test("activity: authors — the person, the imported author '· old portal', the database", () => {

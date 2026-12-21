@@ -502,7 +502,7 @@ async function init() {
   el("pjPlans").setAttribute("data-plans", String(ctx.project.id));
   el("pjPlans").setAttribute("data-plans-title", el("pjTitle").textContent || "");
   paintPlans(document.querySelector(".pj-head"), ctx.me);
-  keepPlansFresh(ctx.me);                         // the Plans Library's new versions (people who see prices)
+  keepPlansFresh(ctx.me);                         // the Plans Library's new versions (everyone signed in: D1)
   const left = takeNotice(ctx.pid);               // said by the New Project dialog before it opened this page
   if (left) toast(left, "info");
   startSweeper(ctx.me, { skip: ctx.pid });        // other projects' journal entries written with no signal

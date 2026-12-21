@@ -14,14 +14,20 @@
    * list {project_id, path?, cursor?} -> {folder_exists, path, entries [{id, name, folder, size, modified, children?}],
      next, can_upload, can_make_folder}: folders first, then by name; PAGE entries a page (the demo's is small so
      "Show more" is seen: 25), a sealed cursor bound to the person, project and folder (15 minutes);
-   * hidden (as missing): lock, temporary and system names; without prices .takeoff / .pdfnotes, names about
-     estimates, change orders, quotes, proposals, bids, contracts or money, names quoting an amount; without
+   * hidden (as missing): lock, temporary and system names; without prices names about estimates, change orders,
+     quotes, proposals, bids, contracts or money, names quoting an amount, a folder named .takeoff / .pdfnotes; without
      financials every name with a money stem (one about prices too) - at every depth; a stem counts after a digit
-     too ("A253Estimate.pdf"); children (a folder's count) only with prices;
+     too ("A753Estimate.pdf"); children (a folder's count) only with prices. A plan FILE (.takeoff / .pdfnotes, ASCII
+     any case: paths.ts isPlanFile) keeps any name, a money stem too (IM step 5, the owner's D3 of 2026-12-19, the
+     broad reading of 2026-12-20: paths.ts fileNameHidden) - its folders as any folder's; but a PDF's markup file
+     ("<pdf name>.PDFNotes": paths.ts pdfOfMarkup - rule M, the owner's answer of 2026-12-20, "Markup follows its PDF")
+     is hidden, refused and recorded as its PDF's name would be;
    * download {project_id, item_id} -> {url, name, size}; programs and shortcuts 403 not_downloadable;
    * upload_session {project_id, folder, rel_dir?, name, size, modified?} -> {upload_url (https://<host>/__demo/up/<n>),
      expires_at, chunk_bytes, chunk_multiple, max_chunk_bytes, max_bytes, ticket, name}: the switch (403), Documents or
-     Floor Plans (never Documents/Items), the allowlist (415; .takeoff with prices), the name rules (400), 2 GiB (413);
+     Floor Plans (never Documents/Items), the allowlist (415; .takeoff and .pdfnotes for everyone: D3; a plan type in
+     other characters, ".ｔａｋｅｏｆｆ", 415 for everyone as paths.ts), the name rules
+     (400; a plan file's own name none of the word or amount rules), 2 GiB (413);
      the project's folder made first when missing (409 other_folder beside another folder with the number), then the
      rel_dir folders; the upload URL answers PUT with Content-Range (multiples of 320 KiB but the last, below 60 MiB,
      202 + nextExpectedRanges, the last 201 + the new driveItem, renamed "name 1.ext" on a clash) and GET (how far);
@@ -31,7 +37,8 @@
      not_this_upload otherwise); then record_onedrive_file as the person (the engine's own files rules: RLS, the version
      chain, the activity line): storage local, source portal2, rel_path folder_name + path, folder plans | documents,
      subpath the folders between; the caller's own same-size live row answered again (already); recorded false + the
-     reason for a priced / money / amount name, a path too deep, Documents/Items; a takeoff without prices 403;
+     reason for a priced / money / amount name, a path too deep, Documents/Items - for a plan file its folders' words
+     only, never its own name (20261206000100, the broad reading of 2026-12-20: (a2) is gone);
    * ensure_folder {project_id} -> {made_project_folder, created, existed, blocked}; status {} (admins) -> ok;
    * plans_for {project_ids: 1 to 50 different positive whole numbers} (the plan buttons, owner 2026-10-26) -> {projects:
      {"<id>": {number, plans}}, checked_at}: every active person; each project the caller may read (a deleted one is
@@ -42,8 +49,10 @@
      takeoff_not_configured while the demo's takeoff folder is switched off (setTakeoff(false) in node; in a browser
      localStorage "dcr2-demo-takeoff" = "off");
    * plans_list {project_ids: 1 to 20} (the Plans Library, owner 2026-10-26) -> {projects: {"<id>": {number, files:
-     [{id, name, folder, size, modified, version}]}}, checked_at}: the same .takeoff files plans_for counts; ONLY an
-     admin or a person with prices (403 forbidden "Plan files are for the people who see prices." otherwise);
+     [{id, name, folder, size, modified, version}]}}, checked_at}: the same .takeoff files plans_for counts; every
+     active person but the agents account, prices or not (IM step 5, the owner's D1 of 2026-12-19: 403 forbidden only
+     for the agents account and a turned-off person), every plan, every `name` as it is (here and in plan_link's
+     answer: D2); any other key - `masked` too - 400, as the broker's onlyKeys;
    * plan_link {project_id, item_id} -> {url, id, name, folder, size, modified, version}: one of them (404 otherwise, a
      project the person may not see too) and this tab's own download link (a blob:; node: a placeholder on the host)
      answering byte ranges; its bytes start "PDFCACHE1" as a takeoff file does (made up: the takeoff app cannot open
@@ -52,8 +61,10 @@
    * plan_save_session {project_id, item_id, version, size, modified?, mode?, name?} (the iPad's save back, owner
      decisions Q1-Q3 of 2026-11-04; contract C1, addendum 2 C1b and addendum 3, as DCR Desktop 2's handler.ts has them
      since the repair round) -> {mode, commit?, upload_url, expires_at, chunk_bytes, chunk_multiple, max_chunk_bytes,
-     max_bytes, ticket, name}: an admin, or prices AND the upload switch (403 forbidden naming the switch when only it is
-     missing), the project visible (404); then the broker's switch ONEDRIVE_PLAN_SAVE (planSaveSwitch: off, "only:<DCR
+     max_bytes, ticket, name}: an active person who holds the upload switch, prices or not (the owner, 2026-12-14: an
+     admin always; a manager, accountant, lead or field person with profiles.can_upload_onedrive - 403 forbidden naming
+     the switch otherwise, a view-only person too), the project visible (404); then the broker's switch
+     ONEDRIVE_PLAN_SAVE (planSaveSwitch: off, "only:<DCR
      number>,...", "all"; the demo's is "all", as the broker's test world - setPlanSave(v) in node, localStorage
      "dcr2-demo-plan-save" in a browser) - not allowing the project: 503 save_back_off, before anything else; at most
      4096 MiB (413 too_large {max_bytes}); one of the project's plans - else, when `name` is the name of exactly ONE of
@@ -129,14 +140,14 @@
      plans_list's form: the "sm:" one until the demo's OneDrive has hashed the saved bytes - with site/js/quickxor.js,
      the device's own module: the REAL quickXorHash (hashed() waits for it) - then "qx:<it>".
    The takeoff folder (made up, the same every time): A267 three .takeoff files in its folder (and an autosave, a PDF
-   and plan notes, never counted) and two older ones in Backup/ and Backup/Old/ (never counted); A024 one and A024-B
-   two (apart; a third in Backup/); A120 one in its folder and one in an older second folder; the other A### numbers by
+   and plan notes, never counted) and two older ones in Backup/ and Backup/Old/ (never counted); A524 one and A524-B
+   two (apart; a third in Backup/); A620 one in its folder and one in an older second folder; the other A### numbers by
    their last digit: ending in 0 or 5 one (and one in Backup/), in 2 or 7 one (and one in Backup/), in 3 or 8 a folder
    with PDFs, an autosave and a Backup/ copy only (0); the rest no folder.
    The drive: /Projects with a made-up folder for most projects (folder_name), seeded the same way every time and
    built when first asked (Floor Plans with sheets, a level, a takeoff and plan notes; Photos/<a day>; Documents with
    permits, a contract, an estimate quoting an amount, invoices, a program, a lock file; the old portal's copy);
-   A304 has only a folder of another name (other_folder), A305 and the test project A000T2 (added here for the
+   A804 has only a folder of another name (other_folder), A805 and the test project A000T2 (added here for the
    admin's self-test) none yet. What people add (uploads, folders made) is a row of demo_onedrive_items - a demo-only
    table nobody reads (no policy), so it is kept with the demo's changes and reaches the other tabs - and its bytes
    stay in this tab's memory. So is a plan saved back from a device (a row with `takeoff`, its path in the takeoff
@@ -153,8 +164,8 @@
   const PAGE = 25;
   const UNIT = 327680, MAX_CHUNK = 191 * UNIT, CHUNK = 32 * UNIT, MAX_BYTES = 2048 * 1024 * 1024;
   const TICKET_MS = 48 * 3600 * 1000, CURSOR_MS = 15 * 60 * 1000, SKEW_MS = 5 * 60 * 1000;
-  const NO_FOLDER = ["A305", "A000T2"];
-  const STRAY = { A304: "A304 - Old name of the job" };
+  const NO_FOLDER = ["A805", "A000T2"];
+  const STRAY = { A804: "A804 - Old name of the job" };
   const TEST_PROJECT = { number: "A000T2", name: "Test project two", address: "2 Test Way", city: "Sandbox" };
   NS.ONEDRIVE_DEMO_HOST = HOST;
 
@@ -210,12 +221,13 @@
     item_folder: "Saved in OneDrive, in an estimate item's folder, so it is not added to the project's file list (add item files in DCR Desktop 2).",
   };
   const UPLOAD_EXTS = ["pdf", "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "tif", "tiff", "mp4", "mov", "m4v", "doc", "docx",
-    "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "dwg", "dxf", "takeoff"];
+    "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "dwg", "dxf", "takeoff", "pdfnotes"];
   const BLOCKED = ["exe", "bat", "cmd", "ps1", "lnk", "url", "scf", "hta", "js", "vbs", "msi", "library-ms", "com", "scr", "pif", "jse",
     "vbe", "wsf", "wsh", "reg", "cpl", "msp"];
   const MIME = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", txt: "text/plain",
     csv: "text/csv", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", mov: "video/quicktime", mp4: "video/mp4",
-    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", dwg: "image/vnd.dwg", takeoff: "application/octet-stream" };
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", dwg: "image/vnd.dwg", takeoff: "application/octet-stream",
+    pdfnotes: "application/octet-stream" };
   const folded = (s) => String(s == null ? "" : s).normalize("NFKC").toLowerCase();
   const nfc = (s) => String(s == null ? "" : s).normalize("NFC");
   const same = (a, b) => nfc(a).toLowerCase() === nfc(b).toLowerCase();
@@ -266,6 +278,23 @@
     if (!v.prices && (anyStem(n) || quotesAmount(n) || isTakeoff(n))) return true;
     return !v.financials && stems(n).money;
   }
+  // a plan FILE (paths.ts isPlanFile, D3): its own name is hidden only when always hidden - no word or amount in it
+  // hides it (the broad reading, 2026-12-20); any other file, and every folder, as hidden()
+  const isPlanFile = (n) => /\.(takeoff|pdfnotes)$/i.test(nfc(n));
+  // a PDF's markup file (paths.ts pdfOfMarkup, rule M of 2026-12-20): "<pdf name>.PDFNotes", " <digits>", " (<digits>)" or " - copy" before it too -
+  // its PDF's name (the name less ".pdfnotes"), or null; its name rules are its PDF's
+  const pdfOfMarkup = (n) => { const s = nfc(n); return /\.pdf(?: [0-9]+| \([0-9]+\)| - copy)*\.pdfnotes$/i.test(s) ? s.slice(0, -9) : null; };
+  const fileHidden = (n, v) => {
+    const pdf = pdfOfMarkup(n);
+    if (pdf !== null) return alwaysHidden(n) || hidden(pdf, v);
+    return isPlanFile(n) ? alwaysHidden(n) : hidden(n, v);
+  };
+  /** a path's names (folders, then the file last) hidden from this person (paths.ts: the folders by nameHidden, the
+      file by fileNameHidden) */
+  const pathHidden = (names, v) => names.some((n, i) => (i === names.length - 1 ? fileHidden(n, v) : hidden(n, v)));
+  // the name rules, for tests/p11-plans-all.test.mjs to hold to map/onedrive.js and DCR Desktop 2's paths.ts (review
+  // R2-TESTS-2): a folder's (nameHidden), a file's (fileNameHidden), which file is a plan file
+  NS.onedriveNameRules = { isPlanFile, pdfOfMarkup, nameHidden: hidden, fileNameHidden: fileHidden };
   function renamedFrom(actual, requested) {
     const a = nfc(actual).toLowerCase(), r = nfc(requested).toLowerCase();
     if (a === r) return true;
@@ -339,7 +368,7 @@
     /* ── the drive: made-up folders, built when first asked, plus what people added ── */
     const gidOf = (pid, n) => "01DEMO" + Number(pid).toString(36).toUpperCase().padStart(5, "0") + "G" + String(n).padStart(4, "0");
     const hasSeeded = (p) => !!p && !!p.number && !!p.folder_name && !NO_FOLDER.includes(p.number) && !STRAY[p.number] &&
-      (p.legacy_sp_id !== null && p.legacy_sp_id !== undefined || /^A30[0-3]$/.test(p.number));
+      (p.legacy_sp_id !== null && p.legacy_sp_id !== undefined || /^A80[0-3]$/.test(p.number));
     const built = new Map();             // project id -> its seeded items
     function dayOf(daysAgo) { return new Date(nowMs() - daysAgo * 86400000).toISOString().slice(0, 10); }
     function seeded(p) {
@@ -471,12 +500,12 @@
         if (n === "A267") {
           out.push({ name: at, files: ["A267 Bid.takeoff", "A267 Bid.takeoff.autosave", "A1 - Floor plan.pdf", "A267 Rev 2.takeoff",
             "L1 walls.takeoff", "L1 walls.pdfnotes", "Backup/A267 Bid (Sep 1).takeoff", "Backup/Old/A267 First bid.takeoff"] });
-        } else if (n === "A024") out.push({ name: at, files: ["A024 Framing.takeoff", "A024 plans.pdf"] });
-        else if (n === "A024-B") out.push({ name: at, files: ["A024-B Framing.takeoff", "A024-B Roof.takeoff", "Backup/A024-B Framing (old).takeoff"] });
+        } else if (n === "A524") out.push({ name: at, files: ["A524 Framing.takeoff", "A524 plans.pdf"] });
+        else if (n === "A524-B") out.push({ name: at, files: ["A524-B Framing.takeoff", "A524-B Roof.takeoff", "Backup/A524-B Framing (old).takeoff"] });
         else if (last === 0) out.push({ name: at, files: [n + " Bid.takeoff", n + " plans.pdf", "Backup/" + n + " Bid (old).takeoff"] });
         else if (last === 2) out.push({ name: at, files: [n + " Bid.takeoff", "Backup/" + n + " Rev 1.TAKEOFF"] });
         else if (last === 3) out.push({ name: at, files: ["Plans/" + n + " plans.pdf", n + " Bid.takeoff.autosave", "Backup/" + n + " Bid.takeoff"] });
-        if (n === "A120") out.push({ name: "A120 - older plans", files: ["A120 First bid.takeoff"] });
+        if (n === "A620") out.push({ name: "A620 - older plans", files: ["A620 First bid.takeoff"] });
       }
       // the copies saved back beside a plan (the demo's table), in the order they were made
       rows[TABLE].filter((r) => r.takeoff).forEach(function (r) {
@@ -555,7 +584,9 @@
       const text = head + ".".repeat(Math.max(0, f.size - head.length));
       return typeof Blob !== "undefined" ? new Blob([text], { type: "application/octet-stream" }) : text;
     }
-    const pricesOnly = (w) => (!w.active ? fail("forbidden") : !(w.admin || w.prices) ? fail("forbidden", null, "Plan files are for the people who see prices.") : null);
+    // plans_list's and plan_link's gate (handler.ts visibleNumbers 'active'): plan files for every active person - who()
+    // leaves the agents account out - prices or not, every name as it is (IM step 5, the owner's D1 / D2 of 2026-12-19)
+    const activeOnly = (w) => (!w.active ? fail("forbidden") : null);
     const shown = (f) => ({ id: f.id, name: f.name, folder: f.folder, size: f.size, modified: f.modified, version: f.version });
     function plansList(b, w) {
       const ids = b.project_ids;
@@ -564,7 +595,7 @@
         return bad("project_ids", "project_ids must be 1 to 20 different positive whole numbers");
       }
       if (!takeoffOn()) return fail("takeoff_not_configured");
-      const no = pricesOnly(w);
+      const no = activeOnly(w);
       if (no) return no;
       const mine = new Map(E.readable(w, "projects").filter((p) => !p.deleted_at).map((p) => [p.id, p]));
       const projects = {};
@@ -590,8 +621,12 @@
       (STAMP ? STAMP.formatToParts(new Date(ms)) : []).forEach((x) => { q[x.type] = x.value; });
       return q.year + "-" + q.month + "-" + q.day + " " + (q.hour === "24" ? "00" : q.hour) + q.minute;
     }
-    const saver = (w) => (!w.active ? fail("forbidden") : !(w.admin || w.prices) ? fail("forbidden", null, "Plan files are for the people who see prices.")
-      : !(w.admin || (w.p && w.p.can_upload_onedrive)) ? fail("forbidden", null, 'Saving a plan back needs the "Can upload to OneDrive" switch (an admin turns it on).') : null);
+    /** plan_save_session's, plan_save_commit's and plan_save_done's gate (handler.ts visibleNumbers 'save'): an active
+        person who holds "Can upload to OneDrive" (app.can_upload_onedrive(), as context() below), prices or not (the
+        owner, 2026-12-14) - with the broker's PLAN_SAVE_SWITCH words otherwise, a view-only person's too */
+    const saver = (w) => (!w.active ? fail("forbidden")
+      : !(w.admin || (["manager", "accountant", "lead", "field"].includes(w.role) && !!(w.p && w.p.can_upload_onedrive)))
+        ? fail("forbidden", null, 'Saving plans to OneDrive needs the "Can upload to OneDrive" switch (an admin turns it on).') : null);
     /* the broker's log of the save back (its lines, never a name, an id or a person): logLines() */
     const logs = [];
     const log = (op, m) => { logs.push("onedrive " + op + ": " + m); if (logs.length > 200) logs.shift(); };
@@ -1233,7 +1268,7 @@
 
     function planLink(b, w) {
       if (!takeoffOn()) return fail("takeoff_not_configured");
-      const no = pricesOnly(w);
+      const no = activeOnly(w);
       if (no) return no;
       const p = E.readable(w, "projects").find((x) => x.id === b.project_id && !x.deleted_at);
       const f = p ? planFilesOf(p).find((x) => x.id === b.item_id) : null;
@@ -1358,7 +1393,7 @@
         if (!t || t.u !== w.uid || t.p !== c.p.id || t.f !== folder.id) return bad("cursor", "That page of the list has run out: list the folder again.");
         from = t.s;
       }
-      const all = sorted(kids(folder.id, pf.pid)).filter((x) => !hidden(x.name, c.v));
+      const all = sorted(kids(folder.id, pf.pid)).filter((x) => !(x.folder ? hidden(x.name, c.v) : fileHidden(x.name, c.v)));
       const page = all.slice(from, from + PAGE).map((x) => entry(x, c.v));
       const next = from + PAGE < all.length ? seal("cursor", { u: w.uid, p: c.p.id, f: folder.id, s: from + PAGE }, nowMs() + CURSOR_MS) : null;
       return answer(200, Object.assign({ folder_exists: true }, base, { entries: page, next }));
@@ -1375,7 +1410,7 @@
       const it = itemById(b.item_id);
       if (!it || it.folder || it.pid !== c.p.id) return fail("not_found");
       const names = namesOf(it, pf);
-      if (!names || names.some((n) => hidden(n, c.v))) return fail("not_found");
+      if (!names || pathHidden(names, c.v)) return fail("not_found");
       if (BLOCKED.includes(extOf(it.name))) return fail("not_downloadable");
       let url;
       if (browser) url = root.URL.createObjectURL(contentOf(it));
@@ -1403,11 +1438,22 @@
       if (sp) return bad("name", "The file name has " + sp + ".");
       if (alwaysHidden(name)) return bad("name", "Lock, temporary and system files are not uploaded.");
       const ext = extOf(name);
-      if (!UPLOAD_EXTS.includes(ext) || (ext === "takeoff" && !c.v.prices)) return fail("file_type", { field: "name" });
-      if (!c.v.prices && (anyStem(name) || quotesAmount(name))) {
+      if (!UPLOAD_EXTS.includes(ext)) return fail("file_type", { field: "name" });
+      // a plan file keeps any name, a money stem too, for anyone who uploads (D3, the broad reading: paths.ts uploadName) -
+      // but a PDF's markup file's PDF name keeps the word rules of any file (rule M, 2026-12-20)
+      const pdf = pdfOfMarkup(name);
+      const open = pdf === null && isPlanFile(name);
+      const words = pdf === null ? name : pdf;
+      // a plan file's type in other characters (".ｔａｋｅｏｆｆ", "．pdfnotes", a ligature): extOf folds it to takeoff /
+      // pdfnotes, but it is a plan file nowhere - refused for everybody, as paths.ts uploadName (PLAN_TYPE_SPELLING) and
+      // map/onedrive.js uploadProblem (planType) refuse it (review R2-TESTS-2)
+      if (!isPlanFile(name) && (ext === "takeoff" || ext === "pdfnotes")) {
+        return fail("file_type", { field: "name" }, "A plan file ends with a plain .takeoff or .pdfnotes - rename it and upload it again.");
+      }
+      if (!open && !c.v.prices && (anyStem(words) || quotesAmount(words))) {
         return bad("name", "Files named for estimates, quotes, bids, contracts or money, or with an amount in the name, are uploaded by someone who sees prices.");
       }
-      if (!c.v.financials && stems(name).money) {
+      if (!open && !c.v.financials && stems(words).money) {
         return bad("name", "Files named for invoices, receipts, bills, payments or other money records are uploaded by someone who sees financials.");
       }
       if (typeof b.size !== "number" || !Number.isSafeInteger(b.size) || b.size < 1) return bad("size", "size must be the file's size in bytes");
@@ -1449,15 +1495,20 @@
       if (it.parent !== t.d || !it.app || !renamedFrom(it.name, t.n) || it.size !== t.s || !(made >= t.i * 1000 - SKEW_MS)) return fail("not_this_upload");
       const names = namesOf(it, pf);
       if (!names || names.length < 2 || !["Documents", "Floor Plans"].some((f) => same(f, names[0]))) return fail("not_this_upload");
-      if (names.some((n) => hidden(n, c.v))) return fail("not_found");
+      if (pathHidden(names, c.v)) return fail("not_found");
       const out = { recorded: false, already: false, renamed: !same(it.name, t.n), name: it.name, size: it.size };
       const kind = same(names[0], "Documents") ? "documents" : "plans";
       const notRecorded = (reason) => answer(200, Object.assign(out, { reason, message: NOT_RECORDED[reason] }));
       if (names.length > 13 || names.slice(0, -1).some((n) => Array.from(n).length > 120)) return notRecorded("path_shape");
       if (kind === "documents" && names.length >= 3 && same(names[1], "Items")) return notRecorded("item_folder");
-      if (names.some(anyStem)) return notRecorded("priced_name");
-      if (names.some((n) => quotesAmount(n))) return notRecorded("amount_name");
-      if (isTakeoff(it.name) && !w.prices) return fail("forbidden");
+      // (record_onedrive_file, 20261206000100: a plan file's own name is left out of the words - a money stem too, the
+      // broad reading of 2026-12-20; its folders keep every word - but a PDF's markup file's PDF name is one of them:
+      // rule M, 2026-12-20)
+      const plan = isPlanFile(it.name);
+      const pdfName = pdfOfMarkup(it.name);
+      const words = pdfName !== null ? names.slice(0, -1).concat([pdfName]) : plan ? names.slice(0, -1) : names;
+      if (words.some(anyStem)) return notRecorded("priced_name");
+      if (words.some((n) => quotesAmount(n))) return notRecorded("amount_name");
       const relPath = c.p.folder_name + "/" + names.join("/");
       const mine = rows.files.filter((f) => f.project_id === c.p.id && f.storage === "local" && String(f.rel_path || "").toLowerCase() === relPath.toLowerCase() &&
         f.created_by === w.uid && f.source === "portal2" && Number(f.size) === Number(it.size) && !f.deleted_at &&
@@ -1689,7 +1740,9 @@
     const now = h.now instanceof Date ? h.now : new Date(h.now || Date.now());
     out[TABLE] = out[TABLE] || [];
     // the OneDrive upload switch (D2): an admin always; Quinn Manager (prices) and Riley Lead have it (as tools/fake/
-    // p7-web.js seeds them); a switch an earlier extension set is kept
+    // p7-web.js seeds them) - the lead saves plans back to OneDrive without prices (2026-12-14, kept by D5 of
+    // 2026-12-19), the field person holds neither (their Save is the takeoff app's own: D4); a switch an earlier
+    // extension set is kept
     (out.profiles || []).forEach((p) => {
       if (p.role === "admin") p.can_upload_onedrive = true;
       else if (p.role === "agents") p.can_upload_onedrive = false;

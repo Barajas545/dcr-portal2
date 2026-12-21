@@ -602,7 +602,7 @@ test("a street one commit adds and a later one removes is published by the commi
   const r = repo();
   try {
     const base = r.commit({ "cases.json": '{"job": "A267 Sample Street"}\n', "README.md": "made up\n" }, "the base");
-    const added = r.commit({ "cases.json": '{"job": "A301 ' + FAKE + ' Residence",\n "body": "A301 ' + FAKE + ' Residence"}\n' }, "a long label");
+    const added = r.commit({ "cases.json": '{"job": "A801 ' + FAKE + ' Residence",\n "body": "A801 ' + FAKE + ' Residence"}\n' }, "a long label");
     r.commit({ "README.md": "made up, again\n" }, "another change");
     const removed = r.commit({ "cases.json": '{"job": "A267 0000 Sampleton Canyon Avenue Residence"}\n' }, "a made-up job");
     const tip = r.commit({ "README.md": "made up, a third time\n" }, "the tip");

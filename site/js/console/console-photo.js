@@ -2460,7 +2460,7 @@
     if (S.ctx && typeof S.ctx.print === "function") S.ctx.print(html, { title: title, paper: x.opts.paper });
   };
 
-  /* @page for the paper and the footer on every page — "A068 · Photo &
+  /* @page for the paper and the footer on every page — "A568 · Photo &
      Video schedule · page 2 of 7" left, "Printed Tue Oct 6, 2026" right —
      as the desktop paints it (browsers with page margin boxes). */
   function cssString(s) {

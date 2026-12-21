@@ -54,8 +54,8 @@ test("queries: single / maybeSingle / count / select after insert and update", a
   const ins = await c.from("activity").insert({ project_id: one.data.id, kind: "system", text: "x" });
   assert.equal(ins.error.code, "42501");
   assert.equal(ins.status, 403);
-  const rpc = await c.rpc("search", { q: "A24" });
-  assert.equal(rpc.data.projects[0].number, "A024");
+  const rpc = await c.rpc("search", { q: "524" });
+  assert.equal(rpc.data.projects[0].number, "A524");
   const missing = await c.rpc("no_such_function");
   assert.equal(missing.error.code, "PGRST202");
 });

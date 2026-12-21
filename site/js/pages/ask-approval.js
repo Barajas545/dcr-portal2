@@ -32,7 +32,7 @@ const h = esc;
 const NOTE = "Messages carry no amounts: the approver sees them on the bill page, signed in to DCR Portal, and approves there. " +
   "An e-mail goes out by itself from the reminder PC; a text opens on your phone and you press Send.";
 
-/** "Kestrel Lumber #4101 — A081 — due Oct 30" / "… — 3 days late". */
+/** "Kestrel Lumber #4101 — A581 — due Oct 30" / "… — 3 days late". */
 export function billLine(b, today) {
   const late = daysLate(b.dueDate, today);
   return (b.vendor || "(no vendor)") + (b.invoiceNumber ? " #" + b.invoiceNumber : "") + (b.projectNumber || b.projectLabel ? " — " + (b.projectNumber || b.projectLabel) : "") +
@@ -40,7 +40,7 @@ export function billLine(b, today) {
     (b.approved ? " — approved, needs how to pay" : "");
 }
 
-/** One approver's line: the tick, the name, "Usual for A081", the two channels (off when nothing is on file). */
+/** One approver's line: the tick, the name, "Usual for A581", the two channels (off when nothing is on file). */
 export function approverHtml(a, i) {
   const email = !!a.hasEmail, sms = !!a.phone;
   const none = !email && !sms;

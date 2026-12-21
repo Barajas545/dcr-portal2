@@ -23,12 +23,12 @@ test("the seed: ~300 made-up projects with the real number shapes, imports and t
   const s = F.seed({ now: NOW });
   assert.ok(s.projects.length >= 300 && s.projects.length <= 330, String(s.projects.length));
   const nums = new Set(s.projects.map((p) => p.number));
-  for (const n of ["A000", "A024", "A024-B", "A024-G", "A056-AB", "A000T1", "A004-B", "A267", "A296", "A300", "A305"]) assert.ok(nums.has(n), n);
+  for (const n of ["A000", "A524", "A524-B", "A524-G", "A556-AB", "A000T1", "A504-B", "A267", "A796", "A800", "A805"]) assert.ok(nums.has(n), n);
   assert.equal(nums.size, s.projects.length, "numbers are unique");
   const legacy = s.projects.filter((p) => p.legacy_sp_id);
   assert.ok(legacy.length >= 290);
   assert.equal(new Set(legacy.map((p) => p.legacy_sp_id)).size, legacy.length);
-  assert.ok(s.projects.filter((p) => !p.legacy_sp_id).every((p) => /^A30[0-5]$/.test(p.number)));
+  assert.ok(s.projects.filter((p) => !p.legacy_sp_id).every((p) => /^A80[0-5]$/.test(p.number)));
   const imported = s.activity.filter((a) => a.author_name);
   assert.ok(imported.length > 300 && imported.every((a) => a.created_by === null && a.legacy_sp_id));
   assert.ok(imported.some((a) => a.text.startsWith("Notes from the old portal")));
@@ -103,9 +103,9 @@ test("filters, order (nulls last ascending), range and count", () => {
   assert.equal(all[all.length - 1].lat, null, "nulls last when ascending");
   const desc = e.select(P.lead, "projects", { columns: "lat", orders: [{ col: "lat", asc: false }] }).data;
   assert.equal(desc[0].lat, null, "nulls first when descending (PostgREST's default)");
-  const or = sel(e, P.lead, "projects", { columns: "number", filters: [{ col: "or", op: "or", val: "number.eq.A024,number.eq.A056-AB" }] });
-  assert.deepEqual(or.map((x) => x.number).sort(), ["A024", "A056-AB"]);
-  const like = sel(e, P.lead, "projects", { columns: "number", filters: [{ col: "number", op: "ilike", val: "a024-%" }] });
+  const or = sel(e, P.lead, "projects", { columns: "number", filters: [{ col: "or", op: "or", val: "number.eq.A524,number.eq.A556-AB" }] });
+  assert.deepEqual(or.map((x) => x.number).sort(), ["A524", "A556-AB"]);
+  const like = sel(e, P.lead, "projects", { columns: "number", filters: [{ col: "number", op: "ilike", val: "a524-%" }] });
   assert.equal(like.length, 6);
   const nulls = sel(e, P.lead, "projects", { columns: "id", filters: [{ col: "legacy_sp_id", op: "is", val: "null" }] });
   assert.equal(nulls.length, 6);
@@ -144,11 +144,11 @@ test("a Board move writes the status and one activity line", () => {
 test("create_project: the database numbers it, with its prices row and its first log line", () => {
   const e = db();
   const p = e.rpc(P.manager, "create_project", { fields: { name: "Brightwater Deck", city: "Oak Vista", status: "new_request" } });
-  assert.equal(p.number, "A306");
-  assert.match(p.folder_name, /^A306 - /);
+  assert.equal(p.number, "A806");
+  assert.match(p.folder_name, /^A806 - /);
   assert.equal(e.rows.project_prices.find((r) => r.project_id === p.id).labor_rate, 90);
-  assert.ok(e.rows.activity.some((a) => a.project_id === p.id && a.text === "Project A306 created"));
-  assert.equal(e.rpc(P.admin, "create_project", { fields: { name: "Next" } }).number, "A307");
+  assert.ok(e.rows.activity.some((a) => a.project_id === p.id && a.text === "Project A806 created"));
+  assert.equal(e.rpc(P.admin, "create_project", { fields: { name: "Next" } }).number, "A807");
   assert.throws(() => e.rpc(P.lead, "create_project", { fields: { name: "No" } }), (x) => x.code === "42501");
   assert.throws(() => e.rpc(P.manager, "create_project", { fields: { name: "Y", colour: "red" } }), (x) => x.code === "22023");
   assert.throws(() => e.rpc(P.manager, "create_project", { fields: { name: "Y", labor_rate: 100 } }), (x) => x.code === "42501", "the rate needs prices");
@@ -230,8 +230,15 @@ test("the demo's copy of the location cases is Desktop 2's (when Desktop 2 sits 
 
 test("search: the exact number first, short numbers find their suffixes, phones by digits", () => {
   const e = db();
-  const r = e.rpc(P.lead, "search", { q: "A24" });
-  assert.deepEqual(r.projects.slice(0, 7).map((p) => p.number), ["A024", "A024-B", "A024-C", "A024-D", "A024-E", "A024-F", "A024-G"]);
+  const r = e.rpc(P.lead, "search", { q: "524" });
+  assert.deepEqual(r.projects.slice(0, 7).map((p) => p.number), ["A524", "A524-B", "A524-C", "A524-D", "A524-E", "A524-F", "A524-G"]);
+  // a number typed without its leading zeros finds the padded number first, then its suffixes (by value, not by text:
+  // a text match alone would put A000T1 before A000)
+  assert.deepEqual(e.rpc(P.lead, "search", { q: "A0" }).projects.map((p) => p.number), ["A000", "A000T1"]);
+  assert.deepEqual(e.rpc(P.lead, "search", { q: "a00" }).projects.map((p) => p.number), ["A000", "A000T1"]);
+  // and a number found by its value alone: "a0t1" is not text inside "a000t1", so only the value (0) and the suffix
+  // (T1) find it
+  assert.deepEqual(e.rpc(P.lead, "search", { q: "A0T1" }).projects.map((p) => p.number), ["A000T1"]);
   assert.equal(e.rpc(P.lead, "search", { q: "A267" }).projects[0].number, "A267");
   const c = e.rpc(P.lead, "search", { q: "555-0110" }).contacts;
   assert.ok(c.length >= 1);

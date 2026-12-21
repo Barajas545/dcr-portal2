@@ -61,9 +61,8 @@ function tx(mode, fn) {
  * The person a draft belongs to, inside the portal: its opaque word for the
  * person signed in (ptt-open's `who`, js/core/portal-handoff.js WHO_RE — never
  * an id or an e-mail), or '' for anything else. Everyone on a device shares
- * this store, and an iPad on a job is often shared by two people who both
- * see prices: one's unsaved work must never be offered to the other (review
- * PRICE-4).
+ * this store, and an iPad on a job is often shared by two people: one's
+ * unsaved work must never be offered to the other (review PRICE-4).
  */
 export function draftWho(who) {
   return typeof who === 'string' && WHO_RE.test(who) ? who : '';

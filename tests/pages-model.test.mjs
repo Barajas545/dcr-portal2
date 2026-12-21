@@ -10,7 +10,7 @@ import { ymd, pacificToUtc, logWindow, saturdayOfYmd, addDays, monthsBefore, sta
   from "../site/js/map/pacific.js";
 
 function P(id, status, extra) {
-  return toProject(Object.assign({ id: id, number: "A" + String(id).padStart(3, "0"), name: "Job " + id,
+  return toProject(Object.assign({ id: id, number: "A" + (500 + id), name: "Job " + id,
     status: status, created_at: "2026-0" + ((id % 9) + 1) + "-10T18:00:00Z", updated_at: "2026-10-01T18:00:00Z",
     version: 3 }, extra || {}));
 }

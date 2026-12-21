@@ -289,7 +289,19 @@ function openingDims(m, kind) {
   const p = PIN_PREFIX[kind] || 'door_';
   const w = m[p + 'width'] || '', h = m[p + 'height'] || '';
   if (!w && !h) return '';
-  return `${w} × ${h}`.replace(/^\s*×\s*|\s*×\s*$/g, '').trim();
+  return dimsSides(`${w} × ${h}`);
+}
+
+/**
+ * "W × H" without a × left at either end, as /^\s*×\s*|\s*×\s*$/g then
+ * trim() did -- in one pass: that regex's second half was tried again from
+ * every place in a long run of spaces typed into a width (Portal 2's v37
+ * review SEC37-L2). trim() strips exactly what \s matches.
+ */
+function dimsSides(s) {
+  let t = s.replace(/^\s*×\s*/, '').trimEnd();
+  if (t.endsWith('×')) t = t.slice(0, -1);
+  return t.trim();
 }
 
 /**
@@ -1420,21 +1432,18 @@ export async function openReportCenter(project, pageLabel, opts = {}) {
 
   await D.showDialog(close => {
     const body = D.el('div');
-    const layout = D.el('div');
-    layout.style.cssText = 'display:grid;grid-template-columns:250px 1fr;gap:14px;min-height:56vh';
+    // (its look is css/app.css's rc-* rules: a side list, and on a phone
+    // held upright the list above the preview as a wrapping row of buttons)
+    const layout = D.el('div', 'rc-layout');
 
     // Left: the report list.
-    const list = D.el('div');
-    list.style.cssText = 'border:1px solid #2c2c2c;border-radius:6px;overflow:auto';
+    const list = D.el('div', 'rc-list');
     let selected = 'estimate';
     const rebuildList = () => {
       list.textContent = '';
       for (const [key, label, tip] of REPORTS) {
         const b = document.createElement('button');
-        b.style.cssText =
-          'display:block;width:100%;text-align:left;border:0;padding:9px 11px;cursor:pointer;' +
-          `background:${key === selected ? 'var(--select)' : 'transparent'};` +
-          'color:var(--text);font:inherit;font-size:12.5px';
+        b.className = `rc-rep${key === selected ? ' on' : ''}`;
         b.textContent = label;
         b.title = tip;
         b.addEventListener('click', () => { selected = key; rebuildList(); preview(); });
@@ -1495,9 +1504,11 @@ export async function openReportCenter(project, pageLabel, opts = {}) {
       right.appendChild(note);
     }
 
-    const frame = D.el('div');
-    frame.style.cssText =
-      'flex:1;overflow:auto;background:#fff;color:#111;border-radius:6px;padding:18px;min-height:0';
+    const frame = D.el('div', 'rc-frame');
+    // White under the report on its own as well: after an update sw.js may
+    // serve this module beside the older css/app.css, which has no rc-*
+    // rules, and the report's dark text would sit on the dialog's dark ground
+    frame.style.cssText = 'background:#fff;color:#111';
     right.appendChild(frame);
 
     let lastHtml = '';
@@ -1535,6 +1546,7 @@ export async function openReportCenter(project, pageLabel, opts = {}) {
     return D.dlg({
       title: tl ? `Report Center — ${tl.label}` : 'Report Center',
       wide: true,
+      cls: 'rc-dlg',
       body,
       buttons: [
         D.button('Print / PDF', '', () => printHtml(lastHtml, printTitle())),

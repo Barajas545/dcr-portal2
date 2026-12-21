@@ -22,9 +22,9 @@ function seed() {
     projects: [
       { id: 7, number: "A267", name: "Sandbox Residence", status: "approved", status_note: "keep this note", version: 3,
         created_at: "2026-02-03T18:00:00Z", updated_at: "2026-10-01T16:00:00Z", thumbnail_file_id: 31 },
-      { id: 8, number: "A087", name: "Imported Remodel", status: "sent", version: 1, legacy_sp_id: 87,
+      { id: 8, number: "A587", name: "Imported Remodel", status: "sent", version: 1, legacy_sp_id: 87,
         created_at: "2024-05-01T18:00:00Z", updated_at: "2024-05-01T18:00:00Z" },
-      { id: 9, number: "A088", name: "Gone", status: "closed", version: 2, deleted_at: "2026-09-01T00:00:00Z" },
+      { id: 9, number: "A588", name: "Gone", status: "closed", version: 2, deleted_at: "2026-09-01T00:00:00Z" },
     ],
     project_prices: [{ project_id: 7, labor_rate: 90, rate_source: null, version: 1 }],
     activity: [
@@ -57,7 +57,7 @@ function fresh(handlers) {
 test("loadProjects: pages with range(), drops deleted rows, maps to the old shape, shared per page", async () => {
   const c = fresh();
   const list = await projects.loadProjects();
-  assert.deepEqual(list.map((p) => p.internalIDNumber), ["A267", "A087"]);
+  assert.deepEqual(list.map((p) => p.internalIDNumber), ["A267", "A587"]);
   assert.equal(list[1].dormant, true);
   const sel = c.calls.find((x) => x.table === "projects");
   assert.deepEqual(sel.range, [0, 999]);
@@ -132,14 +132,14 @@ test("updateProject: no price row read (prices hidden) -> a rate change is refus
 test("createProject: rpc create_project; the old modal's keys still map to name, address and city (blank ones left out)", async () => {
   const c = fresh({
     create_project: (args, t) => {
-      const r = { id: 30, number: "A301", name: args.fields.name, address: args.fields.address, city: args.fields.city, status: "new_request", version: 1 };
+      const r = { id: 30, number: "A801", name: args.fields.name, address: args.fields.address, city: args.fields.city, status: "new_request", version: 1 };
       t.projects.push(r);
       return { data: r, error: null };
     },
   });
   const p = await projects.createProject({ projectName: " Hillside ", projectAddress: "1 Test Way", projectCity: "" });
   assert.deepEqual(c.calls[0].args, { fields: { name: "Hillside", address: "1 Test Way" } });
-  assert.equal(p.internalIDNumber, "A301");
+  assert.equal(p.internalIDNumber, "A801");
   assert.equal(p.estimateStatus, "Recived");
   await assert.rejects(projects.createProject({ projectName: "  " }), (e) => e.code === "22023");
 });

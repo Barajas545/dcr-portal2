@@ -91,10 +91,12 @@ async function main() {
     check("sign-in goes to ?next= (dashboard)", /dashboard\.html$/.test(await d.eval("location.pathname")), await d.eval("location.href"));
     await d.until("document.querySelectorAll('.hm-card').length > 3");
     // the card's own words (the My Tasks card also carries its badge, P3; My Assistant for everyone, P6 - a
-    // manager has no DCR Agents 2 nor Assistants card: an admin's)
-    check("home cards for a manager", (await d.eval("Array.from(document.querySelectorAll('.hm-card .tt')).map(n=>n.childNodes[0].textContent).join('|')")) ===
-      "Project Board|Progress Chart|Search|Log History|Leads|Marketing Tasks|My Tasks|Tasks on Map|Site Photos|Time Sheet|Team Sheets|Batch Entry|Vehicles|" +
-      "My Assistant|Settings|Employees & crews");    // P5c: Leads and Marketing Tasks (the office's lists), Vehicles (everyone's)
+    // manager has no DCR Agents 2 nor Assistants card: an admin's; Floor Plans and the Plans Library for everyone
+    // signed in, prices or not: IM step 5, the owner's D1 of 2026-12-19)
+    const cards = await d.eval("Array.from(document.querySelectorAll('.hm-card .tt')).map(n=>n.childNodes[0].textContent).join('|')");
+    check("home cards for a manager", cards ===
+      "Project Board|Progress Chart|Search|Floor Plans|Plans Library|Log History|Leads|Marketing Tasks|My Tasks|Tasks on Map|Site Photos|Time Sheet|" +
+      "Team Sheets|Batch Entry|Vehicles|My Assistant|Settings|Employees & crews", cards);    // P5c: Leads and Marketing Tasks (the office's lists), Vehicles (everyone's)
     check("kept signed in: the session is in localStorage", await d.eval("!!localStorage.getItem('dcr2-auth') && !sessionStorage.getItem('dcr2-auth')"));
     check("top bar: Portal 2 badge and the user", await d.eval("document.querySelector('.dcr2-topbar .p2-badge') && document.getElementById('userPill').textContent.includes('Morgan')"));
     await sleep(800);
@@ -108,8 +110,8 @@ async function main() {
     const kept = await d.eval("caches.open('" + SW_CACHE + "').then(c => c.keys()).then(l => l.map(r => r.url))");
     check("service worker: no kept address carries a query string (never a typed sign-in)", kept.length > 5 && kept.every((u) => !/\?/.test(u)),
       kept.filter((u) => /\?/.test(u)).join(" ") || String(kept.length));
-    await d.goto(base + "/index.html?next=" + encodeURIComponent("search.html?q=A24"), 1500);
-    check("already signed in: the sign-in page goes straight on to ?next=", /search\.html\?q=A24$/.test(await d.eval("location.href")), await d.eval("location.href"));
+    await d.goto(base + "/index.html?next=" + encodeURIComponent("search.html?q=524"), 1500);
+    check("already signed in: the sign-in page goes straight on to ?next=", /search\.html\?q=524$/.test(await d.eval("location.href")), await d.eval("location.href"));
     await d.goto(base + "/index.html?next=" + encodeURIComponent("https://example.com/x.html"), 1500);
     check("?next= never leaves the site", /\/dashboard\.html$/.test(await d.eval("location.href")), await d.eval("location.href"));
     await d.goto(base + "/settings.html");
@@ -283,7 +285,7 @@ async function main() {
       const a = await newPage(cdp, "admin"); pages.push(a);
       await a.size(1280, 860, false);
       await signIn(a, "admin@demo.test", true, "dashboard.html");
-      for (const path of ["dashboard.html", "settings.html", "board.html", "project.html?id=268", "search.html?q=A24", "logs.html",
+      for (const path of ["dashboard.html", "settings.html", "board.html", "project.html?id=268", "search.html?q=524", "logs.html",
         "capture.html", "report-journal.html?id=268", "my-tasks.html", "my-tasks.html?task=1", "tasks-map.html", "project.html?id=268&tab=tasks",
         "agents-console.html", "agents-console.html#/photo", "my-assistant.html", "assistant-admin.html",
         // P5b: The Books, the bill page (the demo's first bill), Expenses & receipts, the printed expense report and

@@ -21,10 +21,10 @@ function stub(answer) {
 const ok = (data) => ({ data, error: null });
 const http = (status, body, headers) => ({ data: null, error: { name: "FunctionsHttpError",
   context: new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: Object.assign({ "content-type": "application/json" }, headers || {}) }) } });
-/** the broker as the contract has it: each id asked -> its number and a count (made up) */
+/** the broker as the contract has it: each id asked -> its number and a count (made up: id 7 reads A507) */
 const broker = (counts) => (b) => {
   const projects = {};
-  for (const id of b.project_ids) if (counts[id] !== undefined) projects[String(id)] = { number: "A" + String(id).padStart(3, "0"), plans: counts[id] };
+  for (const id of b.project_ids) if (counts[id] !== undefined) projects[String(id)] = { number: "A" + (500 + id), plans: counts[id] };
   return ok({ projects, checked_at: "2026-10-26T18:00:00.000Z" });
 };
 async function refusal(p) {
@@ -37,14 +37,14 @@ test("plansFor: the contract's body - op plans_for, project_ids as different pos
   const calls = stub(broker({ 7: 2, 8: 0 }));
   const got = await onedrive.plansFor([7, "8", 7, " 8 ", "x", -1, 0, 1.5, null, "12345678901234567890", "9e2"]);
   assert.deepEqual(calls, [{ name: "onedrive", body: { op: "plans_for", project_ids: [7, 8] } }]);
-  assert.deepEqual(got, { 7: { number: "A007", plans: 2 }, 8: { number: "A008", plans: 0 } });
+  assert.deepEqual(got, { 7: { number: "A507", plans: 2 }, 8: { number: "A508", plans: 0 } });
   assert.deepEqual(await onedrive.plansFor([]), {});
   assert.deepEqual(await onedrive.plansFor(["x", 0, null]), {});
   assert.deepEqual(await onedrive.plansFor(undefined), {});
   assert.equal(calls.length, 1, "no call without a project");
   // one id on its own is taken too (the project page)
   const one = stub(broker({ 31: 1 }));
-  assert.deepEqual(await onedrive.plansFor(31), { 31: { number: "A031", plans: 1 } });
+  assert.deepEqual(await onedrive.plansFor(31), { 31: { number: "A531", plans: 1 } });
   assert.deepEqual(one.map((c) => c.body.project_ids), [[31]]);
 });
 
@@ -59,18 +59,18 @@ test("plansFor: at most 50 projects a call (the broker's limit), the answers mer
   assert.deepEqual(calls.map((c) => c.body.project_ids[0]), [1, 51, 101]);
   assert.ok(calls.every((c) => new Set(c.body.project_ids).size === c.body.project_ids.length), "different ids in each call");
   assert.equal(Object.keys(got).length, 120);
-  assert.deepEqual(got[119], { number: "A119", plans: 2 });
+  assert.deepEqual(got[119], { number: "A619", plans: 2 });
 });
 
 test("plansFor: only {number, plans} of the projects asked - a malformed project left out, names, ids and links never kept", async () => {
   stub(() => ok({ checked_at: "2026-10-26T18:00:00.000Z", projects: {
-    1: { number: "A001", plans: 3, name: "A001 - 12 Made Up Way.takeoff", item_id: "01ABCDEFGH", url: "https://example.invalid/x", folders: ["x"] },
-    2: { number: "A002", plans: -1 }, 3: { number: "A003", plans: "2" }, 4: { number: "", plans: 1 }, 5: { plans: 1 }, 6: null, 7: "A007",
-    8: { number: "A008", plans: 1.5 }, 9: { number: "x".repeat(41), plans: 1 }, 10: { number: "A0\u000710", plans: 1 },
-    11: { number: " A024-B ", plans: 2 }, 99: { number: "A099", plans: 4 },
+    1: { number: "A501", plans: 3, name: "A501 - 0000 Made Up Way.takeoff", item_id: "01ABCDEFGH", url: "https://example.invalid/x", folders: ["x"] },
+    2: { number: "A502", plans: -1 }, 3: { number: "A503", plans: "2" }, 4: { number: "", plans: 1 }, 5: { plans: 1 }, 6: null, 7: "A507",
+    8: { number: "A508", plans: 1.5 }, 9: { number: "x".repeat(41), plans: 1 }, 10: { number: "A5\u000710", plans: 1 },
+    11: { number: " A524-B ", plans: 2 }, 99: { number: "A599", plans: 4 },
   } }));
   const got = await onedrive.plansFor([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-  assert.deepEqual(got, { 1: { number: "A001", plans: 3 }, 11: { number: "A024-B", plans: 2 } }, "a project not asked (99) is not used either");
+  assert.deepEqual(got, { 1: { number: "A501", plans: 3 }, 11: { number: "A524-B", plans: 2 } }, "a project not asked (99) is not used either");
   for (const bad of [ok(null), ok({}), ok({ projects: [] }), ok({ projects: "x" }), ok("x")]) {
     stub(() => bad);
     assert.deepEqual(await onedrive.plansFor([1]), {}, JSON.stringify(bad.data));
@@ -81,7 +81,7 @@ test("plansFor: answers are kept in the page for PLANS_KEEP_MS (Search asks agai
   const calls = stub(broker({ 1: 1, 2: 0 }));
   await onedrive.plansFor([1, 2, 3]);
   const again = await onedrive.plansFor([2, 1, 3]);
-  assert.deepEqual(again, { 1: { number: "A001", plans: 1 }, 2: { number: "A002", plans: 0 } }, "3 was not in the answer: kept as not there");
+  assert.deepEqual(again, { 1: { number: "A501", plans: 1 }, 2: { number: "A502", plans: 0 } }, "3 was not in the answer: kept as not there");
   assert.equal(calls.length, 1, "nothing asked again");
   await onedrive.plansFor([1, 4]);
   assert.deepEqual(calls.map((c) => c.body.project_ids), [[1, 2, 3], [4]]);
@@ -139,13 +139,13 @@ test("plansFor: other errors are thrown with the broker's codes (the pages say n
   busy = true;
   const e = await refusal(onedrive.plansFor([2]));
   assert.deepEqual([e.code, e.retryAfter], ["busy", 7]);
-  assert.deepEqual(await onedrive.plansFor([1, 2]), { 1: { number: "A001", plans: 1 } }, "kept answers only, nothing asked");
+  assert.deepEqual(await onedrive.plansFor([1, 2]), { 1: { number: "A501", plans: 1 } }, "kept answers only, nothing asked");
   assert.equal(calls.length, 2);
   busy = false;
   const real = Date.now;
   try {
     Date.now = () => real() + 8000;
-    assert.deepEqual(await onedrive.plansFor([2]), { 2: { number: "A002", plans: 2 } });
+    assert.deepEqual(await onedrive.plansFor([2]), { 2: { number: "A502", plans: 2 } });
   } finally { Date.now = real; }
   assert.equal(calls.length, 3);
 });
@@ -155,7 +155,7 @@ test("plansFor: a busy answer with a short Retry-After (the broker's first walk 
   let n = 0;
   const calls = stub((b) => (++n === 1 ? http(503, { error: "busy", message: "x" }, { "Retry-After": "1" }) : broker({ 1: 2 })(b)));
   const t0 = Date.now();
-  assert.deepEqual(await onedrive.plansFor([1]), { 1: { number: "A001", plans: 2 } });
+  assert.deepEqual(await onedrive.plansFor([1]), { 1: { number: "A501", plans: 2 } });
   assert.ok(Date.now() - t0 >= 900, "after its Retry-After");
   assert.equal(calls.length, 2);
   // only once: busy again is thrown (and waited out)
@@ -179,25 +179,25 @@ test("plansShownFor: every active person but the agents account (decision 2), on
 test("map/plans: the link (the number encoded), takeoff-web's own plans for the card", () => {
   assert.equal(plans.TAKEOFF_WEB, "https://barajas545.github.io/takeoff-web/index.html");
   assert.equal(plans.PLANS_HOME, plans.TAKEOFF_WEB + "#plans");
-  assert.equal(plans.plansLink("A068"), plans.TAKEOFF_WEB + "#plans=A068");
-  assert.equal(plans.plansLink(" A024-B "), plans.TAKEOFF_WEB + "#plans=A024-B");
+  assert.equal(plans.plansLink("A568"), plans.TAKEOFF_WEB + "#plans=A568");
+  assert.equal(plans.plansLink(" A524-B "), plans.TAKEOFF_WEB + "#plans=A524-B");
   assert.equal(plans.plansLink("A0 #&?"), plans.TAKEOFF_WEB + "#plans=A0%20%23%26%3F");
   assert.equal(plans.plansLink(""), plans.PLANS_HOME);
 });
 
 test("map/plans: the button - only with at least one takeoff file; a new tab, its accessible name, the count in its title, escaped", () => {
-  assert.equal(plans.planButtonHtml({ number: "A068", plans: 0 }, "icon"), "");
+  assert.equal(plans.planButtonHtml({ number: "A568", plans: 0 }, "icon"), "");
   assert.equal(plans.planButtonHtml(null, "icon"), "");
   assert.equal(plans.planButtonHtml({ number: "", plans: 3 }, "icon"), "");
-  assert.equal(plans.planButtonHtml({ number: "A068", plans: "3" }, "icon"), "");
-  const icon = plans.planButtonHtml({ number: "A068", plans: 3 }, "icon");
-  assert.match(icon, /^<a class="se-plan-go" href="https:\/\/barajas545\.github\.io\/takeoff-web\/index\.html#plans=A068" target="_blank" rel="noopener" /);
-  assert.match(icon, /aria-label="Plans for A068 — open in the takeoff app"/);
-  assert.match(icon, /title="3 takeoff files for A068 — opens its plans in the takeoff app/);
+  assert.equal(plans.planButtonHtml({ number: "A568", plans: "3" }, "icon"), "");
+  const icon = plans.planButtonHtml({ number: "A568", plans: 3 }, "icon");
+  assert.match(icon, /^<a class="se-plan-go" href="https:\/\/barajas545\.github\.io\/takeoff-web\/index\.html#plans=A568" target="_blank" rel="noopener" /);
+  assert.match(icon, /aria-label="Plans for A568 — open in the takeoff app"/);
+  assert.match(icon, /title="3 takeoff files for A568 — opens its plans in the takeoff app/);
   assert.match(icon, /<span class="ic" aria-hidden="true">📐<\/span>/);
-  assert.match(plans.planButtonHtml({ number: "A001", plans: 1 }, "icon"), /title="1 takeoff file for A001 /);
-  const btn = plans.planButtonHtml({ number: "A024-B", plans: 2 }, "button");
-  assert.match(btn, /^<a class="pj-btn" href="[^"]+#plans=A024-B" target="_blank" rel="noopener" aria-label="Plans for A024-B — open in the takeoff app"/);
+  assert.match(plans.planButtonHtml({ number: "A501", plans: 1 }, "icon"), /title="1 takeoff file for A501 /);
+  const btn = plans.planButtonHtml({ number: "A524-B", plans: 2 }, "button");
+  assert.match(btn, /^<a class="pj-btn" href="[^"]+#plans=A524-B" target="_blank" rel="noopener" aria-label="Plans for A524-B — open in the takeoff app"/);
   assert.match(btn, />📐 Plans ↗<\/span><\/a>$/);
   const evil = plans.planButtonHtml({ number: 'A0"><img src=x>', plans: 1 }, "icon");
   assert.ok(!/<img/.test(evil), evil);
@@ -206,16 +206,16 @@ test("map/plans: the button - only with at least one takeoff file; a new tab, it
   assert.match(evil, /aria-label="Plans for A0&quot;&gt;&lt;img src=x&gt; — open/);
 });
 
-test("map/plans: the Floor Plans card for the people who see prices - an admin, or Sees prices (decision 4)", () => {
+test("map/plans: the Floor Plans card for everyone signed in (IM step 5, the owner's D1 of 2026-12-19; decision 4 was the people who see prices)", () => {
   const card = (p) => plans.plansCardFor(Object.assign({ active: true }, p));
   assert.equal(card({ role: "admin" }), true);
-  assert.equal(card({ role: "manager" }), false);
+  assert.equal(card({ role: "manager" }), true);
   assert.equal(card({ role: "manager", can_see_prices: true }), true);
   assert.equal(card({ role: "accountant", can_see_prices: true }), true);
-  assert.equal(card({ role: "accountant" }), false);
-  assert.equal(card({ role: "lead" }), false);
-  assert.equal(card({ role: "field" }), false);
-  assert.equal(card({ role: "viewer" }), false);
+  assert.equal(card({ role: "accountant" }), true);
+  assert.equal(card({ role: "lead" }), true);
+  assert.equal(card({ role: "field" }), true);
+  assert.equal(card({ role: "viewer" }), true);
   assert.equal(card({ role: "viewer", can_see_prices: true }), true);
   assert.equal(card({ role: "admin", active: false }), false);
   assert.equal(card({ role: "agents", can_see_prices: true }), false);
@@ -235,7 +235,7 @@ test("paintPlans: one call for every slot; a project with a takeoff file gets it
   assert.equal(await paintPlans(s.root, FIELD), 1);
   assert.deepEqual(calls.map((c) => c.body), [{ op: "plans_for", project_ids: [7, 8, 9] }]);
   assert.equal(s.slots[0].hidden, false);
-  assert.match(s.slots[0].innerHTML, /^<a class="se-plan-go" href="[^"]+#plans=A007" target="_blank" rel="noopener"/);
+  assert.match(s.slots[0].innerHTML, /^<a class="se-plan-go" href="[^"]+#plans=A507" target="_blank" rel="noopener"/);
   assert.deepEqual(s.slots.slice(1).map((x) => [x.hidden, x.innerHTML]), [[true, ""], [true, ""], [true, ""]]);
   // the header's style
   stub(broker({ 7: 2 }));
@@ -260,7 +260,7 @@ test("paintPlans: a newer search drew in the meantime - nothing drawn; no slot o
 test("paintPlans: the feature off and every error - quiet: the slots stay hidden and nothing is thrown", async () => {
   for (const answer of [http(503, { error: "takeoff_not_configured" }), http(404, { code: "NOT_FOUND" }), http(503, { error: "busy" }, { "Retry-After": "30" }),
     http(403, { error: "forbidden" }), http(500, { error: "server_error" }), http(401, { error: "unauthorized" }),
-    { data: null, error: { name: "FunctionsFetchError" } }, ok({ projects: { 7: { number: "A007", plans: "lots" } } })]) {
+    { data: null, error: { name: "FunctionsFetchError" } }, ok({ projects: { 7: { number: "A507", plans: "lots" } } })]) {
     stub(() => answer);
     const s = slots([["7", "icon"]]);
     assert.equal(await paintPlans(s.root, FIELD), 0, JSON.stringify(answer.data));

@@ -41,7 +41,13 @@
    A message counts only from the peer's window, from the peer's origin, with its word (accepted()).
 
    With the frame switched off (map/plans.js PLAN_FRAME) a phone or a tablet opens the tab as a computer does, and an
-   iPhone or iPad home-screen app is told to open the portal in Safari (handoffProblem). */
+   iPhone or iPad home-screen app is told to open the portal in Safari (handoffProblem).
+
+   Plans for everyone (IM step 5, the owner's D1-D8 of 2026-12-19): the hand-over is exactly what the vendored copy
+   (takeoff-web v38) understands, the same for everyone - the plan the Plans Library hands over, with canSave only for a
+   person who may save back - and the takeoff app shows the prices to everyone. Until the app says it is ready its page
+   is looked at (bootLook, review BOOT-1): an older copy's own line (old_app) or a page whose program never started
+   (not_started: its main.js never ran, or threw as it started) is said at once, and the frame closed. */
 
 import { TAKEOFF_ORIGIN, handoffLink, frameLink, planRoute, WHO_RE, PLAN_RE } from "./map/plans.js";
 import * as frame from "./plan-frame.js";
@@ -99,6 +105,58 @@ export function iosHomeRefused(win) {
   return iosHomeScreen(win) && !usesFrame(win);
 }
 
+/** What the person is told when the takeoff app on this device is an older copy (why old_app: its page's own line,
+    takeoff-web's #oldAppLine, shows these very words - bootLook): the frame closes, and the next opening finds the copy
+    updated (its own worker updates it). Kept word for word: takeoff-web's js/ui-mode-boot.js carries them. */
+export const OLD_APP = "The takeoff app on this device is being updated. Close this and open the plan again.";
+/** ...and when the takeoff app's page loaded on this device but its program never started (why not_started, review
+    BOOT-1: bootLook) - a page whose files are part one version, part another (an older copy's boot script beside a
+    newer main.js), one of its files did not load, or its main.js threw as it started. The frame closes as it is said (so the person reads it on the
+    Plans Library page or the plan's menu, with nothing left to close: review R1-BEHAVE-2); the next opening may find
+    the copy whole (its own worker updates it), and online it fetches the app again. */
+export const NOT_STARTED = "The takeoff app did not start on this device. Open the plan again. " +
+  "If it happens again, open a plan once while online so this device gets the takeoff app again.";
+/** While the app has not said it is ready, how often its page is looked at (bootLook), and how long its page may stand
+    loaded without TakeoffApp before it counts as one that never started (main.js runs before the page's load
+    ends - no top-level await in its module graph, p11 holds it with Node's own check - so a slow app is already
+    running by then: this only allows for the browser's own order). p11 pins both (500 ms, 3 s: IM §8.5). */
+export const PEEK_MS = 500;
+export const START_GRACE_MS = 3000;
+/**
+ * What the page in a peer's window shows before its ptt-ready (review BOOT-1):
+ *   "line" - takeoff-web's own line for a page whose files did not link (#oldAppLine: from v38 its js/ui-mode-boot.js
+ *            shows Portal 2's OLD_APP words there when a SyntaxError comes before main.js has started);
+ *   "idle" - the takeoff app's own page (the origin and path of `at`, the address it was opened at: never about:blank,
+ *            never another page) loaded (readyState "complete") without window.TakeoffApp - main.js never ran (it
+ *            sets TakeoffApp as it runs, in every copy): an older copy's boot script beside a newer main.js, a file that
+ *            did not load; or main.js threw as it ran - from v38 it marks its first line (window.__pttMainStarted) and
+ *            sets TakeoffApp later in the same run, so the mark without TakeoffApp is a main.js that threw, never a slow
+ *            one (the v38 review's BOOT-1, 2026-12-20): the mark is not read here, a page is idle with it or without it;
+ *   ""     - anything else: still loading, another page, the app running (TakeoffApp: a slow one is waited for), a
+ *            window this page cannot read (a tab of another site, a browser's error page: they throw).
+ * Why the mark never means "still starting": a page this window can read is of its own origin, reached through its
+ * window reference, so it shares this window's event loop; main.js's top level runs in one task (a deferred module, no
+ * top-level await in its graph: p11 holds both), and a look is a task of this window, never in the middle of that run.
+ * So a look sees main.js not run yet (neither), run (TakeoffApp) or thrown (the mark alone), at any readyState. Before
+ * "complete" the page is still left alone, mark or not ("loading" cannot even show the mark: main.js runs after the
+ * page's parsing): a script's failure does not stop the page's load, so it reaches "complete" and is said then - one
+ * rule for every copy (v37 never sets the mark).
+ * Reads only those, writes nothing; never throws.
+ */
+export function bootLook(win, at) {
+  try {
+    const d = win && win.document;
+    if (!d || typeof d.getElementById !== "function") return "";
+    if (d.getElementById("oldAppLine")) return "line";
+    if (typeof at !== "string" || !at) return "";
+    const here = new URL(String(win.location.href)), want = new URL(at);
+    if (here.origin !== want.origin || here.pathname !== want.pathname) return "";
+    if (d.readyState !== "complete" || win.TakeoffApp) return "";
+    return "idle";
+  } catch (e) {
+    return "";
+  }
+}
 /** A message from the app, or null: only from the peer's window, from the peer's origin, protocol v1, with the word. */
 export function accepted(ev, peer, word) {
   if (!ev || !peer || ev.source !== peer.win || ev.origin !== peer.origin) return null;
@@ -149,8 +207,12 @@ export function saveState(word, req, state, extra) {
 }
 
 /**
- * The conversation with the app in `peer` ({win, origin, via: "tab" | "frame", closed(), close()}), whose page was
- * opened at #portal=<word>. `host` is the window that hears the app's messages (this window; a test's stand-in).
+ * The conversation with the app in `peer` ({win, origin, via: "tab" | "frame", closed(), close(), url - the address its
+ * page was opened at, and the frame's closeNow(): js/plan-frame.js peerOf}), whose page was opened at #portal=<word>.
+ * `host` is the window that hears the app's messages (this window; a test's stand-in).
+ * Until the app says it is ready, its page is looked at every PEEK_MS where this window may read it (bootLook, review
+ * BOOT-1): its own line for an older copy -> old_app at once; loaded without TakeoffApp (main.js never ran, or threw)
+ * for START_GRACE_MS -> not_started - each said, then the peer closed, as no_answer is. Nothing is posted because of it.
  * plan(), renew(), done(), onOffline(), onSave() as openInTakeoff's. -> {stop()}: this side stops listening (the frame
  * closed).
  */
@@ -168,15 +230,51 @@ export function talk(peer, word, plan, renew, done, onOffline, host, onSave) {
   let timer = setTimeout(function () {
     if (posted) return;
     finish({ ok: false, why: "no_answer", via });
-    try { peer.close(); } catch (e) { /* not ours to close */ }
+    closeUnposted(false);
   }, READY_WAIT_MS);
   // the tab closed (or the frame): nothing more to answer
   const watch = setInterval(function () { if (peer.closed()) finish(posted ? null : { ok: false, why: "closed", via }); }, 5000);
+  // the page, until its ready (review BOOT-1): a page whose files did not link says so itself (its line: old_app), and
+  // the takeoff app's page standing loaded without TakeoffApp never answers either (not_started) - each said now
+  // rather than after READY_WAIT_MS with the offline words. The same page (document) idle for START_GRACE_MS: a page
+  // the app reloads starts its grace again
+  const at = typeof peer.url === "string" ? peer.url : "";
+  let idleDoc = null, idleLooks = 0;
+  const peek = setInterval(function () {
+    if (posted || finished) { clearInterval(peek); return; }
+    let look = "", doc = null;
+    try {
+      if (!peer.closed()) look = bootLook(peer.win, at);
+      if (look === "idle") doc = peer.win.document;
+    } catch (e) { look = ""; }
+    if (look === "line") { early("old_app"); return; }
+    if (look !== "idle" || !doc) { idleDoc = null; idleLooks = 0; return; }
+    if (doc !== idleDoc) { idleDoc = doc; idleLooks = 0; return; }
+    idleLooks++;
+    if (idleLooks * PEEK_MS >= START_GRACE_MS) early("not_started");
+  }, PEEK_MS);
+  /** said first, then closed (as no_answer: the frame's own close then cannot turn it into "closed") - at once: the
+      app never came up (no TakeoffApp), so nothing of it can be lost (review R2-BEHAVE-1) */
+  function early(why) {
+    finish({ ok: false, why, via });
+    closeUnposted(true);
+  }
+  /** The peer closed after a finish before anything was posted (review R2-BEHAVE-1): the frame's own close at once
+      (peer.closeNow, its frame only) when `now` (early: the app never came up); otherwise the hand-over's close
+      (closeIfIdle - it refuses over unsaved work or a save in flight: a frame on screen may hold work). A tab's peer has
+      no closeNow: its close. */
+  function closeUnposted(now) {
+    try {
+      if (typeof peer.closeNow === "function" && now) peer.closeNow();
+      else peer.close();
+    } catch (e) { /* not ours to close */ }
+  }
   function finish(result) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
     clearInterval(watch);
+    clearInterval(peek);
     listen.removeEventListener("message", onMessage);
     if (result) done(result);
   }
@@ -186,6 +284,7 @@ export function talk(peer, word, plan, renew, done, onOffline, host, onSave) {
     if (d.type === "ptt-ready" && !posted) {
       posted = true;
       clearTimeout(timer);
+      clearInterval(peek);                                    // the app runs: its page is not looked at any more
       let p;
       let slow = null;
       try {
@@ -196,7 +295,7 @@ export function talk(peer, word, plan, renew, done, onOffline, host, onSave) {
         })]);
       } catch (e) {
         finish({ ok: false, why: "failed", error: e, via });
-        try { peer.close(); } catch (x) { /* */ }
+        closeUnposted(false);
         return;
       } finally {
         clearTimeout(slow);
@@ -284,7 +383,9 @@ export function talk(peer, word, plan, renew, done, onOffline, host, onSave) {
  *   onDone({ok, why, error, via})  the plan was posted (ok), or why not: "blocked" (no tab: a popup blocker),
  *            "no_answer" (the app did not answer: offline before it was ever kept on this device), "failed" (plan()
  *            failed: error), "ios_home" (the frame switched off, an iPhone or iPad home-screen app), "closed" (the
- *            person closed the frame first), "busy" (the frame already open with something that would be lost).
+ *            person closed the frame first), "busy" (the frame already open with something that would be lost),
+ *            "old_app" (an older copy of the app on this device: its page's own line - bootLook), "not_started" (its
+ *            page loaded but its program never started: bootLook).
  *            via: "tab" | "frame". (openOnDevice adds "paused": the person paused the plan's download.)
  *   onOffline()  the app said it keeps itself on this device for offline use
  *   opts.title   the frame's title (the plan's name)
@@ -318,15 +419,17 @@ export function openInTakeoff(plan, renew, onDone, onOffline, opts) {
   let win = null;
   try { win = window.open(handoffLink(word), "_blank"); } catch (e) { win = null; }
   if (!win) { done({ ok: false, why: "blocked", via: "tab" }); return; }
+  // (url: the takeoff app's own site - its page cannot be read from here, so bootLook finds nothing there: the 90 s wait)
   talk({ win, origin: TAKEOFF_ORIGIN, via: "tab", closed: function () { return win.closed; },
-    close: function () { win.close(); } }, word, plan, renew, done, onOffline);
+    close: function () { win.close(); }, url: handoffLink(word) }, word, plan, renew, done, onOffline);
 }
 
 /** What to tell the person when a hand-over did not happen. */
 export function handoffProblem(result, win) {
   if (!result || result.ok || result.why === "closed") return "";
   const tab = result.via !== "frame";
-  if (result.why === "ios_home" || (tab && (result.why === "blocked" || result.why === "no_answer") && iosHomeScreen(win))) return IOS_HOME;
+  if (result.why === "ios_home" ||
+    (tab && (result.why === "blocked" || result.why === "no_answer" || result.why === "not_started") && iosHomeScreen(win))) return IOS_HOME;
   if (result.why === "blocked") {
     return tab ? "The browser blocked the new tab. Allow pop-ups for the portal, then try again." : "The takeoff app could not open on this page. Reload the page and try again.";
   }
@@ -335,5 +438,7 @@ export function handoffProblem(result, win) {
   }
   if (result.why === "paused") return "The download was paused, so the plan did not open. Tap Open to carry on.";
   if (result.why === "busy") return "The takeoff app is open with changes that are not saved: save or close it first, then open this plan.";
+  if (result.why === "old_app") return OLD_APP;
+  if (result.why === "not_started") return NOT_STARTED;
   return (result.error && result.error.message) || "The plan could not be handed to the takeoff app.";
 }

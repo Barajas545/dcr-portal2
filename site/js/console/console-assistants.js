@@ -37,7 +37,7 @@
   var KINDS = [["event", "Event", "On their calendar, with a reminder before it."],
     ["reminder", "Reminder", "A push to their phone at the time — once."],
     ["todo", "To-do", "On their list until they tick it — no push."]];
-  var PLACEHOLDERS = { event: "e.g. Truss delivery at A068 — be on site", reminder: "e.g. Call the lumber yard about Friday",
+  var PLACEHOLDERS = { event: "e.g. Truss delivery at A568 — be on site", reminder: "e.g. Call the lumber yard about Friday",
     todo: "e.g. Sign the new safety sheet" };
   var REMIND = [[0, "At the start"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "1 hour before"],
     [120, "2 hours before"], [240, "4 hours before"], [1440, "A day before"]];
@@ -492,7 +492,7 @@
       "</select></div>" +
       '<div class="c-field" id="casItDueRow"' + (k === "todo" ? "" : " hidden") + '><label class="c-check"><input type="checkbox" id="casItHasDue" data-cas="has-due" /> Due</label>' +
       '<input type="date" id="casItDue" value="' + day + '" disabled aria-label="Due day" /></div>' +
-      '<div class="c-field"><label class="c-label" for="casItLoc">Where</label><input type="text" id="casItLoc" maxlength="120" autocomplete="off" placeholder="e.g. A068 — 1234 El Camino Real" /></div>' +
+      '<div class="c-field"><label class="c-label" for="casItLoc">Where</label><input type="text" id="casItLoc" maxlength="120" autocomplete="off" placeholder="e.g. A568 — 0000 El Camino Real" /></div>' +
       '<div class="c-field"><label class="c-label" for="casItNotes">Notes</label><textarea id="casItNotes" rows="3" maxlength="500" placeholder="Anything they should know (optional)"></textarea></div>' +
       '<p class="cas-err" id="casItErr" role="alert"></p>' +
       '<div class="cas-ft"><button type="button" class="c-btn ghost" data-cas="item-cancel">Cancel</button>' +
@@ -598,7 +598,7 @@
         "them about work: their role, the job they run, how they like answers. No phone numbers, pay or anything private.",
       okText: "Save the note",
       fields: [{ name: "text", type: "textarea", rows: 4, value: text || "",
-        placeholder: "e.g. Foreman at A068 — give him the crew's open tasks there first" }],
+        placeholder: "e.g. Foreman at A568 — give him the crew's open tasks there first" }],
       validate: function (v) {
         var t = String(v.text || "").replace(/\s+/g, " ").trim();
         if (!t) return "Write the note first.";
@@ -715,7 +715,7 @@
           "</li>";
       }).join("") : '<li class="cas-note">(Nothing asked yet.)</li>') + "</ol>" +
       '<form id="casAskForm"><div class="c-field"><label class="c-label" for="casAskText">Their question</label>' +
-      '<textarea id="casAskText" rows="3" maxlength="2000" placeholder="e.g. What do I have tomorrow?  ·  Remind me at 3 pm to call the lumber yard  ·  How is A068 going?"></textarea></div>' +
+      '<textarea id="casAskText" rows="3" maxlength="2000" placeholder="e.g. What do I have tomorrow?  ·  Remind me at 3 pm to call the lumber yard  ·  How is A568 going?"></textarea></div>' +
       '<div class="cas-ft"><span class="grow" id="casAskNote">' + (ai.ok ? "" : esc("The assistant needs Claude for this (" + (ai.words || "") + ").")) + "</span>" +
       '<button type="submit" class="c-btn" id="casAskBtn"' + need("assistants.ask_as") + (ai.ok && !pending ? "" : " disabled") + ">Ask as " + esc(fn) +
       "</button></div></form></div>";

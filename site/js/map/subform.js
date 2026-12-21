@@ -47,7 +47,7 @@ export function checkFile(file) {
   return { ok: true, type, size: file.size, label: (file.name || "document") + " · " + fmtSize(file.size) };
 }
 
-/** How a found job reads in the list: "A041 — Deck rebuild" over "12 Cedar Ln, Pine Hollow". */
+/** How a found job reads in the list: "A541 — Deck rebuild" over "0000 Cedar Ln, Pine Hollow". */
 export function hitLines(p) {
   return {
     title: [p && p.number, p && p.name].filter(Boolean).join(" — "),

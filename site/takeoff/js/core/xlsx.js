@@ -97,13 +97,21 @@ function zip(files) {
 
 // ── XML ───────────────────────────────────────────────────────────────────
 
-function esc(s) {
+/** Excel refuses a file containing a character XML 1.0 does not allow: the control characters, U+FFFE and U+FFFF,
+ *  and half of a surrogate pair. Each is stripped rather than writing a workbook that will not open (a whole pair, a
+ *  character past U+FFFF, is kept). One pass, no look-behind (Portal 2's v37 review SEC37-L1: a work area's name
+ *  reaches docProps/core.xml). */
+function xmlSafe(s) {
   return String(s ?? '')
+    .replace(/[\ud800-\udbff][\udc00-\udfff]|[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/g, m => (m.length === 2 ? m : ''));
+}
+
+function esc(s) {
+  // the characters XML 1.0 refuses left out (xmlSafe), here too: a number format or a sheet name never reaches the
+  // file with one either
+  return xmlSafe(String(s ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    // Excel refuses a file containing control characters. Strip them rather
-    // than writing a workbook that will not open.
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+    .replace(/"/g, '&quot;'));
 }
 
 function colName(n) {

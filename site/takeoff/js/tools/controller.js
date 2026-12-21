@@ -2769,20 +2769,26 @@ export class ToolController extends EventTarget {
    * the selection (said). Returns whether a shape was half traced, so the
    * app can say it was put down. (desktop drop_transient_for_work_area)
    *
-   * `goingIn`: going INTO an area with Count up and the Item box showing the
-   * armed count's own name (the one the tool put there), the box is emptied
-   * too, so the next tap asks for the item's form. Kept, the name made his
-   * first tap inside a count with no form and no price ($0). The desktop
-   * means the same (enter_work_area's box.clear_name()), but asks after the
-   * count is forgotten, so in 3.11 its clear never runs: the iPad departs
-   * from 3.11 here on purpose (the estimator's decision of 2026-12-09; the
-   * desktop gets the same fix in 3.12). Leaving keeps the box, as there.
+   * Going in OR out with Count up and the Item box showing the armed
+   * count's own name (the one the tool put there), the box is emptied too,
+   * so the next tap asks for the item's form. Kept, the name made his next
+   * tap -- inside, or out on the sheet -- a count with no form and no price
+   * ($0). Read before the count is forgotten below: read after, countNamed
+   * is '' and the box keeps the name. A name he typed is his and stays.
+   * (desktop 3.12: enter_work_area and leave_work_area both read
+   * _box_is_tools before the drop, then box.clear_name(); the estimator's
+   * decision of 2026-12-09)
+   *
+   * `opts` ({ goingIn }) is taken and not read: js/main.js still passes
+   * goingIn: true on the way in, so a page an older worker served with v37's
+   * copy of this module (which empties the box only when told goingIn)
+   * still empties it going in.
    */
-  dropTransientForWorkArea({ goingIn = false } = {}) {
+  dropTransientForWorkArea(opts = {}) {
     const had = this.current.length > 0 || !!this.markup.drawing
       || !!(this.markup.stroke && this.markup.stroke.length);
     const shown = String(this.options.pendingName || '').trim();
-    const boxIsCount = goingIn && this.mode === 'count' && !!shown
+    const boxIsCount = this.mode === 'count' && !!shown
       && shown === String(this.countNamed || '').trim();
     this.cancel();
     this.forgetArmedCount();

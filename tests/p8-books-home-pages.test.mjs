@@ -111,7 +111,7 @@ test("Ask to approve: the usual approver ticked, a channel with nothing on file 
   const e = await freshEngine();
   const me = await as(e, "accountant");
   const d = await homeRepo.loadHome(me);
-  const bills = d.waiting.filter((b) => b.projectNumber === "A303");
+  const bills = d.waiting.filter((b) => b.projectNumber === "A803");
   assert.equal(bills.length, 2, "two bills waiting on the made-up kitchen job");
   // the approver with no phone on file: Text is off for them
   const drew = e.rows.profiles.find((p) => p.full_name === "Drew Approver");
@@ -123,7 +123,7 @@ test("Ask to approve: the usual approver ticked, a channel with nothing on file 
   const names = s.querySelectorAll(".bh-ap .nm span").map((n) => n.textContent);
   assert.equal(names[0], "Avery Admin");
   assert.ok(s.querySelector('[data-pick="0"]').checked, "the usual approver of the job is ticked");
-  assert.match(s.querySelector('[data-ap="0"]').textContent, /Usual for A303/);
+  assert.match(s.querySelector('[data-ap="0"]').textContent, /Usual for A803/);
   assert.ok(!s.querySelector('[data-pick="1"]').checked, "not usual: not ticked");
   const sms1 = s.querySelector('input[name="bhCh1"][value="sms"]');
   assert.ok(sms1.disabled && /no mobile number on file/.test(s.querySelector('[data-ap="1"]').textContent), "no phone: Text is off and says why");
@@ -284,7 +284,7 @@ test("Ask to approve: the boxes show the template as stored NOW (never the page'
   const e = await freshEngine();
   const me = await as(e, "accountant");
   const d = await homeRepo.loadHome(me);       // the page's copy of the templates
-  const bills = d.waiting.filter((b) => b.projectNumber === "A303");
+  const bills = d.waiting.filter((b) => b.projectNumber === "A803");
   const admin = await person("admin");
   const save = (subject) => {
     const row = e.rows.message_templates.find((x) => x.key === "approval_request" && x.channel === "email");
@@ -317,7 +317,7 @@ test("Ask to approve says when the reminder PC is not taking e-mails - read when
   const e = await freshEngine();
   const me = await as(e, "accountant");
   const d = await homeRepo.loadHome(me);
-  const bill = d.waiting.find((b) => b.projectNumber === "A303");
+  const bill = d.waiting.find((b) => b.projectNumber === "A803");
   const dev = e.exts.find((x) => x.name === "p8-books").__dev;
   for (const [pc, want] of [[{ notTaking: true }, /isn't sending e-mails right now/], [{ paused: true }, /is paused/], [{ seenMinutesAgo: 240 }, /last heard from 4 hours ago/]]) {
     dev.pcStatus(pc);

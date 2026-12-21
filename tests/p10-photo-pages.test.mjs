@@ -75,7 +75,7 @@ test("shoots.js: reads only through repo/photo.js (never a table write), the gat
 
 test("the service worker (v6 brought the shoot schedule; v7 and v8 the photo files; v9 the job's place and the files icon; v10 adding, removing and bringing back shoots): the page, its styles and rules are kept for a cold start", () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v10";$/m);
+  assert.match(sw, /^const CACHE = "dcr-portal2-v11";$/m);
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["shoots.html", "css/shoots.css", "js/pages/shoots.js", "js/repo/photo.js", "js/map/photo.js", "js/map/shoots.js", "js/shoot-pictures.js"]) assert.ok(shell.includes(f), f);
   assert.match(sw, /v6 \(the shoot schedule/);

@@ -10,10 +10,11 @@
 
    - Search as a field person and as an admin (decision 2: the same buttons): A267 gets 📐 beside its result (never
      inside its link), opening takeoff-web at #plans=A267 in a new tab (rel noopener), its accessible name and the count
-     in its title (the admin's names the Plans Library's menu of files it opens: the people who see prices); among the A02… results A024 and A024-B each get theirs (apart), A021 none; one plans_for call a search;
-   - the project page's header: "📐 Plans ↗" on A267 (every tab), none on A001; the Takeoffs tab keeps its own link;
-   - the home page's Floor Plans card for an admin, a manager with prices and an accountant (prices), never for a manager
-     without prices, a lead, a field person or a view-only person; a new tab at takeoff-web's #plans;
+     in its title (both name the Plans Library's menu of files it opens: everyone signed in, the owner's D1 of
+     2026-12-19); among the A52… results A524 and A524-B each get theirs (apart), A521 none; one plans_for call a search;
+   - the project page's header: "📐 Plans ↗" on A267 (every tab), none on A501; the Takeoffs tab keeps its own link;
+   - the home page's Floor Plans card for everyone signed in (D1): an admin, a manager with prices and without, an
+     accountant, a lead, a field person and a view-only person; a new tab at takeoff-web's #plans;
    - the takeoff folder not set up (the demo's switch, localStorage "dcr2-demo-takeoff" = "off"): no button anywhere,
      nothing said, the page as before;
    - a tablet (an iPad that calls itself a Mac, with touch; owner decisions Q1-Q4, 2026-11-04; contract C2/C3) with the
@@ -44,7 +45,7 @@
      opening's refusal (contract addendum 3 D7) promises nothing, and the plan reopened - the first opening's save by then -
      offers its work back as an earlier version's. (x) the repair round's walks (contract addendum 3): the broker's switch
      (the demo's localStorage "dcr2-demo-plan-save") off - no Save to OneDrive offered, the app's Save goes to the share
-     sheet - and "only:A267" - offered on A267's plans only, never on A024's; OneDrive ignoring the deferral with an office
+     sheet - and "only:A267" - offered on A267's plans only, never on A524's; OneDrive ignoring the deferral with an office
      save during the upload - the office save stays the plan, the work arrives as a copy with the copy words (the broker
      told landed, the crossing put back); the PUT commit refused - the POST commits it, verified; both refused - a copy in
      neutral words, and the app is never told the office saved. (xi) the final check's walks (contract addendum 4): a save
@@ -70,8 +71,10 @@
      the broker's proof - the replace it was, verified. (v) A person with prices but without
      "Can upload to OneDrive" (the accountant): the app opens without canSave and its Save goes to the share sheet (a
      stand-in: headless Chrome has none, and the frame is given Safari's lack of file pickers), nothing handed to the
-     portal or sent. (vi) A tablet without prices: 📐 says "Plans are for the people who see prices", and nothing is
-     asked of the broker;
+     portal or sent. (vi) IM step 5 (the owner's D1, D4 of 2026-12-19): a tablet without prices or the upload switch (a
+     field person) and a view-only person: 📐 opens the menu (no refusal), Open shows the plan in the real app with the
+     File and WITHOUT canSave, and the posted ptt-open is exactly the hand-over takeoff-web v38 knows (no prices,
+     keepOnly or features key);
    - phone (375 px) and desktop, light and dark: never sideways; no Content-Security-Policy violation and no console
      error on any page (the frame's page included).
    Screenshots (--shots all): plans_<what>_<light|dark>_<desktop|phone>.png into --out.
@@ -81,13 +84,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startServer } from "./devserve.mjs";
 import { launch, newPage, sleep } from "./cdp.mjs";
+import { PLANS_CLOSED } from "../site/js/map/plans.js";
 
 const args = process.argv.slice(2);
 const arg = (name, dflt) => { const i = args.indexOf(name); return i === -1 ? dflt : args[i + 1]; };
 const OUT = resolve(arg("--out", join(tmpdir(), "dcr2-e2e-p7-plans")));
 const SHOTS = arg("--shots", "all");
 const HOME = "https://barajas545.github.io/takeoff-web/index.html#plans";
-const CARD = { admin: true, manager: false, manager_prices: true, accountant: true, lead: false, field: false, viewer: false };
+/** the Floor Plans card: everyone signed in (D1) */
+const CARD = { admin: true, manager: true, manager_prices: true, accountant: true, lead: true, field: true, viewer: true };
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
@@ -161,8 +166,8 @@ async function main() {
     await A.goto(base + "/manifest.json", 50);
     await A.eval("localStorage.clear(); sessionStorage.clear(); indexedDB.deleteDatabase('dcr2-demo-objects'); indexedDB.deleteDatabase('dcr2Uploads'); true");
     await signIn(A, "admin", "dashboard.html");
-    J = await db(A, "({ sandbox: R.projects.find(p => p.number === 'A267').id, a001: R.projects.find(p => p.number === 'A001').id })");
-    check("demo: the sandbox A267 and A001 are there", J.sandbox && J.a001, JSON.stringify(J));
+    J = await db(A, "({ sandbox: R.projects.find(p => p.number === 'A267').id, a501: R.projects.find(p => p.number === 'A501').id })");
+    check("demo: the sandbox A267 and A501 are there", J.sandbox && J.a501, JSON.stringify(J));
 
     /* ── 1. Search: a field person and an admin see the same buttons ──────── */
     for (const key of ["field", "admin"]) {
@@ -176,17 +181,17 @@ async function main() {
         check(key + ": A267's button - takeoff-web at #plans=A267 in a new tab, its name, the count in its title, beside the link",
           a267 && a267.btn && a267.btn.href === "https://barajas545.github.io/takeoff-web/index.html#plans=A267" && a267.btn.target === "_blank" &&
           a267.btn.rel === "noopener" && /^3 takeoff files for A267/.test(a267.btn.title) &&
-          a267.btn.label === (key === "admin" ? "Plans for A267 — open or save the plan files" : "Plans for A267 — open in the takeoff app") &&
+          a267.btn.label === "Plans for A267 — open or save the plan files" &&
           !a267.inLink && /📐/.test(a267.btn.text), JSON.stringify(rows));
         await countCalls(p);
-        await p.eval("(() => { const b = document.getElementById('seInput'); b.value = 'A02'; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-        await p.until("Array.from(document.querySelectorAll('#seResults .se-proj .se-title')).some(t => /^A024-B\\b/.test(t.textContent))", 10000);
+        await p.eval("(() => { const b = document.getElementById('seInput'); b.value = 'A52'; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+        await p.until("Array.from(document.querySelectorAll('#seResults .se-proj .se-title')).some(t => /^A524-B\\b/.test(t.textContent))", 10000);
         await sleep(900);
         const two = await searchRows(p);
         const by = (n) => two.find((r) => new RegExp("^" + n + " ").test(r.title));
-        check(key + ": A024 and A024-B each get theirs (a suffix number's folder apart), A021 none",
-          by("A024") && by("A024").btn && /^1 takeoff file for A024 /.test(by("A024").btn.title) && by("A024-B") && by("A024-B").btn &&
-          /#plans=A024-B$/.test(by("A024-B").btn.href) && /^2 takeoff files/.test(by("A024-B").btn.title) && by("A021") && !by("A021").btn,
+        check(key + ": A524 and A524-B each get theirs (a suffix number's folder apart), A521 none",
+          by("A524") && by("A524").btn && /^1 takeoff file for A524 /.test(by("A524").btn.title) && by("A524-B") && by("A524-B").btn &&
+          /#plans=A524-B$/.test(by("A524-B").btn.href) && /^2 takeoff files/.test(by("A524-B").btn.title) && by("A521") && !by("A521").btn,
           JSON.stringify(two.map((r) => [r.title.slice(0, 8), r.btn && r.btn.title.slice(0, 22)])));
         check(key + ": one plans_for call for the search", (await p.eval("window.__plans")) === 1, await p.eval("window.__plans"));
         if (key === "field" && SHOTS !== "none") { await shoot(p, "search", "desktop", false); await shoot(p, "search", "phone", false); await shoot(p, "search", "phone", true); }
@@ -201,14 +206,14 @@ async function main() {
 
     /* ── 2. the project page's header ───────────────────────────────────── */
     const P = await newPage(cdp, "project-field", OUT); pages.push(P);
-    await attempt("field: the project header's 📐 Plans on A267 (every tab), none on A001; the Takeoffs tab keeps its link", async () => {
+    await attempt("field: the project header's 📐 Plans on A267 (every tab), none on A501; the Takeoffs tab keeps its link", async () => {
       await P.size(1440, 900, false);
       await signIn(P, "field", "dashboard.html");
       await P.goto(base + "/project.html?id=" + J.sandbox, 400);
       await P.until("!!document.querySelector('#pjPlans:not([hidden]) a')", 10000);
       const btn = await P.eval("(() => { const a = document.querySelector('#pjPlans a'); return { href: a.href, target: a.target, rel: a.rel, text: a.textContent, label: a.getAttribute('aria-label'), cls: a.className }; })()");
       check("field: A267's header button", btn.href === "https://barajas545.github.io/takeoff-web/index.html#plans=A267" && btn.target === "_blank" &&
-        btn.rel === "noopener" && /📐 Plans ↗/.test(btn.text) && btn.label === "Plans for A267 — open in the takeoff app" && btn.cls === "pj-btn", JSON.stringify(btn));
+        btn.rel === "noopener" && /📐 Plans ↗/.test(btn.text) && btn.label === "Plans for A267 — open or save the plan files" && btn.cls === "pj-btn", JSON.stringify(btn));
       await P.eval("document.querySelector('.pj-tab[data-tab=\"takeoffs\"]').click(); true");
       await P.until("/Plans Archive \\(takeoff-web\\)/.test((document.getElementById('tkoBar') || {}).innerText || '')", 8000);
       check("field: on the Takeoffs tab the header button is still there, and the tab's own link too",
@@ -218,10 +223,10 @@ async function main() {
       await sleep(400);
       check("field: the project header never scrolls sideways at 375 px", (await sideways(P)) <= 0);
       await P.size(1440, 900, false);
-      await P.goto(base + "/project.html?id=" + J.a001, 400);
-      await P.until("/A001/.test(document.getElementById('pjTitle').textContent)", 8000);
+      await P.goto(base + "/project.html?id=" + J.a501, 400);
+      await P.until("/A501/.test(document.getElementById('pjTitle').textContent)", 8000);
       await sleep(1200);
-      check("field: no button on A001 (no takeoff folder)", await P.eval("document.getElementById('pjPlans').hidden && !document.querySelector('#pjPlans a')"));
+      check("field: no button on A501 (no takeoff folder)", await P.eval("document.getElementById('pjPlans').hidden && !document.querySelector('#pjPlans a')"));
     }, P);
 
     /* ── 3. the home page's Floor Plans card per role ──────────────────── */
@@ -551,6 +556,10 @@ async function main() {
     const hearSaves = (p) => p.eval("(() => { if (window.__hearing) return true; window.__hearing = true; window.__saveFiles = window.__saveFiles || [];" +
       " window.addEventListener('message', (e) => { const f = document.getElementById('ptfFrame'); if (f && e.source === f.contentWindow && e.data && e.data.type === 'ptt-save') window.__saveFiles.push(e.data.file); }); return true; })()");
     const APP_READY = "(() => { try { const t = " + APP + ".TakeoffApp; return !!(t && t.app.portal && t.app.project.pageCount === 2); } catch (e) { return false; } })()";
+    /** no download of the page's own running: no download lock held (js/plan-library.js LOCK + the plan's key, taken
+        before a download asks the broker for its link and let go when it ends - a page gone lets go of its locks) */
+    const DL_QUIET = "(async () => { if (!(navigator.locks && navigator.locks.query)) return false;" +
+      " return !(await navigator.locks.query()).held.some((l) => /^dcr2-plan-dl:/.test(l.name)); })()";
     const DRAFT_ASKED = "(() => { try { const h = " + APP + ".document.querySelector('.dlg-head'); return !!h && h.textContent === 'Unsaved work found'; } catch (e) { return false; } })()";
     /** the plan `id` opened from the project page's 📐 menu (opened afresh) in the frame; the app's news and status watched.
         `ready`: what to wait for (the app with the plan, by default) */
@@ -836,7 +845,7 @@ async function main() {
     answerDialogs(TS);
     // the frame as Safari on an iPad has it: no File System Access (the share sheet takes a Save the portal is not offered)
     await TS.call("Page.addScriptToEvaluateOnNewDocument", { source: NOPICKERS });
-    await attempt("a tablet, the broker's switch (x, D1): off - no Save to OneDrive offered, the app's Save goes to the share sheet; only:A267 - offered on A267's plans, never on A024's", async () => {
+    await attempt("a tablet, the broker's switch (x, D1): off - no Save to OneDrive offered, the app's Save goes to the share sheet; only:A267 - offered on A267's plans, never on A524's", async () => {
       await TS.call("Emulation.setUserAgentOverride", { userAgent: TABLET_UA, platform: "MacIntel" });
       await TS.size(1024, 768, true);
       await signIn(TS, "admin", "dashboard.html");
@@ -876,15 +885,15 @@ async function main() {
         const onA = await canSave(TS);
         const recOn = (await records(TS)).find((r) => r.itemId === fx.id);
         await closeFrame(TS);
-        // ...never on another project's (A024's plan, a made-up real one)
-        const a024 = await db(TS, "R.projects.find(p => p.number === 'A024').id");
-        await TS.goto(base + "/project.html?id=" + a024, 400);
+        // ...never on another project's (A524's plan, a made-up real one)
+        const a524 = await db(TS, "R.projects.find(p => p.number === 'A524').id");
+        await TS.goto(base + "/project.html?id=" + a524, 400);
         await TS.until("!!document.querySelector('#pjPlans:not([hidden]) a[data-plan-menu]')", 10000);
-        const fy = await putFixture(TS, "A024", "A024 Framing - only:A267 (e2e, made up)");
+        const fy = await putFixture(TS, "A524", "A524 Framing - only:A267 (e2e, made up)");
         await openPlanNoDraft(TS, fy.id);
         const onB = await canSave(TS);
         const recB = (await records(TS)).find((r) => r.itemId === fy.id);
-        check("tablet (x, D1): only:A267 - the Save to OneDrive is offered on A267's plan (canSave), never on A024's",
+        check("tablet (x, D1): only:A267 - the Save to OneDrive is offered on A267's plan (canSave), never on A524's",
           onA.canSave === true && !!recOn && recOn.saveBack === true && onB.kind === "file" && onB.canSave === false && !!recB && recB.saveBack === false,
           JSON.stringify({ onA, onB, a: recOn && recOn.saveBack, b: recB && recB.saveBack }));
         await closeFrame(TS);
@@ -1115,10 +1124,10 @@ async function main() {
         const w1Want = await planWordOf(T, "A267", fh1);
         await editApp(T, "Made-up client (e2e, lot A267's own work)");
         await closeFrame(T);
-        const a024 = await db(T, "R.projects.find(p => p.number === 'A024').id");
-        await T.goto(base + "/project.html?id=" + a024, 400);
+        const a524 = await db(T, "R.projects.find(p => p.number === 'A524').id");
+        await T.goto(base + "/project.html?id=" + a524, 400);
         await T.until("!!document.querySelector('#pjPlans:not([hidden]) a[data-plan-menu]')", 10000);
-        const fh2 = await houseIn("A024", b64h);
+        const fh2 = await houseIn("A524", b64h);
         const sameBytes = await T.eval("(async () => { const u = new Uint8Array(await " + OD + ".planBlobOf(" + JSON.stringify((fh2 && fh2.id) || "") + ").arrayBuffer());" +
           " const v = Uint8Array.from(atob(" + JSON.stringify(b64h) + "), (c) => c.charCodeAt(0)); return u.length === v.length && u.every((x, i) => x === v[i]); })()");
         await hearSaves(T);
@@ -1126,9 +1135,9 @@ async function main() {
         await sleep(2500);
         const asked2 = await T.eval(DRAFT_ASKED);
         const w2 = await appPlan(T);
-        const w2Want = await planWordOf(T, "A024", fh2);
+        const w2Want = await planWordOf(T, "A524", fh2);
         const size2 = await T.eval(APP + ".TakeoffApp.app.fileSize");
-        await editApp(T, "Made-up client (e2e, lot A024's own work)");
+        await editApp(T, "Made-up client (e2e, lot A524's own work)");
         await closeFrame(T);
         const draftsD = await T.eval(DRAFTS + "()");
         const k1 = HOUSE + "|" + fh1.size + "|@" + who + "|#" + w1, k2 = HOUSE + "|" + (fh2 && fh2.size) + "|@" + who + "|#" + w2;
@@ -1136,9 +1145,9 @@ async function main() {
           !!h1 && !!fh2 && fh2.name === HOUSE && fh2.id !== fh1.id && sameBytes === true && fh1.size === fh2.size && size2 === fh2.size && /^[A-Za-z0-9_-]{12}$/.test(w1 || "") &&
           w1 === w1Want && w2 === w2Want && w1 !== w2 && asked2 === false, JSON.stringify({ h1, fh1, fh2, sameBytes, w1, w1Want, w2, w2Want, asked2, size2 }));
         check("tablet (xi-d): ...each lot's unsaved work kept as a draft of its own (the key '<name>|<size>|@<who>|#<plan>'), side by side",
-          draftsD.some((d) => d.key === k1 && d.client === "Made-up client (e2e, lot A267's own work)") && draftsD.some((d) => d.key === k2 && d.client === "Made-up client (e2e, lot A024's own work)"),
+          draftsD.some((d) => d.key === k1 && d.client === "Made-up client (e2e, lot A267's own work)") && draftsD.some((d) => d.key === k2 && d.client === "Made-up client (e2e, lot A524's own work)"),
           JSON.stringify({ k1, k2, draftsD }));
-        // A267's lot reopened: its own work offered and restored (A024's stays A024's)
+        // A267's lot reopened: its own work offered and restored (A524's stays A524's)
         await openReal(T);
         await houseIn("A267", b64h);
         await openPlan(T, fh1.id, "(" + DRAFT_ASKED + " || " + APP_READY + ")");
@@ -1150,8 +1159,8 @@ async function main() {
         await sleep(600);
         const back = await T.eval(APP + ".TakeoffApp.app.project.metadata.client_name");
         const draftsD2 = await T.eval(DRAFTS + "()");
-        check("tablet (xi-d): A267's lot reopened offers its own work back, and restored it is A267's - A024's draft untouched",
-          offerD === "Unsaved work found" && back === "Made-up client (e2e, lot A267's own work)" && draftsD2.some((d) => d.key === k2 && d.client === "Made-up client (e2e, lot A024's own work)"),
+        check("tablet (xi-d): A267's lot reopened offers its own work back, and restored it is A267's - A524's draft untouched",
+          offerD === "Unsaved work found" && back === "Made-up client (e2e, lot A267's own work)" && draftsD2.some((d) => d.key === k2 && d.client === "Made-up client (e2e, lot A524's own work)"),
           JSON.stringify({ offerD, back, draftsD2 }));
         await closeFrame(T);
       } finally {
@@ -1342,6 +1351,8 @@ async function main() {
         await T.eval(OD + ".duringUpload(" + JSON.stringify(fb.full) + ", 'office'); " + OD + ".logLines(true); window.__ops = []; window.__opsSeen = []; true");
         await saveClick();
         await T.until("window.__opsSeen.some(x => x.op === 'plan_save_commit' && x.data && x.data.error === 'onedrive_not_authorized' && x.data.why === 'checking')", 60000);
+        // (the bar says it a moment after the answer: waited for, never read before it - BOOT-1 review appendix #5)
+        await T.until("(document.getElementById('ptfSay') || {}).textContent === " + JSON.stringify(CHECKING), 15000).catch(() => null);
         const barB0 = await bar();
         const rowB0 = await rowOf(T, fb.id);
         await T.eval(OD + ".passTime(31 * 60 * 1000); true");
@@ -1539,7 +1550,7 @@ async function main() {
       await TA.call("Emulation.setUserAgentOverride", { userAgent: TABLET_UA, platform: "MacIntel" });
       await TA.size(1024, 768, true);
       await signIn(TA, "accountant", "dashboard.html");
-      const me = await TA.eval("(async () => { const sb = await import('/js/sb.js'); const P = await import('/js/map/plans.js'); const p = await sb.me(); return { prices: P.planFilesFor(p), save: P.saveBackFor(p) }; })()").catch((e) => ({ error: e.message }));
+      const me = await TA.eval("(async () => { const sb = await import('/js/sb.js'); const P = await import('/js/map/plans.js'); const p = await sb.me(); return { files: P.planFilesFor(p), save: P.saveBackFor(p) }; })()").catch((e) => ({ error: e.message }));
       await openReal(TA);
       const fx = await putFixture(TA, "A267", "A267 made-up plan (e2e, accountant)");
       await TA.eval("document.querySelector('#pjPlans a[data-plan-menu]').click(); true");
@@ -1550,7 +1561,7 @@ async function main() {
       await TA.until("(() => { try { const t = " + APP + ".TakeoffApp; return !!(t && t.app.portal && t.app.project.pageCount === 2); } catch (e) { return false; } })()", 30000);
       const app = await TA.eval("(() => { const t = " + APP + ".TakeoffApp; return { canSave: t.app.portal.canSave, kind: t.app.portal.kind }; })()");
       check("tablet, no upload switch (v): the real app got the plan as a file WITHOUT canSave", app.kind === "file" && app.canSave === false &&
-        (!me || me.error || (me.prices === true && me.save === false)), JSON.stringify({ app, me }));
+        (!me || me.error || (me.files === true && me.save === false)), JSON.stringify({ app, me }));
       // the share sheet stands in for the device's own (headless Chrome has none): what the app hands it is noted
       await TA.eval("(() => { const w = " + APP + "; w.__shared = []; w.navigator.canShare = () => true; w.navigator.share = (d) => { w.__shared.push((d.files || []).map(f => ({ name: f.name, size: f.size })));" +
         " return Promise.resolve(); }; const p = w.TakeoffApp.app.project; p.transact('e2e: an edit', () => { p.metadata.client_name = 'Made-up client (no upload)'; }); return true; })()");
@@ -1581,22 +1592,71 @@ async function main() {
       }
       check("tablet, no upload switch: no dialog of the browser's own", !TA.dialogs.length, JSON.stringify(TA.dialogs));
     }, TA);
-    const TF = await newPage(cdp, "tablet-field", OUT); pages.push(TF);
-    await attempt("a tablet without prices: 📐 says 'Plans are for the people who see prices' (no dead end, nothing asked of the broker)", async () => {
-      await TF.call("Emulation.setUserAgentOverride", { userAgent: TABLET_UA, platform: "MacIntel" });
-      await TF.size(1024, 768, true);
-      await signIn(TF, "field", "dashboard.html");
-      await TF.goto(base + "/project.html?id=" + J.sandbox, 400);
-      await TF.until("!!document.querySelector('#pjPlans:not([hidden]) a[data-plan-none]')", 10000);
-      await TF.eval("(() => { const c = DCR2Demo.engine; const inv = c.invoke; window.__lists = 0; c.invoke = function (ctx, name, body) {" +
-        " if (name === 'onedrive' && body && (body.op === 'plans_list' || body.op === 'plan_link')) window.__lists++; return inv.apply(this, arguments); }; return true; })()");
-      await TF.eval("document.querySelector('#pjPlans a[data-plan-none]').click(); true");
-      await TF.until("!!document.querySelector('.pl-sheet .pl-lead')", 5000);
-      const text = await TF.eval("document.querySelector('.pl-sheet').innerText");
-      check("tablet, no prices: the plain sentence, no list, no Plans Archive", /Plans are for the people who see prices/.test(text) && !/Plans Archive|Open/.test(text), text);
-      check("tablet, no prices: no plans_list or plan_link asked", (await TF.eval("window.__lists")) === 0);
-      await TF.eval("document.querySelector('.pl-sheet .pl-x').click(); true");
-    }, TF);
+    /* ── 4d (vi). IM step 5 (the owner's D1, D4 of 2026-12-19): plans for everyone signed in - a field person (no prices,
+       no upload switch) and a view-only person on a tablet: 📐 opens the menu, Open shows the plan in the real app with
+       the File and WITHOUT canSave (their Save stays on the device), and the ptt-open the frame got is exactly v38's;
+       then the Plans Library page itself (D1 names it; review R3-TESTS-1): the plan saved on the tablet is listed with
+       Open - never PLANS_CLOSED or a prices refusal - and its Open shows the plan, still without canSave ── */
+    for (const key of ["field", "viewer"]) {
+      const TF = await newPage(cdp, "tablet-" + key, OUT); pages.push(TF);
+      answerDialogs(TF);
+      // the frame as Safari on an iPad has it (no file pickers), and every ptt-open it gets noted (its keys) from its boot
+      await TF.call("Page.addScriptToEvaluateOnNewDocument", { source: NOPICKERS + " if (location.pathname.indexOf('/takeoff/') === 0) { window.__openKeys = [];" +
+        " window.addEventListener('message', (e) => { if (e.data && e.data.type === 'ptt-open') window.__openKeys.push(Object.keys(e.data).sort()); }, true); }" });
+      await attempt(key + ": a tablet without prices or the upload switch - 📐 opens the menu, Open shows the plan without canSave, ptt-open as v38 knows it", async () => {
+        await TF.call("Emulation.setUserAgentOverride", { userAgent: TABLET_UA, platform: "MacIntel" });
+        await TF.size(1024, 768, true);
+        await signIn(TF, emailOf[key], "dashboard.html");
+        const me = await TF.eval("(async () => { const sb = await import('/js/sb.js'); const P = await import('/js/map/plans.js'); const p = await sb.me(); return { files: P.planFilesFor(p), card: P.plansCardFor(p), save: P.saveBackFor(p) }; })()").catch((e) => ({ error: e.message }));
+        check(key + ": the gates (plans and the card yes, the save back no)", me.files === true && me.card === true && me.save === false, JSON.stringify(me));
+        await openReal(TF);
+        const fx = await putFixture(TF, "A267", "A267 made-up plan (e2e, " + key + ")");
+        await TF.until(DL_QUIET, 20000);                  // (as below: no download begun before the fixture is joined)
+        await TF.eval("document.querySelector('#pjPlans a[data-plan-menu]').click(); true");
+        await TF.until("!!document.querySelector('.pl-sheet [data-pl-act=\"open\"][data-id=" + JSON.stringify(fx.id) + "]')", 10000);
+        const text = await TF.eval("document.querySelector('.pl-sheet').innerText");
+        check(key + ": the menu lists the plan, no refusal and no hidden-prices sentence", !/Plans are for the people who see prices|Plans are not open|Prices are hidden|saves stay/.test(text) && /Open/.test(text), text);
+        await watchOps(TF);
+        await TF.eval("document.querySelector('.pl-sheet [data-pl-act=\"open\"][data-id=" + JSON.stringify(fx.id) + "]').click(); true");
+        await TF.until(APP_READY, 30000);
+        const app = await TF.eval("(() => { const w = " + APP + "; const t = w.TakeoffApp; return { canSave: t.app.portal.canSave, kind: t.app.portal.kind, pages: t.app.project.pageCount, keys: w.__openKeys || null }; })()");
+        const keys = app.keys && app.keys[app.keys.length - 1];
+        check(key + ": the real app shows the plan (its two sheets) as a file WITHOUT canSave", app.kind === "file" && app.canSave === false && app.pages === 2, JSON.stringify(app));
+        check(key + ": the ptt-open it got is v38's hand-over - no canSave, prices, keepOnly or features key", !!keys &&
+          ["nonce", "type", "v"].every((k) => keys.includes(k)) && !["canSave", "prices", "keepOnly", "features"].some((k) => keys.includes(k)), JSON.stringify(app.keys));
+        check(key + ": nothing asked of the save back", (await TF.eval("window.__ops")).every((op) => !/^plan_save_/.test(op)), JSON.stringify(await TF.eval("window.__ops")));
+        await closeFrame(TF);
+        if (SHOTS !== "none" && key === "field") {
+          await TF.call("Page.bringToFront").catch(() => null);
+          const took = await Promise.race([TF.shot("plans_menu_noprices_tablet.png"), sleep(25000).then(() => null)]);
+          if (took) shots.push(took);
+        }
+        // the Plans Library page (review R3-TESTS-1: a prices refusal anywhere in its main() fails here)
+        const OPEN_ROW = "document.querySelector('#libList .lib-row button[data-act=\"open\"][data-id=" + JSON.stringify(fx.id) + "]')";
+        await TF.goto(base + "/plans-library.html", 400);
+        await TF.until("!!" + OPEN_ROW + " || !!document.querySelector('#libList .lib-empty')", 10000);
+        const lib = await TF.eval("(() => { const b = " + OPEN_ROW + "; return { list: document.getElementById('libList').innerText, open: !!b, row: b ? b.closest('.lib-row').innerText : '' }; })()");
+        check(key + ": the Plans Library page lists the plan saved on this tablet, with Open - no refusal and no hidden-prices sentence",
+          lib.open && lib.list.indexOf(PLANS_CLOSED) === -1 && !/Plans are for the people who see prices|Plans are not open|Prices are hidden|saves stay/.test(lib.list), JSON.stringify(lib));
+        // (the demo's OneDrive lives in the page's memory: this page load started it afresh, and the page's own update
+        // check - main() -> L.maybeCheck - takes the demo's own made-up bytes of the plan as its newer version and
+        // downloads them by itself - the real project is put there again, and Open takes it. Open joins a download of
+        // the plan that is already running (js/plan-library.js download(): one per plan) and opens what it fetched, so a
+        // download the page began BEFORE the fixture went in would hand the app those made-up bytes - the e2e flake of
+        // 2026-12-20, this walk racing the page's own check: the fixture first, then nothing of the page's still
+        // downloading, then Open - every download after the fixture fetches the fixture.)
+        await putFixture(TF, "A267", "A267 made-up plan (e2e, " + key + ")");
+        await TF.until(DL_QUIET, 20000);
+        await TF.eval(OPEN_ROW + ".click(); true");
+        await TF.until(APP_READY, 30000);
+        const again = await TF.eval("(() => { const w = " + APP + "; const t = w.TakeoffApp; return { canSave: t.app.portal.canSave, kind: t.app.portal.kind, pages: t.app.project.pageCount, keys: w.__openKeys || null }; })()");
+        const keys2 = again.keys && again.keys[again.keys.length - 1];
+        check(key + ": the Plans Library's Open shows the plan in the real app, WITHOUT canSave - the ptt-open v38's", again.kind === "file" && again.canSave === false && again.pages === 2 &&
+          !!keys2 && ["nonce", "type", "v"].every((k) => keys2.includes(k)) && !["canSave", "prices", "keepOnly", "features"].some((k) => keys2.includes(k)), JSON.stringify(again));
+        await closeFrame(TF);
+        check(key + ": no dialog of the browser's own", !TF.dialogs.length, JSON.stringify(TF.dialogs));
+      }, TF);
+    }
 
     /* ── 5. no security-policy violation, no console error ─────────────── */
     for (const p of pages) {

@@ -108,9 +108,9 @@ async function main() {
     await A.goto(base + "/manifest.json", 50);
     await A.eval("localStorage.clear(); sessionStorage.clear(); indexedDB.deleteDatabase('dcr2-demo-objects'); indexedDB.deleteDatabase('dcr2Uploads'); true");
     await signIn(A, "admin", "dashboard.html");
-    J = await db(A, `({ sandbox: R.projects.find(p => p.number === "A267").id, empty: R.projects.find(p => p.number === "A305").id,
+    J = await db(A, `({ sandbox: R.projects.find(p => p.number === "A267").id, empty: R.projects.find(p => p.number === "A805").id,
       test2: R.projects.find(p => p.number === "A000T2").id, files: R.files.length, maxAct: R.activity.reduce((m, x) => Math.max(m, x.id), 0) })`);
-    check("demo: the sandbox, a project without a OneDrive folder (A305) and the test project A000T2 are there", J.sandbox && J.empty && J.test2, JSON.stringify(J));
+    check("demo: the sandbox, a project without a OneDrive folder (A805) and the test project A000T2 are there", J.sandbox && J.empty && J.test2, JSON.stringify(J));
 
     /* ── 1. every role on the sandbox's Files tab ────────────────────────── */
     for (const key of ["admin", "manager", "manager_prices", "accountant", "lead", "field", "viewer"]) {

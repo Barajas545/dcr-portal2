@@ -176,7 +176,7 @@ export const TOLD_HOWS = Object.freeze([
 
 /* ── rows -> shapes ────────────────────────────────────────────────── */
 
-/** {id -> label} of the projects: "A081 — House Remodeling". */
+/** {id -> label} of the projects: "A581 — House Remodeling". */
 export function projectLabel(p) {
   if (!p) return "";
   return (txt(p.number) + (txt(p.name) ? " — " + txt(p.name) : "")).trim();

@@ -1,6 +1,7 @@
-/* The Plans Library's rules (owner 2026-10-26: the old portal's job, brought to Portal 2): a person who sees prices (an
-   admin, or Sees prices - plan files carry prices) saves a project's .takeoff files on this device from 📐, opens them
-   in the takeoff app with no signal, and a newer version in OneDrive downloads by itself while the portal is open.
+/* The Plans Library's rules (owner 2026-10-26: the old portal's job, brought to Portal 2): a person signed in (everyone
+   but the agents account and a turned-off person, prices shown - IM step 5, the owner's D1 of 2026-12-19; before it, the
+   people who see prices) saves a project's .takeoff files on this device from 📐, opens them in the takeoff app with no
+   signal, and a newer version in OneDrive downloads by itself while the portal is open.
 
    What is decided here, as data (the browser's storage and the downloads are js/plan-library.js; the broker's ops
    plans_list and plan_link are js/repo/onedrive.js):
@@ -42,8 +43,12 @@
    * hashedBase(base, f)        OneDrive's hash of the bytes a save's "sm:" base names (sent against it);
    * saveStateOf / saveText / copyTold / sendBar  what the rows say: Saved on this iPad, Sending 45%, Sent, Saved as a
                                 separate file, Not sent - tap to retry;
-   * purgeText(p, device)       what a purge on lost prices took (the plans, the saves not yet sent, the takeoff app's:
-                                removed, waiting for the app to close, or failed - TAKEOFF_PURGE);
+   * heldSaveWords / heldLandedWords / saveTextFor  the same for a person who no longer holds "Can upload to OneDrive"
+                                (nothing is sent or checked for them: review MR2-1) - "not sent" only for a save that
+                                was not; one that may be, or is, in OneDrive says so (review R3-FLOW-1);
+   * purgeText(p, device)       what a purge took - an account that no longer opens plan files (turned off, the agents
+                                account): the plans, the saves not yet sent, the takeoff app's: removed, waiting for
+                                the app to close, or failed - TAKEOFF_PURGE;
    * sendWaitMs(code, fails)    how long a failed send waits (LONG_WAIT: the broker's switch off, a broker not deployed);
    * refusedTold / saveBackOffWords  the words of a copy OneDrive would not replace, and of a save the switch holds;
    * uncheckedReplace / uncheckedWords  a deferred replace a later page found landed that the broker did not check by
@@ -101,7 +106,7 @@ export function planFileOf(v) {
   return { id: v.id, name: v.name, folder, size, modified, version: v.version };
 }
 
-/** Below the project's own folder: "A068 - 0000 Madeup Rd/Rev 2/Level 1" -> "Rev 2/Level 1"; the folder itself -> "". */
+/** Below the project's own folder: "A568 - 0000 Madeup Rd/Rev 2/Level 1" -> "Rev 2/Level 1"; the folder itself -> "". */
 export function folderLabel(folder) {
   const parts = String(folder || "").split("/").filter(Boolean);
   return parts.slice(1).join("/");
@@ -162,8 +167,9 @@ export function outdated(rec) {
  *   paused       a download stopped part way (a closed window, a dropped connection, or Pause) - it carries on;
  *   stopped      a download that failed for good (no room, not a plan file): rec.dl.error says why;
  *   gone         the file is no longer in OneDrive (the saved copy still opens);
- *   denied       this person may no longer open it (prices taken away, the project hidden): it still opens here,
- *                and is not updated;
+ *   denied       the broker refused it (403: the account turned off, the agents account, or the project hidden
+ *                from this person - never prices: the owner's D1 / D8 of 2026-12-19): it still opens here, and is not
+ *                updated;
  *   outdated     a newer version is in OneDrive (it downloads by itself);
  *   saved        the version OneDrive holds;
  *   missing      nothing on this device yet (the first download never finished).
@@ -194,7 +200,8 @@ export function deviceOpenStep(s) {
 
 /** After a "fetch" that failed (its error's code), with or without a copy here: "online" when there was no room or no
     way to keep it (the newest version, nothing kept - an older copy here would only be a plan OneDrive has moved past);
-    "fail" when this person may not open it (refused: prices taken away; removed meanwhile); otherwise the copy here
+    "fail" when this person may not open it (refused: the account turned off, the agents account, the project hidden -
+    never prices, D1 / D8; removed meanwhile); otherwise the copy here
     ("open": OneDrive busy, the file no longer in OneDrive, a download that stopped), or "fail" without one. */
 export function afterFetch(code, have) {
   if (code === "space" || code === "unsupported") return "online";
@@ -839,6 +846,50 @@ export function saveText(st, device) {
   return "";
 }
 
+/** Why a save waits for a person who may not save plans back (map/plans.js saveBackFor false): they lost "Can upload
+    to OneDrive" since (the owner's D5 of 2026-12-19), or - `off` - map/plans.js PLAN_SAVE_BACK (the release's kill
+    switch) is off, which a switch holder reads too. */
+function heldWhy(off) {
+  return off ? "sending saves to OneDrive is switched off for now" : "you no longer hold Can upload to OneDrive";
+}
+
+/** A save waiting on this device for a person who may not save plans back (map/plans.js saveBackFor false): it is
+    never sent for them, nor offered Send now / Retry (review MR2-1). The row's words in place of "it is sent while the
+    portal is open" or "tap to retry" - for a save nothing of which was sent (kept, a plain failure, the broker's switch
+    off at the session's start). */
+export function heldSaveWords(device, off) {
+  return "Saved on this " + (device || "device") + ", not sent to OneDrive: " + heldWhy(off);
+}
+
+/** The same person's save whose send may have landed (the broker's version check, its answer lost, a send the broker
+    could not settle - the 403 after the switch was removed among them -, a deferred replace waiting for its hash) or
+    did (`reached`: in OneDrive, not checked against office saves): never "not sent" (contract addendum 6 H2) and never
+    "the portal checks it" - nothing settles, checks or sends it for them (js/plan-library.js sendWaiting,
+    openOnDeviceNow, Send now / Retry ask saveBackFor): the office checks the plan's version history (review
+    R3-FLOW-1). */
+export function heldLandedWords(device, reached, off) {
+  const d = device || "device";
+  return (reached ? "This save reached OneDrive, but it was not checked against office saves" : "This save may already be in OneDrive") +
+    " - " + heldWhy(off) + ", so this " + d + " does not check it or send it again: ask the office to check the plan's version history in OneDrive. " +
+    "It stays on this " + d + ".";
+}
+
+/** The failed codes of a send that may have landed or did (saveText's "never 'Not sent'" words): settled by nobody for
+    a person who may not save back - heldLandedWords. save_back_off is not one: the broker answers it at the session's
+    start (handler.ts plan_save_session), before anything goes up. */
+const HELD_LANDED = Object.freeze(["unsettled", "need_hash", "unchecked"]);
+
+/** saveText for the person a row is drawn for: `canSend` false (saveBackFor) - a save that may be, or is, in OneDrive
+    (checking, answer_lost, unsettled, need_hash, unchecked) reads heldLandedWords, any other waiting one (kept, a
+    failure) heldSaveWords; `off`: PLAN_SAVE_BACK is off (heldWhy). Every name as typed (D2). */
+export function saveTextFor(st, device, canSend, off) {
+  if (!st || canSend) return saveText(st, device);
+  if (st.state === "checking") return heldLandedWords(device, false, off);
+  if (st.state === "failed" && HELD_LANDED.includes(st.code)) return heldLandedWords(device, st.code === "unchecked", off);
+  if (st.state === "kept" || st.state === "failed") return heldSaveWords(device, off);
+  return saveText(st, device);
+}
+
 /** What the person is told when the save became a separate file (contract C3, the owner's Q3). */
 export function copyTold(name, device) {
   return "Someone saved this plan in the office after your " + (device || "device") + " got it. Your work was saved as '" + String(name || "") +
@@ -867,7 +918,8 @@ export const TAKEOFF_PURGE = Object.freeze({
 });
 
 /**
- * What the person is told when a purge on lost prices took their things from this device (js/plan-library.js
+ * What the person is told when a purge took their things from this device - an account that may no longer open plans
+ * at all (turned off, the agents account; never lost prices: the owner's D8 of 2026-12-19) - (js/plan-library.js
  * purgeOwner's {plans, unsent, takeoff}; review LW-4): the plans, the saves of theirs not yet in OneDrive that went with
  * them (that work is gone), and what became of what the takeoff app kept here (`takeoff`: "removed" | "waiting" |
  * "failed" - TAKEOFF_PURGE - or false: not purged). "" when nothing went. `device`: map/plans.js deviceWord.
@@ -879,7 +931,8 @@ export function purgeText(p, device) {
   const app = p && Object.prototype.hasOwnProperty.call(TAKEOFF_PURGE, p.takeoff) ? p.takeoff : "";
   if (!n && !app) return "";
   const kept = "what the takeoff app kept on this " + d + " (unsaved work, kept plans) ";
-  const out = ["Your account no longer sees prices, so " + (n
+  // (a purge is a turned-off account's or the agents account's - never lost prices: the owner's D8 of 2026-12-19)
+  const out = ["Your account no longer opens plan files, so " + (n
     ? "the " + n + " plan" + (n === 1 ? "" : "s") + " you had saved on this " + d + (n === 1 ? " was" : " were") + " removed from it."
     : kept + TAKEOFF_PURGE[app] + ".")];
   if (u) out.push((u === 1 ? "1 save of yours that was not in OneDrive yet was" : u + " saves of yours that were not in OneDrive yet were") + " deleted with " + (n === 1 ? "it" : "them") + ".");
