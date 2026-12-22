@@ -343,8 +343,15 @@ export function takenWords(row, fromKey, items = loadUserItems().items) {
     const other = items.some(i => catNorm(i.code) === code) || (_items || []).some(i => catNorm(i.code) === code);
     return other ? `${String(row.code).toUpperCase()} is already taken. Codes have to be unique.` : '';
   }
-  return items.some(i => mergeKey(i) === key)
-    ? `“${row.name}” (${row.unit || 'EA'}) is already one of your items with no code. Give this one a code, or edit that one.`
+  // (...or, for a row whose unit is EA, one of his code-less rows of that name stored as EA or with a blank or no
+  // unit: the import's lookup takes those for one row, so the form does too. A row of his stored with unit 0 or
+  // false is one the import does not reach -- it adds an EA row beside it -- so neither does the form. The row
+  // being edited is not counted against itself.)
+  const name = catNorm(row.name);
+  const eaTwin = i => unitOf(row) === 'EA' && ['ea', ''].includes(catNorm(i.unit));
+  return items.some(i => mergeKey(i) === key
+      || (mergeKey(i) !== fromKey && !catNorm(i.code) && catNorm(i.name) === name && eaTwin(i)))
+    ? `“${row.name}” (${unitOf(row)}) is already one of your items with no code. Give this one a code, or edit that one.`
     : '';
 }
 
@@ -443,14 +450,26 @@ export function importRows(incoming, { fromCsv = false } = {}) {
         // (said only when there WAS a price to leave out)
         leftOut = !!catalogPrice(stored.price);
       } else if (priceless) keepPrice(row, stored);
-      // (a unit that means the same -- EA, blank or missing, 0 or false -- is no change: his own spelling stays, so
-      // the row's key is still the one it is written back at, and no two rows can come to share a key)
+      // (a unit that means the same -- EA, blank or missing, 0 or false -- is no change on a row with no code: his own
+      // spelling stays, so the row's key is still the one it is written back at, and no two rows can come to share a
+      // key. A row with a code is keyed by its code alone, so there a unit he holds as 0, false, null, blank or padded
+      // (" box ") takes the file's written one, trimmed and in capitals: an EA file puts it right -- v39, the Portal's
+      // MAT-L1. A unit he wrote out clean ("BOX", "EA") stays as he wrote it; a file's blank, 0, false, null or padded
+      // " box " never undoes it.)
       if (!moved && 'unit' in it && unitOf(it) === unitOf(stored)) {
-        if ('unit' in stored) row.unit = stored.unit; else delete row.unit;
+        const written = u => typeof u === 'string' && !!u.trim();
+        const clean = u => written(u) && u === u.trim();
+        if (catNorm(stored.code) && !clean(stored.unit) && written(it.unit)) row.unit = it.unit.trim().toUpperCase();
+        else if ('unit' in stored) row.unit = stored.unit; else delete row.unit;
       }
     } else {
       row = { ...(fromCsv ? { code: '', unit: 'EA', price: 0, trade: '', group: '', kind: 'material', dims: [], tags: [] } : {}), ...it };
       if (!('price' in row)) row.price = 0;
+    }
+    // (a row with a code given a padded unit by the file -- new, or another unit -- takes it trimmed and in capitals,
+    // as the same unit above does: so the same file imported again changes nothing. A clean "box" stays as written.)
+    if (catNorm(row.code) && typeof row.unit === 'string' && row.unit === it.unit && row.unit.trim() && row.unit !== row.unit.trim()) {
+      row.unit = row.unit.trim().toUpperCase();
     }
     // (a matched row stays where it was in the list; its key is the stored one)
     const key = stored ? storedKey : mergeKey(row);
@@ -675,6 +694,7 @@ async function editItem(existing, refresh) {
     const code = D.field(form, 'Code', D.input(ex.code || ''),
       'Codes have to be unique. A bundled item saved here becomes your own, and yours overrides it.');
     const unit = D.field(form, 'Unit', D.input(ex.unit || 'EA'));
+    const unitOpened = unit.value;
     const price = D.field(form, 'Price',
       D.input(String(catalogPrice(ex.price) || ''), 'number', { step: '0.01', min: '0' }));
     const priceOpened = price.value;
@@ -715,8 +735,25 @@ async function editItem(existing, refresh) {
               .filter(Boolean).map(Number).filter(n => Number.isFinite(n) && n > 0),
             tags: tags.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
           };
+          // (a code-less row he opened whose Unit box is left as it opened keeps a unit he wrote out ("ea", "Box")
+          // or no unit at all, as the import does; a unit retyped is written as typed, in capitals, so "Box" retyped
+          // "BOX" is BOX. A unit of 0, false, null, blank or with spaces round it is put right, in capitals, as v38's
+          // form did -- unless, the unit meaning the same (EA, blank, none, 0 or false all mean EA; " box " and "box"
+          // mean BOX), that would be refused beside another row of his of that name and his own would not, so a price
+          // edit of one of two rows of one name never runs into the other. A row with a code is keyed by its code, so
+          // there the form writes the unit as typed, as the import puts a 0 right.)
+          const fromKey = existing ? mergeKey(existing) : null;
+          if (existing && !out.code && !catNorm(ex.code) && unitOf(out) === unitOf(ex)) {
+            const kept = { ...out };
+            if ('unit' in ex) kept.unit = ex.unit; else delete kept.unit;
+            const written = typeof ex.unit === 'string' && !!ex.unit.trim() && ex.unit === ex.unit.trim();
+            const left = unit.value === unitOpened;
+            if ((left && (written || !('unit' in ex))) || (takenWords(out, fromKey) && !takenWords(kept, fromKey))) {
+              if ('unit' in kept) out.unit = kept.unit; else delete out.unit;
+            }
+          }
           // a code another row uses is refused and the form stays open (desktop catalog_item_form)
-          const taken = takenWords(out, existing ? mergeKey(existing) : null);
+          const taken = takenWords(out, fromKey);
           if (taken) { await D.alertDialog('Code in use', taken); code.focus(); return; }
           close(out);
         }),
@@ -838,7 +875,8 @@ export function parseCsv(text) {
     if (!name) continue;
     const row = { name };
     if (iCode >= 0) row.code = (c[iCode] || '').trim().toUpperCase();
-    if (iUnit >= 0) row.unit = (c[iUnit] || 'EA').trim().toUpperCase();
+    // (a cell of spaces is EA too, as an empty one is)
+    if (iUnit >= 0) row.unit = (c[iUnit] || '').trim().toUpperCase() || 'EA';
     // (an empty Price cell is no price, as an empty research cell is no key: the stored price stays)
     if (iPrice >= 0 && (c[iPrice] || '').trim()) row.price = catalogPrice(c[iPrice]);
     if (iTrade >= 0) row.trade = (c[iTrade] || '').trim();

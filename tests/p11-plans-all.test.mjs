@@ -5,7 +5,7 @@
 //     (D1), canSaveBack the upload switch, prices or not - never a view-only person, the agents account or a turned-off
 //     person (D5); the role x device x project table through the 📐 button, the home page's cards, the menu's rows and
 //     the Plans Library's open() / openOnline() (the posted ptt-open compared whole);
-//   * the hand-over (site/js/plan-handoff.js) exactly as the vendored takeoff-web v38 knows it (D7): no ptt-open
+//   * the hand-over (site/js/plan-handoff.js) exactly as the vendored takeoff-web v38 / v39 knows it (D7): no ptt-open
 //     carries prices, keepOnly or features, and the no-prices machinery is gone from site/js;
 //   * the Plans Library (site/js/plan-library.js) over the made-up phone of tests/plan-device.mjs: a Save only for the
 //     person who opened the plan (review S5-R3-SD-1), someone else signing in meanwhile (R6-SD-3), a waiting save found
@@ -281,9 +281,9 @@ test("the no-prices machinery is gone (D7): no file under site/js names TAKEOFF_
     "js/pages/plan-buttons.js", "js/pages/plans-library.js"]) {
     assert.ok(!/masked:|"masked"|'masked'/.test(read(f)), f + ": the request key masked");
   }
-  // the vendored copy untouched (D7): 99bffdb (v38) as vendored, no stamp, no features
+  // the vendored copy untouched (D7): 31d2839 (v39) as vendored, no stamp, no features
   const v = JSON.parse(read("takeoff/VERSION.json"));
-  assert.equal(v.commit.slice(0, 7), "99bffdb");
+  assert.equal(v.commit.slice(0, 7), "31d2839");
   assert.ok(!("embeddedCopy" in v) && !("features" in v));
   assert.ok(!existsSync(join(SITE, "takeoff", "js", "core", "copy-kind.js")), "no copy stamp");
   // the service worker's cache name stays dcr-portal2-v11
@@ -1838,7 +1838,7 @@ test("BOOT-1: the vendored copy (and a candidate) - main.js sets window.TakeoffA
     assert.match(boot, /\.id = ['"]oldAppLine['"]/, label + ": in #oldAppLine");
     return true;
   };
-  assert.equal(check(join(SITE, "takeoff"), "site/takeoff"), true, "the vendored 99bffdb (v38) - the first-line mark");
+  assert.equal(check(join(SITE, "takeoff"), "site/takeoff"), true, "the vendored 31d2839 (v39) - the first-line mark");
   // a candidate copy (a folder tools/vendor-takeoff.mjs --out wrote from takeoff-web v38 or later), when one is named
   const cand = process.env.DCR2_TAKEOFF_CANDIDATE;
   if (cand && existsSync(join(cand, "VERSION.json"))) assert.equal(check(cand, "the candidate"), true, "the candidate marks main.js's first line");

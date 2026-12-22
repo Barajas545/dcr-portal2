@@ -842,7 +842,7 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   account, never a turned-off person (`map/plans.js planFilesFor` / `plansCardFor`). Plan names are shown as typed
   everywhere (D2). Copies out are for everyone (D4): with no `canSave` the app's own Save goes to the share sheet or a
   download. Saving back follows "Can upload to OneDrive" (D5; below). The other money pages keep Sees prices / Sees
-  financials as before (D6). `site/takeoff/` is the vendored takeoff-web 99bffdb (v38, the owner's OK of 2026-12-20)
+  financials as before (D6). `site/takeoff/` is the vendored takeoff-web 31d2839 (v39, the owner's OK of 2026-12-21)
   and the hand-over is exactly what it knows (v37's too: takeoff-web's js/core/portal-handoff.js is byte-identical):
   `ptt-open` carries no `prices`, `keepOnly` or `features` (D7). The device's plans are purged only
   for a person who may no longer open plans at all - a turned-off account, the broker's 403 once a fresh read of the
@@ -858,14 +858,14 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   holds that main.js sets `TakeoffApp` at its top level and that its module graph has no top-level await (Node's own
   check, `ERR_REQUIRE_ASYNC_MODULE`, with none of the copy's code run), for `site/takeoff/` and a later candidate copy
   named by `DCR2_TAKEOFF_CANDIDATE` (both must also carry v38's first-line mark and `#oldAppLine`: the vendored
-  99bffdb does). v38's first-line mark (`window.__pttMainStarted`) is not read: main.js sets it and `TakeoffApp` in
+  31d2839 does). v38's first-line mark (`window.__pttMainStarted`) is not read: main.js sets it and `TakeoffApp` in
   one run, and the frame's page shares the portal's event loop, so on a loaded page the mark without `TakeoffApp` is a
   main.js that threw - `not_started` as well, never a slow app (the v38 review's BOOT-1, 2026-12-20).
   `tools/e2e-boot1.mjs --old-app <dir> --not-started <dir> --whole <dir>` shows both on mixed temp copies (made by
-  `tools/vendor-takeoff.mjs --out`: `--old-app` a v38 copy whose `js/ui/reports.js` lacks the export
-  `openReportCenter`; `--not-started` the same with the v37 copy's (af87978) `js/ui-mode-boot.js`; `--whole` a v38
-  copy as vendored - the recipe is in the tool's header), a `main.js` that marks its first line and then throws, and
-  slow pages that are not taken for either.
+  `tools/vendor-takeoff.mjs --out`: `--old-app` a v38-or-later copy (today the vendored 31d2839, v39) whose
+  `js/ui/reports.js` lacks the export `openReportCenter`; `--not-started` the same with the v37 copy's (af87978)
+  `js/ui-mode-boot.js`; `--whole` the copy as vendored - the recipe is in the tool's header), a `main.js` that marks
+  its first line and then throws, and slow pages that are not taken for either.
 
 ## Saving a plan back from a phone or a tablet (owner 2026-11-04, iPad package P4) in short
 
@@ -998,7 +998,7 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   mark) is the broker's answer, so a 504 `{error: "Gateway Timeout"}` waits the broker's longest run like any other.
 - **Limits** (listed under the program's stopping rule, contract addendum 6 H5; DCR Desktop 2's `docs/ONEDRIVE.md` 18c
   lists the broker's):
-  - The takeoff app's own words (takeoff-web 99bffdb, `js/core/save-route.js` portalNewsWords) are a little stronger
+  - The takeoff app's own words (takeoff-web 31d2839, `js/core/save-route.js` portalNewsWords) are a little stronger
     or weaker than what the portal knows in three cases. "checking" says "Your save of <plan> is in OneDrive and is being
     checked against office saves" also while the broker waits for OneDrive's hash of a version that only has the save's
     size. "failed" says "the portal's Plans Library sends it again" also for a failure that waits for the person's

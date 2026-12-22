@@ -12,14 +12,14 @@
    route, each copy served at /takeoff/ (the demo server's TAKEOFF_DIR) in a browser context of its own (its own takeoff
    worker, a first visit):
    - --old-app <dir>: a copy whose boot script has the line and whose files do not link - e.g. a temp copy written by
-     tools/vendor-takeoff.mjs --out from a v38 commit, with "export " taken off "export async function
+     tools/vendor-takeoff.mjs --out from a v38-or-later commit, with "export " taken off "export async function
      openReportCenter" in its js/ui/reports.js (main.js imports it: the copy no longer links, as takeoff-web's
      tests/boot-paint-browser.mjs scene M makes it; not v37's own js/ui/reports.js - v38 links beside every v37 module,
      the v38 review's BOOT-2): OLD_APP on the frame's bar within a few seconds, why old_app, the frame closed, nothing
      shown or posted;
    - --not-started <dir>: the same with js/ui-mode-boot.js the v37 copy's too (no line, main.js never runs):
      NOT_STARTED on the bar a few seconds after the page loaded, why not_started, the frame closed;
-   - --whole <dir>: the v38 copy as vendored: the plan posted (ok), nothing said early; and the same copy SLOW - its
+   - --whole <dir>: the copy as vendored: the plan posted (ok), nothing said early; and the same copy SLOW - its
      js/main.js, then a module deep in main.js's graph (js/ui/reports.js), held back SLOW_MS (7 s) at the server (the
      takeoff worker's own fetches too): the plan posted (ok) after it, nothing said early, though talk() looked at the
      page several times while main.js had not run yet (review R1-BEHAVE-3);
@@ -37,9 +37,9 @@
      failure');" as the first statement after its imports - v38's own mark, then a failure; v37 and v38 alike): the
      mark without TakeoffApp is a main.js that threw, never a slow app (the v38 review's BOOT-1) - NOT_STARTED a few
      seconds after the page loaded, why not_started, the frame closed.
-   The three copies (each in a temp folder of its own; site/takeoff/ is the vendored v38, 99bffdb):
+   The three copies (each in a temp folder of its own; site/takeoff/ is the vendored v39, 31d2839):
      node tools/vendor-takeoff.mjs <takeoff-web> af87978c06072816420df1f636c13279ea7a6996 --out <temp>/v37
-     node tools/vendor-takeoff.mjs <takeoff-web> 99bffdb8f561d70372bb4450bb03eae5d41aed15 --out <temp>/old-app
+     node tools/vendor-takeoff.mjs <takeoff-web> 31d28390d9b69cae7513080810267ed0a6673cfd --out <temp>/old-app
      (the same with --out <temp>/not-started and --out <temp>/whole), then in old-app's and not-started's
      js/ui/reports.js take "export " off "export async function openReportCenter", and copy <temp>/v37/js/ui-mode-boot.js
      over <temp>/not-started/js/ui-mode-boot.js; <temp>/v37 is only that file's source.

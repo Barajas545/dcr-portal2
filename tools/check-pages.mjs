@@ -130,6 +130,8 @@ async function main() {
     const l = await newPage(cdp, "lead"); pages.push(l);
     await l.size(1280, 860, false);
     await signIn(l, "lead@demo.test", false, "dashboard.html");
+    // signIn's fixed wait can end before dashboard.html's scripts have set window.DCR2 (a slow load): wait for it
+    await l.until("location.pathname === '/dashboard.html' && !!window.DCR2", 8000).catch(() => null);
     check("not kept: the session is in sessionStorage only", await l.eval("!!sessionStorage.getItem('dcr2-auth') && !localStorage.getItem('dcr2-auth')"));
     await l.eval("DCR2.logout(); true");
     await sleep(800);

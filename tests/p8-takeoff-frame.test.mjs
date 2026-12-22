@@ -75,7 +75,7 @@ test("the copy that ships talks to the portal's frame: takeoff-web's own UI-mode
   // a copy vendored with the escape (main f499435) never answers a same-origin parent: every handheld open would fail
   assert.equal(VERSION.inlineBootMoved, false, "vendored WITHOUT --allow-inline-boot");
   assert.deepEqual(Object.keys(VERSION.edits), ["index.html"], "only the page policy was written here");
-  // (IM step 5, the owner's D7 of 2026-12-19: the vendored 99bffdb (v38) untouched - no copy stamp, no hand-over features)
+  // (IM step 5, the owner's D7 of 2026-12-19: the vendored 31d2839 (v39) untouched - no copy stamp, no hand-over features)
   assert.ok(!("embeddedCopy" in VERSION) && !("features" in VERSION), "no stamp, no features");
   assert.ok(V.BOOT_FILE in VERSION.files && existsSync(join(TAKEOFF, V.BOOT_FILE)), "takeoff-web's own boot file");
   const at = html.indexOf('<script src="' + V.BOOT_FILE + '"></script>');
@@ -198,8 +198,9 @@ test("vendor-takeoff.mjs refuses a copy whose files change under the same sw.js 
   assert.equal(V.cacheNameOf("const PROGRAM = [];\n"), "", "none");
   assert.equal(V.cacheNameOf("const CACHE = 'a';\nconst CACHE = 'b';\n"), "", "not a single one");
   assert.equal(V.cacheNameOf("const CACHE = 'a b';\n"), "", "not a cache name");
-  // site/takeoff/: 99bffdb's name since the v38 re-vendor (the owner's OK of 2026-12-20; af87978 - v37 - had ptt-web-v37)
-  assert.equal(V.cacheNameOf(read("takeoff/sw.js")), "ptt-web-v38", "site/takeoff/ (99bffdb) today");
+  // site/takeoff/: 31d2839's name since the v39 re-vendor (the owner's OK of 2026-12-21; 99bffdb - v38 - had ptt-web-v38,
+  // af87978 - v37 - ptt-web-v37)
+  assert.equal(V.cacheNameOf(read("takeoff/sw.js")), "ptt-web-v39", "site/takeoff/ (31d2839) today");
   const dir = mkdtempSync(join(tmpdir(), "dcr2-vendor-cache-"));
   try {
     const repo = join(dir, "tw");
