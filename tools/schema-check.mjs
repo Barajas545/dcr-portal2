@@ -1167,6 +1167,19 @@ if (!HAS_M3 || !HAS_M2) {
     await refused(() => tasksRepo.create({ title: "Nope" }, { id: PEOPLE.viewer.id, role: "viewer" }), "42501", "a viewer creates nothing");
   });
 
+  await check("a new task whose answer was lost: looked for as the database gives it back, it is found by every column that was sent; one for somebody else, another time or an older one is not it", async () => {
+    await as("lead");
+    const me = await sbm.me(), f = { title: "Check the hold-downs", description: "North wall first", category: "General Task", subCategory: "Review", priority: "high", assignedTo: PEOPLE.field.id, projectId: S.p1.id,
+      dueDate: today3, dueTime: "07:30" };
+    const find = async (more, w) => ((await tasksRepo.findCreated(Object.assign({}, f, more), me, w)) || {}).id || null;
+    same(await find({}, { after: 0, seen: 0 }), T3.forField.id, "found");
+    same(await find({}, { after: null, seen: 0, since: Date.now() }), T3.forField.id, "found without a list to go by: by the time it was made");
+    same(await find({}, { after: T3.forField.id, seen: 0 }), null, "one that was there before");
+    same([await find({ assignedTo: PEOPLE.lead.id }, { after: 0 }), await find({ dueTime: "08:30" }, { after: 0 }), await find({ projectId: S.p2.id }, { after: 0 })], [null, null, null], "another task of the same title");
+    await as("field");
+    same(await tasksRepo.findCreated(f, await sbm.me(), { after: 0, seen: 0 }), null, "somebody else's is never theirs");
+  });
+
   await check("who reads which task through REST (Q3, P3 check 1): the office and leads all; field their own and the ones they made; a viewer theirs; the agents account none", async () => {
     await as("admin");
     const all = (await client.from("tasks").select("id")).data.length;
@@ -1232,6 +1245,8 @@ if (!HAS_M3 || !HAS_M2) {
     const key = tmap.clientKey();
     const a = await tasksRepo.addNote(t, "  Started\n the north wall  ", key);
     const b = await tasksRepo.addNote(t, "Started the north wall", key);
+    same([await tasksRepo.sentUpdate(t.id, key), await tasksRepo.sentUpdate(t.id, tmap.clientKey())], [true, false], "an update whose answer was lost is found by its key");
+    ok((await tasksRepo.updatesOf(t.id)).some((n) => n.text === "Started the north wall" && String(n.created_by) === PEOPLE.field.id), "… and among the task's updates, with who wrote it");
     same(a.id, b.id, "the resend answers the note already written");
     const rows = await sql("select text, via, source_key, created_by::text as by from public.task_notes where task_id = $1", [t.id]);
     same(rows.map((r) => [r.text, r.via, r.source_key, r.by]), [["Started the north wall", "portal", "portal:" + key, PEOPLE.field.id]], "one note, one line, via portal");
@@ -2160,6 +2175,11 @@ await (await import("./schema-check-p10-photo.mjs")).run({ check, results, secti
 section = "The photographer screen program, P5b: the photo files - the Files section's one read, the Ready for marketing list and its acts, a skipped shoot brought back, Realtime, drift (repo/photo-files.js, map/photo-files.js, migration 20261111000100_photo_files)";
 // ===========================================================================================
 await (await import("./schema-check-p10-photo-files.mjs")).run({ check, results, section, as, client, sql, one, PEOPLE, ok, same, refused, catalog, SITE, D2 });
+
+// ===========================================================================================
+section = "The project page as Desktop 2's (DCR Desktop 2 docs/PORTAL-PARITY.md), PP1a: who may do what - the page's own table (map/rights.js) against app.can_edit for 14 people, and own tasks by the real requests";
+// ===========================================================================================
+await (await import("./schema-check-pp1.mjs")).run({ check, results, section, as, client, sql, one, PEOPLE, ok, same, refused, catalog, SITE, D2 });
 
 /* ── summary ──────────────────────────────────────────────────────────── */
 const failed = results.filter((r) => !r.ok);

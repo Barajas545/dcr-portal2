@@ -11,6 +11,8 @@
                  (pendingEntry) and are released by bindEntry(localKey, id); bound = done
      finishing   "Finish this entry" was pressed: the draft closes as soon as the row is saved
      conflicts   {field: what this person had} — a field someone else changed meanwhile ("Use mine")
+     pr          typed by somebody who sees prices; took: {field: a colleague's words taken into it}. The
+                 Journal tab reads both: neither shows an amount to a person without prices
      captionsOnly  a closed draft that only keeps captions of photos still on their way
 
    sync(profile, project, {current}) — one at a time per device (Web Lock "dcr2-journal-drafts":
@@ -28,10 +30,16 @@
    sweep(profile) — sync every draft of this person on this device that needs it. The home page,
    Site Photos and the project page run it (on load, when the connection comes back, when the app
    comes to the front), so an entry written with no signal is created — and its photos go up — even
-   when the app was killed and reopened on another page. */
+   when the app was killed and reopened on another page.
+
+   closePriced(profile) — the same pages, for a person who does not see prices (any more): a kept entry that holds an
+   amount of the database (holdsAmounts) and has nothing left to send is closed, whichever project it is on. One with
+   something to send is sent first; the Journal tab shows what could not be saved when it is opened (closePriced there). */
 
 import * as journalRepo from "../repo/journal.js";
 import { fromDraft, worthKeeping } from "../map/journal.js";
+import { wordsAsTyped } from "../map/shown-words.js";
+import { seesPrices } from "../map/rights.js";
 import * as uploads from "./uploads.js";
 
 export const PREFIX = "dcr2JrnDraft:";
@@ -109,6 +117,14 @@ export function needsSync(d) {
   if (!d || d.captionsOnly) return false;
   if (!d.id) return worthKeeping(d, mediaCount(d));
   return !!(d.finishing || (d.localKey && !d.bound) || Object.keys(changes(d)).length);
+}
+
+/** Does a kept entry hold an amount that may be the database's? It was opened while the person still saw prices (pr; a
+    draft older than that mark counts as one), or a colleague's change was taken into it (took). */
+export function holdsAmounts(d) {
+  if (!d || d.captionsOnly || !d.id) return false;
+  const amount = function (part) { return Object.keys(part || {}).some(function (k) { return typeof part[k] === "string" && !wordsAsTyped("journal", part[k], false); }); };
+  return amount(d.took) || (d.pr !== false && (amount({ title: d.title, body: d.body, wx: d.wx }) || amount(d.base) || amount(d.conflicts)));
 }
 
 /** Someone else's row (`cur`, columns) against what this device knew (base): the fields they
@@ -241,6 +257,7 @@ export function createSync(parts) {
       now.version = version; now.base = d.base;
     }
     adoptInto(now, seen, adopted);
+    if (Object.keys(adopted).length) now.took = Object.assign({}, now.took || {}, adopted);
     if (Object.keys(conflicts).length) now.conflicts = Object.assign({}, now.conflicts || {}, conflicts);
     delete now.refused;
     write(profileId, projectId, now);
@@ -296,7 +313,20 @@ export function createSync(parts) {
     return out;
   }
 
-  return { read, write, sync, sweep };
+  /** This person sees no prices: see the top of this file. -> the projects whose kept entry was closed. */
+  function closePriced(profileId) {
+    const start = PREFIX + profileId + ":";
+    return d0.lock(function () {
+      return Promise.resolve(d0.storage.keys().filter(function (k) { return k.indexOf(start) === 0; }).map(function (k) { return k.slice(start.length); }).filter(function (projectId) {
+        const d = read(profileId, projectId);
+        if (!holdsAmounts(d) || needsSync(d)) return false;
+        write(profileId, projectId, closedDraft(d));
+        return true;
+      }));
+    });
+  }
+
+  return { read, write, sync, sweep, closePriced };
 }
 
 /* ── the browser's storage and lock ─────────────────────────────────── */
@@ -340,7 +370,9 @@ export function startSweeper(me, opts) {
   const go = function () {
     if (busy) return;
     busy = true;
-    sweep(String(me.id), skip).then(function () { busy = false; }, function () { busy = false; });
+    const close = function () { return seesPrices(me) ? null : shared().closePriced(String(me.id)); };
+    const over = function () { busy = false; };
+    Promise.resolve(close()).then(function () { return sweep(String(me.id), skip); }).then(close).then(over, over);     // (again: what was just sent is closed too)
   };
   go();
   window.addEventListener("online", go);

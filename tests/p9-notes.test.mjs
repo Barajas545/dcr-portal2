@@ -11,13 +11,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { toLogLine, doneLabel, doneDay, todosFirst, withTodos, checkHtml, doneHtml, isOpenTodo } from "../site/js/map/activity.js";
+import { maskAmounts } from "../site/js/money-mask.js";
 import { makeClient } from "./pages-stub.mjs";
 import { useClient } from "../site/js/repo/_db.js";
 import * as activity from "../site/js/repo/activity.js";
 import { clearPeople } from "../site/js/repo/people.js";
 import { available, freshEngine, person, clientAs } from "./pages-engine.mjs";
 import { itemScreenHtml } from "../site/js/pages/est-render.js";
-import * as projectLog from "../site/js/pages/project-log.js";
+import { swVersion } from "./sw-name.mjs";
 
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
 const read = (rel) => readFileSync(SITE + rel, "utf8");
@@ -74,14 +75,18 @@ test("withTodos: the open to-dos read on their own join the newest lines once ea
 test("checkHtml / doneHtml: a button for people who may write notes, a read-only mark for a to-do or a tick, nothing else", () => {
   const open = toLogLine({ id: 9, kind: "note", text: "x", todo: true, version: 3 }, nameOf);
   const btn = checkHtml(open, esc, true);
-  assert.match(btn, /^<button type="button" class="nt-box todo" data-tick="9" data-v="3" data-done="0" aria-pressed="false" aria-label="Tick it off"/);
+  assert.match(btn, /^<button type="button" class="nt-box todo" data-tick="9" data-v="3" data-done="0" aria-pressed="false" aria-label="Tick it off: x"/);
   const done = toLogLine({ id: 10, kind: "note", text: "x", done_at: "2026-11-02T16:59:00Z", done_by: "u-ana", version: 2 }, nameOf);
-  assert.match(checkHtml(done, esc, true), /class="nt-box done" data-tick="10" data-v="2" data-done="1" aria-pressed="true" aria-label="Take the tick off"/);
-  assert.match(checkHtml(done, esc, false), /^<span class="nt-box done ro" role="img" aria-label="Done Nov 2 · Ana/);
+  assert.match(checkHtml(done, esc, true), /class="nt-box done" data-tick="10" data-v="2" data-done="1" aria-pressed="true" aria-label="Take the tick off: x"/);
+  // each box is named by its own note, as the "⋯" beside it is: its first line, shortened, as text
+  const long = toLogLine({ id: 14, kind: "note", text: "Call <b>the</b> yard " + "about the beams ".repeat(9) + "\nsecond line" }, nameOf);
+  assert.match(checkHtml(long, esc, true), /aria-label="Tick it off: Call &lt;b&gt;the&lt;\/b&gt; yard about the beams [^"]{20,60}…"/);
+  assert.match(checkHtml(toLogLine({ id: 15, kind: "note", text: "Credit $1,200" }, nameOf, maskAmounts), esc, true), /aria-label="Tick it off: Credit \(amount hidden\)"/);
+  assert.match(checkHtml(done, esc, false), /^<span class="nt-box done ro" role="img" aria-label="Done Nov 2(?:, 2026)? · Ana/);       // (with its year from the next one on)
   assert.match(checkHtml(open, esc, false), /^<span class="nt-box todo ro"/);
   assert.equal(checkHtml(toLogLine({ id: 11, kind: "note", text: "x" }, nameOf), esc, false), "", "a plain note: nothing to see");
   assert.equal(checkHtml(toLogLine({ id: 12, kind: "system", text: "x" }, nameOf), esc, true), "", "never on a system line");
-  assert.match(doneHtml(done, esc), /<div class="nt-done" title="[^"]+">✓ Done Nov 2 · Ana<\/div>/);
+  assert.match(doneHtml(done, esc), /<div class="nt-done" title="[^"]+">✓ Done Nov 2(?:, 2026)? · Ana<\/div>/);
   assert.equal(doneHtml(open, esc), '<div class="nt-todo">To-do</div>');
   const sneaky = toLogLine({ id: 13, kind: "note", text: "x", done_at: "2026-11-02T16:59:00Z", done_by: "u-x" }, () => "<b>Eve</b>");
   assert.ok(!/<b>/.test(doneHtml(sneaky, esc)) && !/<b>/.test(checkHtml(sneaky, esc, false)), "a name is escaped");
@@ -204,51 +209,13 @@ test("the project Log over the demo database: to-dos first, the tick through the
   assert.equal(doneLabel(got, NOW).split(" · ")[1], full.split(" ")[0]);
 });
 
-test("the project Log over the demo database: an open to-do older than the 300 newest lines is still there, on top; ticked off, it drops back out", { skip: !available }, async () => {
-  const e = await freshEngine(NOW);
-  const mgr = await person("manager");
-  clearPeople();
-  useClient(clientAs(e, mgr.id));
-  const sandbox = e.rows.projects.find((p) => p.number === "A267");
-  const [old] = e.insert({ uid: mgr.id }, "activity", { project_id: sandbox.id, kind: "note", text: "Follow up estimate", todo: true });
-  for (let i = 0; i < activity.HISTORY_LIMIT; i++) e.insert({ uid: mgr.id }, "activity", { project_id: sandbox.id, kind: "note", text: "Busy day " + i });
-  const recent = await activity.forProject(sandbox.id, { limit: activity.HISTORY_LIMIT });
-  assert.ok(!recent.some((l) => l.id === old.id), "out of the 300 newest lines");
-  // the Log tab as a phone shows it (a bare stand-in for its list element)
-  const list = { innerHTML: "" };
-  const host = { innerHTML: "", querySelector: (sel) => (sel === "#lgList" ? list : null), addEventListener() {},
-    getAttribute: () => null, setAttribute() {} };
-  const ctx = { pid: sandbox.id, canLog: false, mask: null, me: mgr, esc, errorText: (x) => String(x && x.message), toast() {} };
-  const shown = async () => {
-    for (let i = 0; i < 200 && !/pj-log/.test(list.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
-    return list.innerHTML.split(/<div class="pj-log(?=[" ])/).slice(1);
-  };
-  projectLog.render(ctx, host);
-  let rows = await shown();
-  const at = rows.findIndex((r) => r.includes("Follow up estimate"));
-  assert.ok(at >= 0 && at < rows.findIndex((r) => r.includes("Busy day")), "on top, with the open to-dos");
-  assert.ok(rows.slice(0, at + 1).every((r) => r.includes('aria-label="To-do"')), "only open to-dos above it");
-  assert.equal(rows.filter((r) => r.includes("Follow up estimate")).length, 1, "once");
-  // every open to-do older than the 300 newest is pinned: this one, and the seed's own "Study drawings" when the seed's
-  // clock (NOW) is older than the engine's (the real time the 300 lines above were written at) - on any day after NOW
-  const pinned = e.rows.activity.filter((a) => a.project_id === sandbox.id && a.todo && !a.done_at && !recent.some((l) => l.id === a.id));
-  assert.ok(pinned.some((a) => a.id === old.id));
-  for (const a of pinned) assert.equal(rows.filter((r) => r.includes(a.text)).length, 1, a.text + ": pinned once");
-  assert.equal(rows.length, recent.length + pinned.length, "and the 300 newest lines (each older open to-do one more)");
-  const got = await activity.setDone(toLogLine(old, nameOf), true, { me: mgr.id });
-  assert.equal(got.done, true);
-  list.innerHTML = "";
-  projectLog.render(ctx, host);
-  rows = await shown();
-  assert.ok(!rows.some((r) => r.includes("Follow up estimate")), "ticked off and older than the 300: no longer pinned");
-});
-
 /* ── the pages' wiring and the offline list ──────────────────────────── */
-test("the three log views draw the box and the done line; the Log tab puts the to-dos first; only people who may write notes tick", () => {
+// (what the project page's Activity shows and in which order: tests/pp1-activity-page.test.mjs)
+test("the three log views draw the box and the done line; only people who may write notes tick", () => {
   const log = code(read("js/pages/project-log.js"));
-  assert.match(log, /todosFirst\(lines\)\.map/);
-  assert.match(log, /activityRepo\.openTodos\(ctx\.pid, \{ mask: ctx\.mask \}\)/, "every open to-do, masked like the rest");
-  assert.match(log, /const lines = withTodos\(recent, open\);/);
+  assert.match(log, /mask = ctx\.words\("activity"\);/);
+  assert.match(log, /activityRepo\.openTodos\(ctx\.pid, \{ mask: mask \}\)/, "every open to-do, masked like the rest");
+  assert.match(log, /withTodos\(recent, open\)/, "however old they are");
   assert.match(log, /checkHtml\(l, esc, ctx\.canLog\)/);
   assert.match(log, /doneHtml\(l, esc\)/);
   assert.match(log, /wireTicks\(host, /);
@@ -262,7 +229,7 @@ test("the three log views draw the box and the done line; the Log tab puts the t
   const ticks = code(read("js/pages/note-ticks.js"));
   assert.match(ticks, /activityRepo\.setDone\(/);
   assert.ok(!/\.rpc\(|\.from\(|console\./.test(ticks), "through repo/ only; nothing logged");
-  assert.match(ticks, /b\.disabled = true;/, "one tap at a time");
+  assert.match(ticks, /if \(b\.getAttribute\("aria-disabled"\) === "true"\) return;[\s\S]*b\.setAttribute\("aria-disabled", "true"\);/, "one tap at a time (a disabled button would lose the keyboard)");
   const css = read("css/styles.css");
   for (const c of [".nt-box", ".nt-box.done", ".nt-box.todo", ".nt-done", ".nt-todo", ".nt-is-done"]) assert.ok(css.includes(c), c);
   assert.match(css, /:root\[data-theme="dark"\] \{ --nt-ok:/, "both themes");
@@ -270,7 +237,7 @@ test("the three log views draw the box and the done line; the Log tab puts the t
 
 test("the service worker: a new name for the new log code, note-ticks.js kept for offline use", () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v12";$/m);         // v12: an admin's assistant reads the company's records; v11 (plans for everyone with the money hidden); v4 brought the new log code; v5 (the takeoff frame), v6 (the shoot schedule), v7 and v8 (the photo files), v9 (the job's place), v10 (adding and removing shoots) keep it
+  assert.ok(swVersion(sw) >= 11, "the cache name: v11 or a later one (tests/sw-name.mjs)");
   assert.ok(sw.includes('"js/pages/note-ticks.js"'));
 });
 

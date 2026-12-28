@@ -8,3 +8,6 @@ tests/vectors/photo_files_cases.json -text
 # rule M's shared cases (DCR Desktop 2 tools/pglite_check/pdf_markup_cases.json): a byte copy, LF only
 # (tests/p11-plans-all.test.mjs compares it when DCR_DESKTOP2_DIR names Desktop 2)
 tests/vectors/pdf-markup-cases.json -text
+# who saved first (DCR Desktop 2 tools/pglite_check/merge_cases.json): a byte copy, LF only (tests/pp1-merge.test.mjs
+# compares it when DCR_DESKTOP2_DIR names Desktop 2)
+tests/vectors/merge_cases.json -text

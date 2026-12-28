@@ -148,7 +148,9 @@ class El {
   set title(v) { this.setAttribute("title", v); }
   get name() { return this.getAttribute("name") || ""; }
   get href() { return this.getAttribute("href") || ""; }
+  set href(v) { this.setAttribute("href", v); }
   get type() { return (this.getAttribute("type") || (this.localName === "input" ? "text" : "")).toLowerCase(); }
+  set type(v) { this.setAttribute("type", v); }
   get disabled() { return this.hasAttribute("disabled"); }
   set disabled(v) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
   get hidden() { return this.hasAttribute("hidden"); }
@@ -185,6 +187,7 @@ class El {
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
   get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
+  get isConnected() { return this.ownerDocument.documentElement.contains(this); }
   get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(""); }
   set textContent(v) { this.childNodes.forEach((n) => { n.parentNode = null; }); this.childNodes = []; if (String(v) !== "") this.appendChild(new Text(this.ownerDocument, v)); }
@@ -331,7 +334,7 @@ export function makeDom(html = "<!doctype html><html><head></head><body></body><
       const NOBUBBLE = new Set(["toggle", "focus", "blur", "load"]);
       for (const n of path) {
         ev.currentTarget = n;
-        for (const fn of [...(n.listeners[ev.type] || [])]) fn(ev);
+        for (const fn of [...(n.listeners[ev.type] || [])]) fn.call(n, ev);
         if (stopped || NOBUBBLE.has(ev.type)) break;
       }
       return !ev.defaultPrevented;

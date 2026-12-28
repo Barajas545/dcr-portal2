@@ -70,6 +70,12 @@ export function toNewStatus(old) {
   return NEW_BY_OLD[k] || "new_request";
 }
 
+/** Desktop 2's lane colour of a status, light and dark (css/styles.css --lane-*). */
+export function laneColor(s) {
+  const LANE = { new_request: "new", estimating: "estimating", sent: "sent", approved: "approved", in_progress: "in-progress", on_hold: "on-hold", completed: "completed" };
+  return "var(--lane-" + (LANE[String(s || "")] || "more") + ")";
+}
+
 export function statusColor(s) {
   return STATUS_COLORS[String(s || "")] || "#7a8595";
 }

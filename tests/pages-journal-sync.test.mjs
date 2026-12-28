@@ -202,6 +202,23 @@ test("journal draft: deleted elsewhere -> the text is kept and becomes a new ent
   assert.deepEqual(await v.sync.sweep(ME), [], "marked: not retried on every page");
 });
 
+test("a person who sees no prices any more: kept entries that hold an amount and were only opened are closed, on every project; what waits to be sent stays", async () => {
+  const w = world({ online: false }), PAID = { entry_date: "2026-10-18", category: "progress", title: "Crane day", body: "Agreed $7,101.01", weather: null, crew_size: null, hours: null, follow_up: false };
+  const opened = (id, cols, more) => Object.assign({ id, version: 1, pr: true, bound: true, date: "2026-10-18", cat: "progress", title: cols.title, body: cols.body, wx: "", crew: "", hrs: "", follow: false, base: cols }, more);
+  const put = (who, pid, d) => w.mem.set(draftKey(who, pid), JSON.stringify(d));
+  put(ME, "1", opened(41, PAID));
+  put(ME, "2", opened(42, PAID, { body: "Agreed $7,101.01, Tuesday" }));                                   // changed, not sent
+  put(ME, "3", opened(43, Object.assign({}, PAID, { body: "No amount here" })));
+  put(ME, "4", opened(44, PAID, { pr: false }));                                                          // typed by who never saw prices: their own words
+  put(ME, "5", opened(45, PAID, { media: [{ qid: "q1", name: "IMG 1.jpg", desc: "North wall", landed: false }] }));
+  put(ME, "6", { title: "Not sent yet, $20 of nails", date: "2026-10-18" });
+  put("someone-else", "1", opened(41, PAID));
+  assert.deepEqual((await w.sync.closePriced(ME)).sort(), ["1", "5"]);
+  const left = Array.from(w.mem.keys()).sort();
+  assert.deepEqual(left, [draftKey(ME, "2"), draftKey(ME, "3"), draftKey(ME, "4"), draftKey(ME, "5"), draftKey(ME, "6"), draftKey("someone-else", "1")].sort());
+  assert.deepEqual(JSON.parse(w.mem.get(draftKey(ME, "5"))), { captionsOnly: true, media: [{ qid: "q1", name: "IMG 1.jpg", desc: "North wall" }] }, "a caption on its way stays, without the entry");
+});
+
 test("journal draft helpers: entry and row columns agree; a closed draft keeps only captions", () => {
   const fromList = { id: 3, version: 2, journalDate: "2026-10-18", category: "issue", title: "Rain", journalEntry: "Stopped at noon",
     journalWeather: "Rain", journalCrewSize: 4, journalHours: 3.5, journalFollowUp: true };

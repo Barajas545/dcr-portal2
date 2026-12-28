@@ -456,9 +456,11 @@ test("plain(): pasted markup is text, never live HTML; outer blank lines dropped
   assert.equal(plain(null), "");
 });
 
-test("the pages: project.html has the Estimate and Takeoffs tabs; the print pages load their own module", () => {
+test("the pages: the project page has the Estimates and Takeoffs tabs; the print pages load their own module", () => {
+  // (the row and its panes are drawn from map/project-tabs.js: tests/pp1-tabs.test.mjs)
   const html = readFileSync(new URL("../site/project.html", import.meta.url), "utf8");
-  assert.ok(/data-tab="estimate"/.test(html) && /data-tab="takeoffs"/.test(html) && /id="pane-estimate"/.test(html) && /id="pane-takeoffs"/.test(html));
+  const pj = readFileSync(new URL("../site/js/pages/project.js", import.meta.url), "utf8");
+  assert.ok(/estimates: function \(\) \{ return import\("\.\/project-estimate\.js"\); \}/.test(pj) && /takeoffs: function \(\) \{ return import\("\.\/project-takeoffs\.js"\); \}/.test(pj));
   assert.ok(/css\/estimates\.css/.test(html));
   for (const [page, mod] of [["report-estimate.html", "js/pages/report-estimate.js"], ["report-takeoff.html", "js/pages/report-takeoff.js"]]) {
     const src = readFileSync(new URL("../site/" + page, import.meta.url), "utf8");

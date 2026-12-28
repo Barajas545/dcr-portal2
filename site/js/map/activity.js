@@ -15,6 +15,8 @@
    stamped by the database through set_note_done (anyone who may write notes ticks any note):
      todo <- todo (notes only)   done <- done_at set   doneAt <- done_at   doneBy <- done_by
      doneByName <- that person's profile name ("" when unknown or the account was removed)
+   A status line carries both states (fromStatus, toStatus: from_status, to_status) for its two chips; what the section
+   Activity makes of the lines (days, kinds, filter) is map/activity-view.js.
    doneLabel() is "Done Nov 2 · Cristobal" (the Pacific day; the year when it is not this year);
    todosFirst() puts the open to-dos on top (oldest first), the rest as they came; withTodos() adds the open
    to-dos read on their own (any age) to a project's newest lines, each line once; checkHtml() /
@@ -42,6 +44,8 @@ export function toLogLine(row, nameOf, mask) {
     logDescription: typeof mask === "function" ? mask(text) : text,
     logUserName: activityAuthor(row, nameOf),
     kind: row.kind || "note",
+    fromStatus: row.kind === "status" ? row.from_status || "" : "",
+    toStatus: row.kind === "status" ? row.to_status || "" : "",
     imported: !row.created_by && !!row.author_name,
     createdBy: row.created_by || null,
     version: row.version == null ? 1 : Number(row.version),
@@ -97,16 +101,24 @@ export function withTodos(lines, todos) {
   return list;
 }
 
+/** A note named in a message or by a button: its first line, shortened. The words come masked already, whole (a
+    shortened "$12,5…" would slip past the mask). */
+export function shortWords(text, most) {
+  const n = most || 60, first = String(text == null ? "" : text).trim().split(/\r?\n/)[0].trim();
+  return first.length <= n ? first : first.slice(0, n - 1).replace(/\s+$/, "") + "…";
+}
+
 /** The box on a note: a button for people who may write notes (data-tick = the note's id, data-v = its
-    version, data-done = "1" when ticked: a click asks for the other state); for everyone else a mark that
-    only shows a to-do or a tick ("" on a plain note). Not on status or system lines. */
+    version, data-done = "1" when ticked: a click asks for the other state), named by the note's own words, so that a
+    screen reader tells one from the other; for everyone else a mark that only shows a to-do or a tick ("" on a plain
+    note). Not on status or system lines. */
 export function checkHtml(line, esc, canTick) {
   if (!line || line.kind !== "note") return "";
   const cls = "nt-box" + (line.done ? " done" : "") + (line.todo ? " todo" : "");
-  const label = line.done ? "Take the tick off" : "Tick it off";
+  const label = (line.done ? "Take the tick off" : "Tick it off") + ": " + (shortWords(line.logDescription) || "this note");
   if (canTick) {
     return '<button type="button" class="' + cls + '" data-tick="' + esc(String(line.id)) + '" data-v="' + esc(String(line.version)) +
-      '" data-done="' + (line.done ? "1" : "0") + '" aria-pressed="' + (line.done ? "true" : "false") + '" aria-label="' + label +
+      '" data-done="' + (line.done ? "1" : "0") + '" aria-pressed="' + (line.done ? "true" : "false") + '" aria-label="' + esc(label) +
       '" title="' + (line.done ? esc(doneLabel(line)) + " — tap to take the tick off" : "Tick it off — the date and your name are added") +
       '"></button>';
   }

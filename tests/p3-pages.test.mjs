@@ -69,10 +69,10 @@ test("the map's pins are drawn with CSS (divIcon): no default marker picture fro
 test("Portal 2's own draft keys (Appendix C: dcr2: prefix plus the profile id), shared by My Tasks, the map and the project tab", () => {
   for (const p of ["js/pages/my-tasks.js", "js/pages/tasks-map.js", "js/pages/project-tasks.js"]) {
     const src = read(p);
-    assert.ok(src.includes('"dcr2:taskDraft:"'), p);
+    assert.ok(/import \{[^}]*\bUPDATE\b[^}]*\} from "\.\/kept-words\.js"/.test(src) && !src.includes("dcr2:taskDraft:"), p + ": the one name, from the one module");
     assert.ok(!/dcr\.myTasks|myTasks\.draft/.test(src), p + ": the old portal's keys");
   }
-  assert.ok(read("js/pages/my-tasks.js").includes('"dcr2:taskShots:"'));
+  assert.ok(read("js/pages/kept-words.js").includes('UPDATE = "dcr2:taskDraft:"') && read("js/pages/my-tasks.js").includes('"dcr2:taskShots:"'));
   for (const p of ["my-tasks.html", "tasks-map.html", "project.html"]) assert.ok(read(p).includes('href="css/tasks.css"'), p + " links the task styles");
 });
 

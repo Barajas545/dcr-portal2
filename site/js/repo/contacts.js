@@ -32,6 +32,7 @@
    A write the database refuses is its error (42501, PT404, PT409, 23505, 23514), as _db.js throws it. */
 
 import { db, must, idOf, versioned, isConflict } from "./_db.js";
+import { formatPhone } from "../map/phone.js";
 
 export const PICTURE_BUCKET = "contact-pictures";
 export const PICTURE_SIDE = 400;                       // a 400 x 400 square (Books plan §4.2; Desktop 2's prepare_square)
@@ -242,7 +243,7 @@ export async function updateReach(contact, reach) {
   if (!contact || contact.id === undefined || contact.id === null) throw local("Which contact?", "22023");
   const r = reach || {};
   const body = {};
-  if (r.phone !== undefined) body.phone = oneLine(r.phone) || null;
+  if (r.phone !== undefined) body.phone = formatPhone(oneLine(r.phone));
   if (r.email !== undefined) body.email = oneLine(r.email) || null;
   const problem = reachProblem(body);
   if (problem) throw local(problem, "22023");

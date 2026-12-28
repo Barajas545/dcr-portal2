@@ -9,16 +9,19 @@
      database's rule), with the database's clock (app.task_clock: more than five days quiet = needs an
      update, Pacific days; a shoot is never stale before its day is over);
    - an update is rpc add_task_note: one line, at most 2,000 characters, written as a task_notes row
-     (no more stamped text). Each send carries a key kept with the draft, so a send whose answer was
-     lost is sent again with the same key and never adds a second note;
-   - Mark complete is rpc complete_task: the status and the closing note in one transaction;
+     (no more stamped text). What is typed, sent and not answered is kept-words.js's: a send whose answer
+     was lost stands under the box with its clock, is looked for, and never adds a second note;
+   - Mark complete is rpc complete_task: the status and the closing note in one transaction. What is said about it stands
+     beside the button that was tapped: on a phone the box's line is out of view from the foot of the task;
    - a task finished, handed to someone else or changed elsewhere while it is open arrives through
      Realtime (tasks, task_notes and the "no longer yours" tombstone): the page says so, and the words
-     still in the box are shown back, never lost.
+     still in the box are shown to copy, never lost.
 
    Kept: needs-an-update first, the deep link, drafts per task on this phone (per account), the quick
    phrases and "Scheduled for…", the shoot brief with its shot list, the recurring chip, "Next:" after
    Saved, the phone's Back gesture closing the task, the keyboard-aware full-screen task view.
+   A task is changed, handed over and deleted here as in a project's Open tasks (pages/task-acts.js and task-edit.js;
+   DCR Desktop 2 docs/PORTAL-PARITY.md §2.5 T4, T5), and what is typed for a new one is kept until it is sent.
    The photographer screen program, P3: a Photo & Video task whose shoot is on the shoot schedule (photo_shoots.task_id)
    has "Open in shoot schedule" for admins and the photo team (shootLink). */
 
@@ -26,12 +29,17 @@ import { boot, el, esc, errorText, maskFor, D, store } from "./shell.js";
 import { companyToday, showsShoots, photoHint } from "../common2.js";
 import * as tasksRepo from "../repo/tasks.js";
 import * as projectsRepo from "../repo/projects.js";
+import { onNames } from "../repo/people.js";
 import {
   PHRASES, PHOTO_PHRASES, SHOOT_DONE, VIEW_LABELS, NOTE_MAX, viewsFor, whenText, previewText, placeOf, dirUrl, shootLabel,
-  recurLabel, dueText, brief, leftAfterSend, withPhrase, needsFirst, byPerson, byDays, canWork, canCreate, clientKey,
-  noteLabel, dayText, daysBetween, defaultView,
+  recurLabel, dueText, brief, withPhrase, needsFirst, byPerson, byDays, canWork, canChange, canCreate,
+  noteLabel, dayText, daysBetween, defaultView, canEditTask, canDeleteTask, cleanNote,
 } from "../map/tasks.js";
+import { shownWords } from "../map/shown-words.js";
 import { openNewTask, isOpen as formOpen } from "./task-form.js";
+import { change, handOver, mayHandOver, removeTask, sendUpdate, updateEnded, updateAgain, finishTask, notDone, STILL } from "./task-acts.js";
+import { UPDATE, TASK_EDIT, NEW_TASK, keyOf, kept, type, drop, paint, onKept, newTasks, judge } from "./kept-words.js";
+import { layers } from "./layers.js";
 
 const WIDE = window.matchMedia("(min-width: 960px)");
 const SEG_LABELS = { mine: "Mine", crew: "My crew", everyone: "Everyone" };    // short: three fit on a phone
@@ -42,7 +50,7 @@ const S = {
   me: null, mask: function (t) { return t; },
   views: ["mine"], lists: {}, extra: {}, view: "mine",
   sel: "", pushed: false, loaded: false,
-  /* tasks with a request still out, by id: "send" or "complete" (per task: on a slow signal a person
+  /* tasks with a request still out, by id: "send", "look" or "complete" (per task: on a slow signal a person
      sends on one task and moves on to the next, and that one's Send must go) */
   busy: {},
   live: null,
@@ -51,38 +59,11 @@ const S = {
 const today = function () { return companyToday(); };
 
 /* ── this phone's drafts, ticked shots and chosen list (per account) ──────── */
-const DRAFT = "dcr2:taskDraft:";
 const SHOTS = "dcr2:taskShots:";
 const VIEW = "dcr2:myTasksView:";
-function draftKey(id) { return DRAFT + (S.me ? S.me.id : "") + ":" + id; }
-function readDraft(id) {
-  const raw = store.get(draftKey(id), "");
-  if (!raw) return null;
-  try {
-    const d = JSON.parse(raw);
-    if (!d || Date.now() - Number(d.at || 0) > 30 * 86400000) { store.set(draftKey(id), null); return null; }
-    return d;
-  } catch (e) { return null; }
-}
-function getDraft(id) { const d = readDraft(id); return d ? String(d.t || "") : ""; }
-/** The words in the box; `key` / `keyFor`: the client key of a send that is still out or whose answer
-    was lost — it goes with those exact words, so a resend adds nothing twice. */
-function setDraft(id, t, key, keyFor) {
-  const keep = t && String(t).trim();
-  if (!keep && !key) { store.set(draftKey(id), null); return; }
-  const was = readDraft(id) || {};
-  const d = { t: t || "", at: Date.now() };
-  const k = key !== undefined ? key : was.key;
-  const kf = keyFor !== undefined ? keyFor : was.keyFor;
-  if (k) { d.key = k; d.keyFor = kf; }
-  store.set(draftKey(id), JSON.stringify(d));
-}
-function dropKey(id) {
-  const d = readDraft(id);
-  if (!d) return;
-  delete d.key; delete d.keyFor;
-  if (String(d.t || "").trim()) store.set(draftKey(id), JSON.stringify(d)); else store.set(draftKey(id), null);
-}
+/** What stands in a task's box is kept (kept-words.js), the same on the project page and on the map. */
+const updateKey = function (id) { return keyOf(UPDATE, S.me, id); };
+function keepBox(id, t) { const at = find(id); type(updateKey(id), { t: t, p: at && at.projectId ? Number(at.projectId) : undefined }); }
 function shotsKey(id) { return SHOTS + (S.me ? S.me.id : "") + ":" + id; }
 function getShots(id) {
   try {
@@ -135,8 +116,13 @@ function dueChip(t) {
 function chips(t) {
   return '<span class="mt-chips">' + photoChips(t) + recurChip(t) + dueChip(t) + chip(t) + "</span>";
 }
+/** Where it is, in the project's own words as this person may see them. */
+function placeShown(t) {
+  const w = shownWords("project", S.me.can_see_prices === true);
+  return placeOf(Object.assign({}, t, { projectName: w(t.projectName), address: w(t.address), city: w(t.city) }));
+}
 function dirLink(t) {
-  const pl = placeOf(t);
+  const pl = placeShown(t);
   const url = dirUrl(pl, t);
   if (!url || !pl.addr) return "";
   const q = [pl.addr, pl.city].filter(Boolean).join(", ");
@@ -144,7 +130,7 @@ function dirLink(t) {
     esc(pl.addr) + " ↗</a>";
 }
 function card(t) {
-  const pl = placeOf(t);
+  const pl = placeShown(t);
   const place = '<div class="mt-place">' + (pl.project ? '<span class="proj">' + esc(pl.project) + "</span>" : t.projectId === null ? '<span class="proj">No project</span>' : "") +
     dirLink(t) + "</div>";
   return '<article class="mt-card' + (t.needsUpdate ? " needs" : "") + (String(S.sel) === String(t.id) ? " sel" : "") + '" data-task="' + esc(t.id) + '">' +
@@ -291,10 +277,10 @@ function shootLink(t) {
 }
 
 function renderDetail(t) {
-  const pl = placeOf(t);
+  const pl = placeShown(t);
   const reqAgo = t.requested ? daysBetween(t.requested, today()) : null;
   const cat = [t.category, t.subCategory].filter(Boolean).join(" / ");
-  const work = canWork(S.me, t);
+  const work = canWork(S.me, t), may = canChange(S.me, t);        // may: finish it too (one they made that somebody else has: updates only)
   const facts =
     (t.requested ? "<dt>Requested</dt><dd>" + esc(dayText(t.requested, today()) + (reqAgo !== null && reqAgo >= 0 ? " (" + (reqAgo === 0 ? "today" : reqAgo === 1 ? "yesterday" : reqAgo + " days ago") + ")" : "") +
       (t.requestedBy ? " by " + t.requestedBy : "")) + "</dd>" : "") +
@@ -303,13 +289,13 @@ function renderDetail(t) {
     (t.dueDate ? "<dt>Due</dt><dd>" + esc(dueText(t, today()).replace(/^Due /, "")) + "</dd>" : "") +
     (t.legacy ? "<dt>From</dt><dd>the old portal</dd>" : "");
   const shoot = t.photo ? briefHtml(t) : null;
-  const phrases = shoot ? PHOTO_PHRASES.concat([SHOOT_DONE]) : PHRASES;
+  const phrases = shoot ? PHOTO_PHRASES.concat(may ? [SHOOT_DONE] : []) : PHRASES;
   const maps = shoot ? dirUrl(pl, t) : "";
   const pid = t.projectId === null ? "" : String(t.projectId);
   const upload = S.me.role === "viewer" ? "" : shoot
     ? '<a class="mt-photo" href="' + esc("capture.html" + (pid ? "?project=" + encodeURIComponent(pid) : "")) + '">📷 Upload photos &amp; videos</a>'
     : '<a class="mt-photo" href="capture.html' + (pid ? "?project=" + encodeURIComponent(pid) : "") + '">📷 Site photos</a>';
-  const projLink = pid ? '<a class="mt-photo" href="project.html?id=' + encodeURIComponent(pid) + '&amp;tab=tasks">📁 Project</a>' : "";
+  const projLink = pid ? '<a class="mt-photo" href="project.html?id=' + encodeURIComponent(pid) + '&amp;side=tasks">📁 Project</a>' : "";
   el("mtDScroll").innerHTML =
     '<div class="mt-dtop">' + recurChip(t) + chip(t) + photoChips(t) + dueChip(t) + "</div>" +
     '<h2 class="mt-dtitle" id="mtDTitle" tabindex="-1">' + esc(t.title) + "</h2>" +
@@ -324,7 +310,7 @@ function renderDetail(t) {
           '<div class="mt-quick" role="group" aria-label="Quick phrases — each adds its words to your update">' +
             phrases.map(function (p) { return '<button type="button"' + (p === SHOOT_DONE ? ' class="done"' : "") + ' data-phrase="' + esc(p) + '">' + esc(p) + "</button>"; }).join("") +
             '<button type="button" id="mtSchedBtn" aria-controls="mtDatePick" aria-expanded="false">Scheduled for…</button>' +
-            '<button type="button" class="done" id="mtDoneBtn">Done ✓</button>' +
+            (may ? '<button type="button" class="done" id="mtDoneBtn">Done ✓</button>' : "") +
           "</div>" +
           '<div class="mt-datepick" id="mtDatePick" hidden>' +
             '<label for="mtDate">Scheduled for</label><input type="date" id="mtDate"' + (DAY_RE.test(today()) ? ' min="' + esc(today()) + '"' : "") + " />" +
@@ -333,20 +319,27 @@ function renderDetail(t) {
           '<textarea class="mt-text" id="mtText" rows="3" maxlength="' + NOTE_MAX + '" ' +
             'placeholder="What was done? What is next? Anything the office should know?"></textarea>' +
           '<div class="mt-row"><span class="mt-status" id="mtStatus" role="status" aria-live="polite"></span>' +
-            '<button type="submit" class="mt-send" id="mtSend">Send update</button></div>' +
+            '<button type="submit" class="mt-send" id="mtSend">Send update</button></div><div id="mtSent"></div>' +
           '<div class="mt-next" id="mtNext" hidden></div>' +
         "</form>"
       : '<div class="mt-ro" id="mtReadOnly">' + esc(S.me.role === "viewer" ? "View only: you can read this task's updates." : "Only the person it is given to (or who asked for it), a lead, a manager or an admin updates this task.") + "</div>") +
     '<h3 class="mt-h3">Updates <span class="mt-n" id="mtHCount">' + (t.notes || []).length + "</span></h3>" +
     '<ol class="mt-history" id="mtHistory">' + historyHtml(t, false) + "</ol>" +
     '<div class="mt-dactions">' +
-      (work ? '<button type="button" class="mt-complete" id="mtComplete">Mark complete</button>' : "") +
+      (may ? '<span class="mt-status" id="mtEnds" role="status" aria-live="polite"></span><button type="button" class="mt-complete" id="mtComplete">Mark complete</button>' :
+        work ? '<p class="mt-ro" id="mtOther">' + esc((t.assigneeName || "Somebody else") + " has this task: take it back to finish it.") + "</p>" : "") +
       (maps ? '<a class="mt-photo" target="_blank" rel="noopener" href="' + esc(maps) + '">🗺️ Open in Maps</a>' : "") +
       upload + projLink +
+      (canEditTask(S.me, t) ? '<button type="button" class="mt-photo" id="mtChange">✏️ Change the task…</button>' : "") +
+      (mayHandOver(S.me, t) ? '<button type="button" class="mt-photo" id="mtHand" aria-haspopup="menu">👤 Hand over…</button>' : "") +
+      (canDeleteTask(S.me, t) ? '<button type="button" class="mt-photo mt-del" id="mtDel">Delete the task…</button>' : "") +
       (mayShoot(t) ? '<span class="mt-shootslot" id="mtShootLink" data-task="' + esc(t.id) + '" hidden></span>' : "") +
-    "</div>";
+    "</div>" + (canEditTask(S.me, t) && kept(keyOf(TASK_EDIT, S.me, t.id)) ? '<p class="mt-ro" id="mtKept">A change of this task is not saved yet: it is kept on this device. “Change the task…” goes on with it.</p>' : "");
 
   shootLink(t);
+  [["mtChange", function (x) { change(acts(), x); }], ["mtHand", function (x) { handOver(acts(), x, el("mtHand")); }], ["mtDel", function (x) { removeTask(acts(), x); }]].forEach(function (b) {
+    if (el(b[0])) el(b[0]).addEventListener("click", function () { b[1](find(t.id) || t); });
+  });
   if (shoot) {
     el("mtDScroll").querySelectorAll("[data-shot]").forEach(function (c) {
       c.addEventListener("change", function () {
@@ -357,18 +350,17 @@ function renderDetail(t) {
   }
   if (!work) return;
   const ta = el("mtText");
-  const draft = getDraft(t.id);
-  if (draft) { ta.value = draft; status("", "Draft restored — it hasn't been sent yet."); }
+  paint(updateKey(t.id), S.me, ta, el("mtSent"));
+  if (ta.value) status("", "Draft restored — it hasn't been sent yet.");
   const busy = S.busy[String(t.id)];
   if (busy === "send") { el("mtSend").disabled = true; el("mtSend").textContent = "Sending…"; status("", "Sending…"); }
-  if (busy === "complete") { el("mtComplete").disabled = true; el("mtComplete").textContent = "Marking complete…"; status("", "Marking complete…"); }
-  let timer = null;
+  if (busy === "look" && may) { el("mtComplete").setAttribute("aria-disabled", "true"); sayEnd(t.id, "", STILL); }
+  if (busy === "complete" && may) { el("mtComplete").disabled = true; el("mtComplete").textContent = "Marking complete…"; sayEnd(t.id, "", "Marking complete…"); }
   ta.addEventListener("input", function () {
-    clearTimeout(timer);
-    const id = t.id;
-    timer = setTimeout(function () { setDraft(id, ta.value); }, 350);
+    keepBox(t.id, ta.value);
     if (el("mtStatus").className.indexOf("ok") !== -1) status("", "");
   });
+  el("mtSent").addEventListener("click", function (e) { if (e.target.closest("[data-again-for]")) updateAgain(acts(), t.id, sayer(t.id)); });
   ta.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
   });
@@ -384,7 +376,7 @@ function renderDetail(t) {
     b.addEventListener("click", function () {
       const p = b.getAttribute("data-phrase");
       addPhrase(p);
-      if (shoot && p === SHOOT_DONE) complete();
+      if (shoot && p === SHOOT_DONE) complete("mtStatus");
     });
   });
   el("mtSchedBtn").addEventListener("click", function () {
@@ -408,8 +400,47 @@ function renderDetail(t) {
   el("mtDateAdd").addEventListener("click", addDay);
   el("mtDate").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); addDay(); } });
   /* "Done" is not a note — it closes the task, with whatever was typed as the closing note */
-  el("mtDoneBtn").addEventListener("click", complete);
-  el("mtComplete").addEventListener("click", complete);
+  [["mtDoneBtn", "mtStatus"], ["mtComplete", "mtEnds"]].forEach(function (b) { if (el(b[0])) el(b[0]).addEventListener("click", function () { complete(b[1]); }); });
+}
+
+/* ── changing, handing over, deleting (pages/task-acts.js) ────────────── */
+/** Everything over the task (a sheet, a menu) is closed and its step of Back is gone: then this page may move itself. */
+function whenOver(fn) { Promise.resolve().then(function () { return layers.settled(); }).then(fn); }
+function acts() {
+  return { me: S.me, prices: S.me.can_see_prices === true, words: function (source) { return shownWords(source, S.me.can_see_prices === true); },
+    live: function () { return S.live; }, toast: D().toast, errorText: errorText,
+    back: function () {
+      if (S.live && typeof S.live.presence === "function") { try { S.live.presence(null); } catch (e) { /* presence is a nicety */ } }
+      whenOver(function () { redraw(S.sel); refreshSoon(0); });
+    },
+    changed: function () { S.redraw = S.sel; refreshSoon(0); },
+    gone: function (id, mine) {
+      // somebody else deleted it, or has it now: as when it leaves the lists by itself
+      if (!mine) { whenOver(function () { finishedElsewhere(find(id) || { id: id, title: "This task" }, "gone"); refreshSoon(); }); return; }
+      Object.keys(S.lists).forEach(function (v) { S.lists[v] = S.lists[v].filter(function (x) { return String(x.id) !== String(id); }); });
+      delete S.extra[String(id)];
+      drop(updateKey(id));
+      drop(keyOf(TASK_EDIT, S.me, id));
+      whenOver(function () {
+        if (String(S.sel) === String(id)) closeTask();
+        renderList();
+        refreshSoon();
+      });
+    } };
+}
+/** The open task drawn whole again (its words, person or day changed); what is typed in the box stays. */
+function redraw(id) {
+  const t = id && String(S.sel) === String(id) ? find(id) : null;
+  if (!t) return;
+  const ta = el("mtText"), box = el("mtDScroll"), top = box.scrollTop;
+  const on = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null, id0 = on ? on.id : "";
+  const mark = on && on === ta ? [ta.selectionStart, ta.selectionEnd] : null;
+  renderDetail(t);
+  box.scrollTop = top;
+  // the keyboard stays where it was: on "Change the task…", in the box
+  const to = id0 ? el(id0) || el("mtDTitle") : null;
+  if (to) to.focus({ preventScroll: true });
+  if (to && mark && to.setSelectionRange) to.setSelectionRange(mark[0], mark[1]);
 }
 
 /** A quick phrase is added to the end of what is there. On a phone the keyboard is not opened for it:
@@ -418,16 +449,25 @@ function addPhrase(p) {
   const ta = el("mtText");
   if (!ta) return;
   ta.value = withPhrase(ta.value, p);
-  if (S.sel) setDraft(S.sel, ta.value);
+  if (S.sel) keepBox(S.sel, ta.value);
   if (FINE.matches) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   status("", "");
 }
 
-function status(kind, text) {
-  const s = el("mtStatus");
+function status(kind, text, line) {
+  const s = el(line || "mtStatus");
   if (!s) return;
   s.className = "mt-status" + (kind ? " " + kind : "");
   s.textContent = text || "";
+}
+/** About completing a task: beside the button that was tapped for it (ends: the task -> that line). The button stays under
+    the finger, however long the words are. */
+const ends = {};
+function sayEnd(id, kind, text) {
+  if (String(S.sel) !== String(id)) return;
+  const line = ends[id] || "mtEnds", b = el("mtComplete"), at = b ? b.getBoundingClientRect() : null;
+  status(kind, text, line);
+  if (line === "mtEnds" && at && at.top >= 0 && at.top < window.innerHeight) el("mtDScroll").scrollTop += b.getBoundingClientRect().top - at.top;
 }
 
 function refreshDetailParts(t, fresh) {
@@ -454,17 +494,10 @@ function showNext(afterId) {
 
 function busyText(id) {
   const b = S.busy[String(id)];
-  return b === "send" ? "Still sending your last update — one moment." : b === "complete" ? "Still marking this task complete — one moment." : "";
+  return b === "send" ? "Still sending your last update — one moment." : b === "look" ? STILL : b === "complete" ? "Still marking this task complete — one moment." : "";
 }
 
 function offline(e) { return !e || (!e.status && !e.code) || /fetch|network|Failed to|offline/i.test(String(e.message || "")); }
-
-function sendError(e) {
-  if (offline(e)) return "No signal - your update is kept on this phone. Tap Send again when you have signal.";
-  if (e.code === "PT404" || e.status === 404) return "This task isn't on your list any more. Your words are kept here.";
-  if (e.status === 429) return "The database is busy - your update is kept here. Try again in a moment.";
-  return errorText(e) + " Your update is kept here.";
-}
 
 /** The note shows at once (the database's copy replaces it when the list is read again). */
 function noteLocally(t, words) {
@@ -475,136 +508,122 @@ function noteLocally(t, words) {
   t.needsUpdate = false;
 }
 
-/** Finished (or taken away) elsewhere: close it the way a finished task closes, and show the words
-    that were still in the box — never lose them. */
-function finishedElsewhere(t, how, extra) {
-  const onScreen = String(S.sel) === String(t.id) && el("mtText");
-  const unsent = ((onScreen ? el("mtText").value : getDraft(t.id)) || extra || "").trim();
-  if (onScreen) el("mtText").value = "";
-  setDraft(t.id, "", null);
+/** Finished (or taken away) elsewhere: close it the way a finished task closes. The words that were still in the box are
+    shown, or found among its updates (kept-words.js judge): they are never lost. */
+function finishedElsewhere(t, how) {
   Object.keys(S.lists).forEach(function (v) { S.lists[v] = S.lists[v].filter(function (x) { return String(x.id) !== String(t.id); }); });
   delete S.extra[String(t.id)];
   if (String(S.sel) === String(t.id)) closeTask();
-  const done = how === "done";
-  notice(unsent ? "warn" : "ok", done ? "This task is already complete" : "This task isn't on your list any more",
-    (done ? "“" + t.title + "” was marked complete" + (unsent ? " before your update reached it, so it was not added." : ". Nothing more to do here.")
-      : "“" + t.title + "” was given to someone else or removed." + (unsent ? "" : "")) +
-    (unsent ? " What you wrote: “" + unsent + "”" : ""));
   renderList();
+  notice("ok", how === "done" ? "This task is already complete" : "This task isn't on your list any more",
+    how === "done" ? "“" + t.title + "” was marked complete. Nothing more to do here." : "“" + t.title + "” was given to someone else or removed.");
+  judgeAll(t);
 }
+/** What can't go any more is shown once (kept-words.js). was: a task that has just left the lists. */
+function judgeAll(was) {
+  judge(S.me, { quiet: layers.depth() > 0 || formOpen(), titleOf: function (id) { const t = was && String(was.id) === String(id) ? was : find(id); return t ? t.title : ""; } });
+}
+/** Something kept has changed: here, in another window, or a look found out how it ended (news). */
+function heard(key, news) {
+  newDot();
+  if (key.indexOf(NEW_TASK) === 0 && news && news.end === "in") { D().toast("The task “" + S.mask(news.row.title) + "” was created.", "ok"); refreshSoon(0); }
+  if (key.indexOf(TASK_EDIT) === 0 && news && news.end === "in") { D().toast("Your change of the task is saved.", "ok"); refreshSoon(0); }
+  if (!S.sel || key !== updateKey(S.sel) || !el("mtText")) return;
+  paint(key, S.me, el("mtText"), el("mtSent"));
+  if (news) { updateEnded(acts(), S.sel, news, status); refreshSoon(); }
+}
+/** A button that rested while its request was out has the keyboard again, if nothing else took it. */
+function keyboardTo(b) { if (b && (!document.activeElement || document.activeElement === document.body)) b.focus({ preventScroll: true }); }
+const sayer = function (id) { return function (kind, text) { if (String(S.sel) === String(id)) status(kind, text); }; };
 
 async function send() {
-  const t = find(S.sel);
+  const t = find(S.sel), k = String(S.sel), ta = el("mtText"), btn = el("mtSend");
   if (!t) return;
-  if (S.busy[String(t.id)]) { status("", busyText(t.id)); return; }
-  const ta = el("mtText"), btn = el("mtSend");
-  const text = ta.value.trim();
-  if (!text) { status("err", "Write an update first — or tap one of the phrases above."); ta.focus(); return; }
-  if (text.length > NOTE_MAX) { status("err", "That update is too long — keep it under 2,000 characters."); ta.focus(); return; }
-  // the same words as a send whose answer was lost go with the same key: the database adds them once
-  const d = readDraft(t.id);
-  const key = d && d.key && d.keyFor === text ? d.key : clientKey();
-  setDraft(t.id, ta.value, key, text);                 // kept before the send, in case the page is left mid-flight
-  S.busy[String(t.id)] = "send";
+  if (S.busy[k]) { status("", busyText(k)); return; }
+  const on = function () { return String(S.sel) === k; };
+  status("", "", "mtEnds");
+  keepBox(k, ta.value);
+  const had = document.activeElement === btn;
+  S.busy[k] = "send";
   btn.disabled = true;
   btn.textContent = "Sending…";
-  status("", "Sending…");
-  try {
-    const r = await tasksRepo.addNote(t, text, key);
-    const shown = String(S.sel) === String(t.id) && el("mtText") ? el("mtText") : ta;
-    const left = leftAfterSend(shown.value, text);
-    setDraft(t.id, left, null);
-    dropKey(t.id);
-    const now = find(t.id) || t;
-    if (!(r && r.already)) noteLocally(now, text);
-    if (String(S.sel) === String(t.id)) {
-      shown.value = left;
-      refreshDetailParts(now, true);
-      status("ok", (r && r.already ? "Saved ✓ — that update was already on the task." : "Saved ✓ The office can see it now.") +
-        (left.trim() ? " What you typed while it was sending is still in the box." : ""));
-      showNext(t.id);
-    }
-    renderList();
-    refreshSoon();
-  } catch (e) {
-    if (e && e.complete) {
-      dropKey(t.id);
-      finishedElsewhere(t, "done", text);
-    } else if (String(S.sel) === String(t.id)) {
-      if (!offline(e)) dropKey(t.id);              // refused: that key was not used
-      status("err", sendError(e));
-    } else {
-      notice("warn", "Your update on “" + t.title + "” was not saved", "It is kept on this phone. Open the task and tap Send again.");
-    }
-  } finally {
-    delete S.busy[String(t.id)];
-    const b = String(S.sel) === String(t.id) ? el("mtSend") : null;
-    if (b) { b.disabled = false; b.textContent = "Send update"; }
+  const r = await sendUpdate(acts(), k, sayer(k));
+  delete S.busy[k];
+  const b = on() ? el("mtSend") : null;
+  if (b) { b.disabled = false; b.textContent = "Send update"; if (had) keyboardTo(b); }
+  if (r.end === "none" || r.end === "busy") { if (on() && r.end === "none") ta.focus(); return; }
+  if (r.end === "in") {
+    const now = find(k) || t;
+    noteLocally(now, r.sent.t);
+    if (on()) { refreshDetailParts(now, true); showNext(k); }
+  } else if (r.err && r.err.complete) { finishedElsewhere(t, "done"); return; }
+  else if (!on()) {
+    if (r.end === "no" || r.end === "back") notice("warn", "Your update on “" + t.title + "” was not saved", "It is kept on this phone. Open the task to see it.");
+    else notice("warn", "Your update on “" + t.title + "” may have been saved", "No answer came. It is kept on this phone and looked for by itself.");
   }
+  renderList();
+  refreshSoon();
 }
 
-/** A close that did not go through keeps its closing note — back in the box and as the draft. */
-function keepClosingNote(t, note, typed) {
-  if (!note) return false;
-  const ta = String(S.sel) === String(t.id) ? el("mtText") : null;
-  const now = (ta ? ta.value : getDraft(t.id)).trim();
-  const kept = !now || now === typed ? note : now.indexOf(note) !== -1 ? now : note + "\n" + now;
-  if (ta) ta.value = kept;
-  setDraft(t.id, kept);
-  return !!ta;
-}
-
-async function complete() {
-  const t = find(S.sel);
+/** line: the one beside the button that was tapped. */
+async function complete(line) {
+  const t = find(S.sel), k = String(S.sel);
   if (!t) return;
-  if (S.busy[String(t.id)]) { status("", busyText(t.id)); return; }
-  const typed = el("mtText") ? el("mtText").value.trim() : "";
-  const v = await D().modal({
-    title: "Mark this task complete?",
-    message: "“" + t.title + "” will leave the list. Add a closing note if there is anything the office should know.",
-    okText: "Mark complete",
-    fields: [{ name: "note", type: "textarea", rows: 3, label: "Closing note (optional)", value: typed, placeholder: "e.g. All framed, photos taken" }],
-    validate: function (x) { return String(x.note || "").trim().length > NOTE_MAX ? "Keep the closing note under 2,000 characters." : ""; },
-  });
-  if (!v) return;
-  const note = String(v.note || "").trim();
-  const btn = el("mtComplete");
-  S.busy[String(t.id)] = "complete";
-  if (btn) { btn.disabled = true; btn.textContent = "Marking complete…"; }
-  if (note) setDraft(t.id, note);
-  try {
-    const r = await tasksRepo.complete(t, note, S.me && S.me.id);
-    if (String(S.sel) === String(t.id)) { if (el("mtText")) el("mtText").value = ""; closeTask(); }
-    setDraft(t.id, "", null);
-    store.set(shotsKey(t.id), null);                 // a finished shoot's checklist is not needed again
-    Object.keys(S.lists).forEach(function (k) { S.lists[k] = S.lists[k].filter(function (x) { return String(x.id) !== String(t.id); }); });
-    delete S.extra[String(t.id)];
-    if (r && r.already) {
+  if (ends[k] && ends[k] !== line) status("", "", ends[k]);
+  ends[k] = line;
+  if (S.busy[k]) { sayEnd(k, "", busyText(k)); return; }
+  const on = function () { return String(S.sel) === k; };
+  keepBox(k, el("mtText").value);
+  const rest = function (how, words) {
+    if (how) S.busy[k] = how; else delete S.busy[k];
+    const b = on() ? el("mtComplete") : null;
+    if (!b) return;
+    b.disabled = !!how && how !== "look";                 // (a button that is disabled loses the keyboard)
+    if (how === "look") b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
+    b.textContent = words || "Mark complete";
+  };
+  const r = await finishTask(acts(), t, { now: function () { return find(k); }, say: function (w) { sayEnd(k, "", w); }, looks: function (is) { rest(is ? "look" : ""); },
+    ask: async function (words, waited) {
+      if (waited && (!on() || layers.depth() > 0 || formOpen() || document.querySelector(".dcr-mo.open"))) return false;
+      const v = await D().modal({
+        title: "Mark this task complete?",
+        message: "“" + t.title + "” will leave the list. Add a closing note if there is anything the office should know.",
+        okText: "Mark complete",
+        fields: [{ name: "note", type: "textarea", rows: 3, label: "Closing note (optional)", value: words, placeholder: "e.g. All framed, photos taken" }],
+        validate: function (x) { return cleanNote(x.note).length > NOTE_MAX ? "Keep the closing note under 2,000 characters." : ""; },
+      });
+      return v ? cleanNote(v.note) : null;
+    },
+    busy: function () { rest("complete", "Marking complete…"); } });
+  delete S.busy[k];
+  if (r.end === "left") { status("", "", "mtEnds"); return; }
+  if (r.end === "busy") { if (on()) sayEnd(k, "", r.say); else notice("warn", r.say); return; }
+  if (r.end === "in") {
+    if (on()) closeTask();
+    store.set(shotsKey(k), null);                    // a finished shoot's checklist is not needed again
+    Object.keys(S.lists).forEach(function (v) { S.lists[v] = S.lists[v].filter(function (x) { return String(x.id) !== k; }); });
+    delete S.extra[k];
+    if (r.row && r.row.already) {
       // someone else completed it first: the database still kept the closing words, as an update of their own
-      notice(note ? "warn" : "ok", "“" + t.title + "” was already complete",
+      notice(r.note ? "warn" : "ok", "“" + t.title + "” was already complete",
         "Someone else marked it complete before you did, so it has left your list." +
-        (note ? " Your closing note was still added to its updates: “" + note + "”" : " Nothing more to do here."));
+        (r.note ? " Your closing note was still added to its updates: “" + r.note + "”" : " Nothing more to do here."));
     } else {
       notice("ok", "“" + t.title + "” is marked complete.", "It has left your list, and the office can see it.");
     }
     renderList();
     refreshSoon();
-  } catch (e) {
-    const inBox = keepClosingNote(t, note, typed);
-    const conflict = e && (e.code === "PT409" || e.status === 409);
-    const why = offline(e) ? "No signal - the task is still open. Try again when you have signal."
-      : conflict ? "Someone changed this task while you had it open — it is shown fresh now; check it and tap Mark complete again."
-        : errorText(e);
-    if (conflict) refreshSoon(0);
-    if (String(S.sel) === String(t.id)) {
-      status("err", why + (inBox ? " Your closing note is kept in the box." : ""));
-      const b = el("mtComplete");
-      if (b) { b.disabled = false; b.textContent = "Mark complete"; }
-    } else {
-      notice("warn", "“" + t.title + "” was not marked complete", why + (note ? " Your closing note is kept with the task." : ""));
-    }
-  } finally {
-    delete S.busy[String(t.id)];
+    return;
+  }
+  const conflict = r.end === "no" && (r.err.code === "PT409" || r.err.status === 409);
+  const why = notDone(r) || (conflict ? "Someone changed this task while you had it open — it is shown fresh now; check it and tap Mark complete again." : errorText(r.err));
+  if (conflict) refreshSoon(0);
+  if (on()) {
+    sayEnd(k, "err", why + (r.note ? r.end === "maybe" ? " Your closing note is kept on this phone." : " Your closing note is kept in the box." : ""));
+    rest("");
+    keyboardTo(el("mtComplete"));
+  } else {
+    notice("warn", r.end === "no" || r.end === "back" ? "“" + t.title + "” was not marked complete" : "No answer came: “" + t.title + "” may still be open", why + (r.note ? " Your closing note is kept with the task." : ""));
   }
 }
 
@@ -668,8 +687,6 @@ function closeTask(o) {
     }
     history.replaceState(stateWith(""), "", urlFor(""));
   }
-  const ta = el("mtText");
-  if (ta && ta.value.trim()) setDraft(S.sel, ta.value);
   const id = S.sel;
   S.sel = "";
   S.pushed = false;
@@ -694,7 +711,7 @@ window.addEventListener("popstate", function (e) {
 /* the app dialog hears Escape first (capture phase) and marks the key handled */
 document.addEventListener("keydown", function (e) {
   if (e.key !== "Escape" || !S.sel || e.defaultPrevented) return;
-  if (document.querySelector(".dcr-mo.open") || formOpen()) return;
+  if (document.querySelector(".dcr-mo.open") || formOpen() || layers.depth()) return;
   e.preventDefault();
   closeTask();
 });
@@ -727,24 +744,32 @@ function refreshSoon(ms) {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(refresh, ms === undefined ? 350 : ms);
 }
+/** A new task that waits, or was sent and never answered: its button wears the dot. */
+let newDot = function () {};
 async function refresh() {
   if (refreshing) { refreshSoon(400); return; }
   refreshing = (async function () {
     try { await loadAll(); } catch (e) { return; }
     S.loaded = true;
-    if (S.sel) {
+    if (S.sel && !layers.depth()) {                    // (under an open sheet the task stays: the sheet says what happened)
       const t = find(S.sel);
       if (t && !S.extra[S.sel]) {
-        refreshDetailParts(t, false);
+        if (S.redraw === S.sel) redraw(S.sel); else refreshDetailParts(t, false);
+        S.redraw = "";
       } else {
         const one = await tasksRepo.getOne(S.sel, { me: S.me.id, mask: S.mask }).catch(function () { return undefined; });
         if (one === undefined) { /* no signal: keep what is shown */ }
         else if (!one) finishedElsewhere(t || S.extra[S.sel] || { id: S.sel, title: "This task" }, "gone");
         else if (one.done) finishedElsewhere(one, "done");
-        else { S.extra[String(one.id)] = one; refreshDetailParts(one, false); }
+        else {
+          S.extra[String(one.id)] = one;
+          if (S.redraw === S.sel) redraw(S.sel); else refreshDetailParts(one, false);
+          S.redraw = "";
+        }
       }
     }
     renderList();
+    judgeAll();
   })();
   try { await refreshing; } finally { refreshing = null; }
 }
@@ -752,7 +777,7 @@ async function refresh() {
 function onLive(evt) {
   if (!evt) return;
   if (evt.type === "SUBSCRIBED") { el("mtLive").textContent = "Live"; refreshSoon(); return; }
-  if (evt.table === "tasks" && S.sel) {
+  if (evt.table === "tasks" && S.sel && !layers.depth()) {
     const row = evt.new || evt.old || {};
     if (String(row.id) === String(S.sel)) {
       const t = find(S.sel) || { id: S.sel, title: "This task" };
@@ -825,6 +850,7 @@ async function openFromLink(want) {
 
 async function init() {
   S.me = await boot("tasks");
+  await layers.start();
   S.mask = maskFor(S.me);
   S.views = viewsFor(S.me);
   el("mtList").addEventListener("click", function (e) {
@@ -840,10 +866,14 @@ async function init() {
   if (S.me.role === "viewer") el("mtCaptureLink").hidden = true;
   if (canCreate(S.me)) {
     el("mtNew").hidden = false;
+    newDot = function () { el("mtNew").classList.toggle("has-dot", newTasks(S.me, 0).length > 0); };
     el("mtNew").addEventListener("click", function () {
       openNewTask({ me: S.me, pickProject: function () { return projectsRepo.loadProjects(); }, onCreated: function () { refreshSoon(0); } });
     });
+    newDot();
   }
+  onKept(heard);
+  onNames(function () { refreshSoon(0); });               // (the lists were drawn before the names came)
   // the part of the screen the keyboard leaves, for the full-screen task view on a phone
   if (window.visualViewport) {
     const vv = window.visualViewport;
@@ -865,6 +895,7 @@ async function init() {
   startLive();
   const want = new URLSearchParams(location.search).get("task");
   if (want !== null) await openFromLink(want);
+  judgeAll();
 }
 
 init().catch(function (e) {

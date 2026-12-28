@@ -208,7 +208,7 @@ test("employees in the demo: admin and manager add / edit / link; one active nam
   const field = await as(e, "field");
   await emp.updateMyContact("805-555-0166", "");
   const me = await emp.mine(field.id);
-  assert.deepEqual([me.phone, me.phone_e164, me.address], ["805-555-0166", "+18055550166", null], "a blank clears the address");
+  assert.deepEqual([me.phone, me.phone_e164, me.address], ["(805) 555-0166", "+18055550166", null], "a blank clears the address");
   await as(e, "admin");
   await assert.rejects(emp.updateMyContact("x", "y"), (x) => x.code === "PT404", "the demo admin has no employee row");
 });

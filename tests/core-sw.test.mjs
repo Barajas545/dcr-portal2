@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import vm from "node:vm";
+import { swWorld } from "./sw-engine.mjs";
+import { NOT_KEPT } from "./sw-not-kept.mjs";
 
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
 const SRC = readFileSync(join(SITE, "sw.js"), "utf8");
@@ -25,62 +26,11 @@ function walk(dir) {
   return out;
 }
 
-/** A worker with Cache Storage in memory and a fetch that answers 200 (or fails when offline). */
+/** A worker on a phone of its own (tests/sw-engine.mjs): Cache Storage in memory, a line that answers 200 (or fails when offline). */
 function worker() {
-  const stores = new Map();
-  const handlers = {};
-  const net = { offline: false, calls: [] };
-  const keyOf = (r) => (typeof r === "string" ? r : r.url);
-  const strip = (u) => { const x = new URL(u); return x.origin + x.pathname; };
-  function cacheOf(name) {
-    if (!stores.has(name)) stores.set(name, new Map());
-    const m = stores.get(name);
-    return {
-      async put(r, res) { m.set(keyOf(r), res); },
-      async match(r, o) {
-        const k = keyOf(r);
-        if (m.has(k)) return m.get(k);
-        if (o && o.ignoreSearch) { for (const [kk, v] of m) if (strip(kk) === strip(k)) return v; }
-        return undefined;
-      },
-      async keys() { return Array.from(m.keys()).map((url) => ({ url })); },
-      async delete(r) { return m.delete(keyOf(r)); },
-    };
-  }
-  const caches = {
-    async open(name) { return cacheOf(name); },
-    async keys() { return Array.from(stores.keys()); },
-    async delete(name) { return stores.delete(name); },
-    async match(r, o) { for (const name of stores.keys()) { const v = await cacheOf(name).match(r, o); if (v) return v; } return undefined; },
-  };
-  const response = (url) => ({ ok: true, type: url.startsWith(ORIGIN) ? "basic" : "cors", url, clone() { return response(url); } });
-  const self = {
-    location: new URL(ORIGIN + "/sw.js"),
-    registration: { scope: ORIGIN + "/", showNotification: async () => {} },
-    clients: { claim: async () => {}, matchAll: async () => [] },
-    skipWaiting() {},
-    addEventListener(type, fn) { handlers[type] = fn; },
-  };
-  const ctx = vm.createContext({
-    self, caches, URL, Promise, console,
-    fetch: async (r) => {
-      const url = keyOf(r);
-      net.calls.push(url);
-      if (net.offline) throw new TypeError("Failed to fetch");
-      return response(url);
-    },
-  });
-  vm.runInContext(SRC, ctx);
-  async function fire(type, event) {
-    let done = Promise.resolve();
-    const ev = Object.assign({ waitUntil(p) { done = p; }, respondWith(p) { done = p; ev.responded = true; } }, event);
-    handlers[type](ev);
-    const out = await done;
-    await new Promise((r) => setTimeout(r, 5));     // the background cache.put
-    return { responded: !!ev.responded, out };
-  }
-  const get = (url, mode) => fire("fetch", { request: { url, method: "GET", mode: mode || "no-cors" } });
-  return { stores, net, fire, get, ctx };
+  const w = swWorld({ scope: ORIGIN + "/" });
+  const sw = w.start();
+  return { stores: w.stores, net: w.net, fire: sw.fire, get: sw.get, ctx: { caches: w.caches } };
 }
 
 test("sw: a sign-in sent by the browser itself is never stored, only the page's path is", async () => {
@@ -171,6 +121,32 @@ test("sw: every precached page comes with everything it loads (stylesheets, its 
   assert.deepEqual(missing, [], "add these to SHELL in site/sw.js");
 });
 
+test("sw: every module the project page can load is kept ahead, or is on the named list of those that are not, with its reason", () => {
+  const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(SRC)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
+  const seen = new Set();
+  // import … from, export … from and import("…"), all written with a plain string (nothing else is used: a computed one could not be followed)
+  (function mod(rel) {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    const src = readFileSync(join(SITE, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+    for (const m of src.matchAll(/\bimport\(([^)]*)\)/g)) {
+      const lit = /^\s*["']([^"']+)["']\s*$/.exec(m[1]);
+      assert.ok(lit, rel + ": import(" + m[1] + ") is written with a plain string");
+      if (lit[1].startsWith(".")) mod(new URL(lit[1], "https://x/" + rel).pathname.slice(1));
+    }
+    for (const m of src.matchAll(/(?:^|[;\n])\s*(?:import|export)\s+(?:[^'"]*?from\s+)?["']([^"']+)["']/g)) if (m[1].startsWith(".")) mod(new URL(m[1], "https://x/" + rel).pathname.slice(1));
+  })("js/pages/project.js");
+  const neither = Array.from(seen).filter((f) => !shell.includes(f) && !(f in NOT_KEPT)).sort();
+  assert.deepEqual(neither, [], "add each to SHELL in site/sw.js or to tests/sw-not-kept.mjs with its reason");
+  for (const f of Object.keys(NOT_KEPT)) {
+    assert.ok(seen.has(f), f + ": still loaded by the project page (else take it off the list)");
+    assert.ok(!shell.includes(f), f + " is on both lists");
+    assert.ok(NOT_KEPT[f].length > 10, f + " has its reason");
+  }
+  // every module of money is on the second list: none is kept ahead on a phone
+  for (const f of seen) if (/(money|invoice|payment|expense|ledger|cost|bill|books)/.test(f.replace("js/money-mask.js", "").replace("js/scrub-money.js", ""))) assert.ok(f in NOT_KEPT, f + " is money code: never kept ahead");
+});
+
 test("sw: a new cache name keeps the pinned CDN libraries an older dcr-portal2-* cache held (an update visit, then a cold start offline)", async () => {
   const w = worker();
   const SB = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js";
@@ -220,7 +196,7 @@ test("sw: the Accounting page and its money-message modules stay OUT of the offl
     "accounting.html", "js/pages/accounting.js", "js/repo/books.js", "js/map/books.js"]) {
     assert.ok(!shell.includes(f), f + " is not precached");
   }
-  assert.equal(CACHE, "dcr-portal2-v12", "the cache name (v12: an admin's assistant reads the company's records; v11: plans for everyone, the prices left out, saves by the upload switch; v10: adding, removing and bringing back shoots; v9: the job's place and the files icon on the shoot schedule; v8: the photo files in the Office OneDrive; v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes) - the Books pages never changed it");
+  assert.equal(CACHE, "dcr-portal2-v13", "the cache name (v13: the project page is Desktop's, one version per page load; v12: an admin's assistant reads the company's records; v11: plans for everyone, the prices left out, saves by the upload switch; v10: adding, removing and bringing back shoots; v9: the job's place and the files icon on the shoot schedule; v8: the photo files in the Office OneDrive; v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes) - the Books pages never changed it");
 });
 
 test("sw v9 (DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §1.4): the pictures' module is kept for a cold start; no picture, address or Storage answer ever is", () => {

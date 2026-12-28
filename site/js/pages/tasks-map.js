@@ -15,24 +15,30 @@
      none). Moving a pin by hand is for managers and admins (source manual) — the database's rule;
    - the tasks are rpc my_tasks (the widest list this role has: everyone's for the office and leads,
      one's own for field and view-only people — Q3), the notes are task_notes rows, Complete is
-     complete_task (with a closing note), a note is add_task_note (one line, kept as a draft on this
-     phone until saved — the same draft My Tasks shows);
+     complete_task (with a closing note), a note is add_task_note (one line, kept on this phone until it is
+     saved — kept-words.js, the same words My Tasks and the project page show);
    - "New task here" is for anyone who may create tasks (Q8): admin, manager and lead for anyone,
      field and the accountant for themselves or nobody;
    - live: a change elsewhere (a task added, finished, given to someone else, a note) arrives through
-     Realtime and the pins and sheets follow. */
+     Realtime and the pins and sheets follow;
+   - the project's own words (name, address, city) are drawn as this person may see them; only what finds the
+     place on the map reads them as they are (DCR Desktop 2 docs/PORTAL-PARITY.md §5.4). */
 
-import { boot, el, esc, errorText, maskFor, D, store, toast as shellToast, can } from "./shell.js";
+import { boot, el, esc, errorText, maskFor, D, store, toast as shellToast, can, seesPrices } from "./shell.js";
 import { companyToday } from "../common2.js";
 import * as tasksRepo from "../repo/tasks.js";
 import * as projectsRepo from "../repo/projects.js";
+import { onNames } from "../repo/people.js";
 import {
   viewsFor, groupByProject, pinLabel, priKey, PRI_RANK, whenText, dirUrl, placeOf, dayText, daysBetween, agoText,
-  canWork, canCreate, clientKey, cleanNote, NOTE_MAX, noteLabel, dueText, recurLabel, shootLabel,
+  canWork, canCreate, cleanNote, NOTE_MAX, noteLabel, dueText, recurLabel, shootLabel,
 } from "../map/tasks.js";
 import { pinRule } from "../map/geo.js";
 import { dormant } from "../map/legacy.js";
+import { shownWords } from "../map/shown-words.js";
 import { openNewTask, isOpen as formOpen } from "./task-form.js";
+import { sendUpdate, updateEnded, updateAgain, finishTask, notDone, STILL } from "./task-acts.js";
+import { UPDATE, keyOf, type, paint, onKept, judge } from "./kept-words.js";
 
 const GEO_MAX = 40;
 const GEO_GAP_MS = 1100;
@@ -42,7 +48,7 @@ const COLORS = { urgent: "#c62828", medium: "#d07a12", low: "#2e7d32" };
 const LABELS = { urgent: "Urgent", medium: "Normal", low: "Low" };
 
 const S = {
-  me: null, mask: function (t) { return t; }, view: "mine",
+  me: null, mask: function (t) { return t; }, words: function (t) { return t; }, view: "mine",
   records: [], filter: "all", person: "all", multi: false,
   map: null, tiles: null, markers: {}, allMarkers: [], fitted: false,
   current: "", master: false, masterSort: "project", taskId: "",
@@ -62,7 +68,13 @@ function filtered() {
   const r = personRecords();
   return S.filter === "all" ? r : r.filter(function (t) { return t.priKey === S.filter; });
 }
-function groups(list) { return groupByProject(list || personRecords()); }
+/** A task, or a project's group of them, with the project's own words as this person may see them. */
+function shown(x) {
+  const o = Object.assign({}, x);
+  ["name", "projectName", "address", "city"].forEach(function (k) { if (o[k]) o[k] = S.words(o[k]); });
+  return o;
+}
+function groups(list) { return groupByProject(list || personRecords()).map(shown); }
 function groupOf(key, list) { return groups(list).find(function (g) { return g.key === key; }) || null; }
 function findTask(id) { return S.records.find(function (t) { return String(t.id) === String(id); }) || null; }
 const KEY_RANK = { urgent: 0, medium: 1, low: 2 };
@@ -198,7 +210,7 @@ function popupFor(g) {
   dir.className = "dir";
   dir.textContent = "Directions";
   dir.addEventListener("click", function () {
-    const u = dirUrl(placeOf(g.tasks[0] || g), { lat: g.lat, lng: g.lng });
+    const u = dirUrl(placeOf(g), { lat: g.lat, lng: g.lng });
     if (u) window.open(u, "_blank", "noopener");
   });
   row.appendChild(view);
@@ -266,8 +278,11 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 async function geocodePass() {
   const run = ++S.geoRun;
-  const todo = groups(S.records).filter(function (g) {
-    return g.projectId !== null && (g.lat === null || g.lng === null) && (g.address || g.city) && !S.geoDone[g.key];
+  // (their words as they are find the place; an amount in them, hidden from this person, is not sent there nor kept with the
+  // city: such an address is looked for by its city alone, and a city like that not at all)
+  const plain = function (w) { return S.words(w || "") === String(w || ""); };
+  const todo = groupByProject(S.records).filter(function (g) {
+    return g.projectId !== null && (g.lat === null || g.lng === null) && (g.address || g.city) && plain(g.city) && !S.geoDone[g.key];
   });
   if (!todo.length) return;
   let cache = {};
@@ -280,14 +295,15 @@ async function geocodePass() {
     S.geoDone[g.key] = true;
     status.style.display = "block";
     status.textContent = "Locating " + (i + 1) + "/" + todo.length + "…";
-    let loc = await nominatim([g.address, g.city, "CA"].filter(Boolean).join(", "));
-    asked++;
+    const street = plain(g.address);
+    let loc = null;
+    if (street) { loc = await nominatim([g.address, g.city, "CA"].filter(Boolean).join(", ")); asked++; }
     let fromCity = false;
     if (!loc && g.city) {
       const ck = String(g.city).trim().toLowerCase();
       if (cache[ck]) loc = { lat: cache[ck][0], lng: cache[ck][1] };
       else if (asked < GEO_MAX) {
-        await sleep(GEO_GAP_MS);
+        if (street) await sleep(GEO_GAP_MS);
         loc = await nominatim(g.city + ", CA");
         asked++;
         if (loc) cache[ck] = [loc.lat, loc.lng];
@@ -330,6 +346,7 @@ function stopPinMove(back) {
   if (!pm) return;
   if (back) pm.marker.setLatLng(pm.from);
   pm.marker.dragging.disable();
+  pm.marker.setZIndexOffset(0);
   pm.marker.off("drag", positionPinCtl);
   S.map.off("move zoom", positionPinCtl);
   el("tmPinCtl").style.display = "none";
@@ -346,6 +363,7 @@ function startPinMove(key) {
   S.pinMove = { key: key, marker: mk, from: mk.getLatLng() };
   mk.closePopup();
   mk.dragging.enable();
+  mk.setZIndexOffset(10000);                                    // another project's pin may lie right on it: this one is taken hold of
   mk.on("drag", positionPinCtl);
   S.map.on("move zoom", positionPinCtl);
   S.map.panTo(mk.getLatLng(), { animate: true, duration: 0.5 });
@@ -427,7 +445,7 @@ function renderMaster() {
   const scroll = el("tmScroll");
   if (!tasks.length) { scroll.innerHTML = '<div class="tm-empty">No open tasks</div>'; return; }
   if (S.masterSort === "project") {
-    scroll.innerHTML = groupByProject(tasks).map(function (g) {
+    scroll.innerHTML = groups(tasks).map(function (g) {
       const sorted = g.tasks.slice().sort(sortByPri);
       const sub = g.projectId === null ? "" : [g.number, g.name].filter(Boolean).join(" — ");
       return '<div class="tm-sec"><span>' + esc(pinLabel(g)) + "</span>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "<i></i></div>" +
@@ -487,19 +505,17 @@ function closeD1() {
 }
 
 /* ── sheet 2: one task ────────────────────────────────────────────────── */
-const DRAFT = "dcr2:taskDraft:";
-function draftKey(id) { return DRAFT + S.me.id + ":" + id; }
-function readDraft(id) {
-  try { const d = JSON.parse(store.get(draftKey(id), "") || "null"); return d && Date.now() - Number(d.at || 0) < 30 * 86400000 ? d : null; }
-  catch (e) { return null; }
+const updateKey = function (id) { return keyOf(UPDATE, S.me, id); };
+function keepBox(id, t) { const at = findTask(id); type(updateKey(id), { t: t, p: at && at.projectId ? Number(at.projectId) : undefined }); }
+function openForm(on) { el("tmNoteForm").hidden = !on; el("tmAddNote").setAttribute("aria-expanded", String(on)); }
+/** Something kept has changed: here, in another window, or a look found out how it ended (news). */
+function heard(key, news) {
+  if (!S.taskId || key !== updateKey(S.taskId) || !el("tmNoteText")) return;
+  paint(key, S.me, el("tmNoteText"), el("tmNoteSent"));
+  if (news) { openForm(true); updateEnded(env(), S.taskId, news, noteStatus); refreshSoon(); }
 }
-function setDraft(id, t, key, keyFor) {
-  const was = readDraft(id) || {};
-  const d = { t: t || "", at: Date.now() };
-  const k = key !== undefined ? key : was.key;
-  if (k) { d.key = k; d.keyFor = keyFor !== undefined ? keyFor : was.keyFor; }
-  store.set(draftKey(id), String(d.t).trim() || d.key ? JSON.stringify(d) : null);
-}
+const env = function () { return { me: S.me, errorText: errorText }; };
+const sayer = function (id) { return function (kind, text) { if (String(S.taskId) === String(id)) noteStatus(kind, text); }; };
 
 function notesHtml(t) {
   const notes = (t.notes || []).slice().reverse();
@@ -516,9 +532,10 @@ function openD2(id) {
   S.taskId = String(t.id);
   const g = groupOf(t.projectId === null ? "none" : String(t.projectId), S.records);
   el("tmD2Addr").textContent = g ? pinLabel(g) : "";
-  el("tmD2Sub").textContent = [t.projectNumber, t.projectName].filter(Boolean).join(" — ");
+  const pl = placeOf(shown(t));
+  el("tmD2Sub").textContent = pl.project;
   el("tmD2Move").hidden = !(S.can.move && g && S.markers[g.key]);
-  const dir = dirUrl(placeOf(t), t);
+  const dir = dirUrl(pl, t);
   el("tmD2Dir").hidden = !dir;
   if (dir) el("tmD2Dir").href = dir;
   const work = canWork(S.me, t);
@@ -547,23 +564,22 @@ function openD2(id) {
           '<label for="tmNoteText" class="tm-sh" style="display:block;margin:12px 0 0">Your note</label>' +
           '<textarea id="tmNoteText" maxlength="' + NOTE_MAX + '" placeholder="Write your note here..."></textarea>' +
           '<button type="button" class="tm-save" id="tmNoteSave">Save Note</button>' +
-          '<span class="tm-st" id="tmNoteSt" role="status" aria-live="polite"></span>' +
+          '<span class="tm-st" id="tmNoteSt" role="status" aria-live="polite"></span><div id="tmNoteSent"></div>' +
         "</div>"
       : '<p class="tm-nonote">' + esc(S.me.role === "viewer" ? "View only." : "Only the person it is given to (or who asked for it), a lead, a manager or an admin updates this task.") + "</p>") +
     '<a class="tm-mylink" href="my-tasks.html?task=' + encodeURIComponent(t.id) + '">Open in My Tasks ›</a>';
   if (work) {
     const ta = el("tmNoteText");
-    const d = readDraft(t.id);
-    if (d && d.t) { ta.value = d.t; el("tmNoteForm").hidden = false; el("tmAddNote").setAttribute("aria-expanded", "true"); noteStatus("", "Draft restored — it hasn't been sent yet."); }
-    let timer = null;
-    ta.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { setDraft(t.id, ta.value); }, 350); });
+    paint(updateKey(t.id), S.me, ta, el("tmNoteSent"));
+    if (ta.value) noteStatus("", "Draft restored — it hasn't been sent yet.");
+    if (ta.value || el("tmNoteSent").innerHTML) openForm(true);
+    ta.addEventListener("input", function () { keepBox(t.id, ta.value); });
     el("tmAddNote").addEventListener("click", function () {
-      const f = el("tmNoteForm");
-      f.hidden = !f.hidden;
-      el("tmAddNote").setAttribute("aria-expanded", String(!f.hidden));
-      if (!f.hidden) ta.focus();
+      openForm(el("tmNoteForm").hidden);
+      if (!el("tmNoteForm").hidden) ta.focus();
     });
     el("tmNoteSave").addEventListener("click", function () { saveNote(t.id); });
+    el("tmNoteSent").addEventListener("click", function (e) { if (e.target.closest("[data-again-for]")) updateAgain(env(), t.id, sayer(t.id)); });
   }
   showOver("tmOver2");
 }
@@ -577,8 +593,6 @@ function noteStatus(kind, text) {
 
 function closeD2(quiet) {
   el("tmOver2").classList.remove("open");
-  const ta = el("tmNoteText");
-  if (ta && S.taskId && ta.value.trim()) setDraft(S.taskId, ta.value);
   S.taskId = "";
   if (!quiet && S.master) renderMaster();
 }
@@ -586,100 +600,78 @@ function closeD2(quiet) {
 function offline(e) { return !e || (!e.status && !e.code) || /fetch|network|Failed to|offline/i.test(String(e.message || "")); }
 
 async function saveNote(id) {
-  const t = findTask(id);
-  const ta = el("tmNoteText");
+  const t = findTask(id), ta = el("tmNoteText"), btn = el("tmNoteSave");
   if (!t || !ta) return;
   if (S.busy[id]) { noteStatus("", "Still saving — one moment."); return; }
-  const text = cleanNote(ta.value);
-  if (!text) { noteStatus("err", "Nothing to save."); return; }
-  if (text.length > NOTE_MAX) { noteStatus("err", "Keep the note under 2,000 characters."); return; }
-  const d = readDraft(id);
-  const key = d && d.key && d.keyFor === text ? d.key : clientKey();
-  setDraft(id, ta.value, key, text);
+  keepBox(id, ta.value);
   S.busy[id] = true;
-  el("tmNoteSave").disabled = true;
-  noteStatus("", "Saving…");
-  try {
-    const r = await tasksRepo.addNote(t, text, key);
-    setDraft(id, "", null);
-    store.set(draftKey(id), null);
-    if (!(r && r.already)) {
-      t.notes = (t.notes || []).concat([{ id: "local", day: today(), text: S.mask(text), who: S.me.name || "", via: "portal", viaLabel: "" }]);
-      t.lastNote = S.mask(text); t.lastUpdateSource = "note"; t.daysSinceUpdate = 0; t.needsUpdate = false;
-    }
-    if (String(S.taskId) === String(id)) {
-      ta.value = "";
-      el("tmNotes").innerHTML = notesHtml(t);
-      el("tmNoteForm").hidden = true;
-      el("tmAddNote").setAttribute("aria-expanded", "false");
-    }
+  btn.disabled = true;
+  const r = await sendUpdate(env(), id, sayer(id));
+  delete S.busy[id];
+  if (el("tmNoteSave")) el("tmNoteSave").disabled = false;
+  if (r.end === "in") {
+    const words = S.mask(r.sent.t);
+    t.notes = (t.notes || []).concat([{ id: "local", day: today(), text: words, who: S.me.name || "", via: "portal", viaLabel: "" }]);
+    t.lastNote = words; t.lastUpdateSource = "note"; t.daysSinceUpdate = 0; t.needsUpdate = false;
+    if (String(S.taskId) === String(id)) { el("tmNotes").innerHTML = notesHtml(t); if (!ta.value.trim()) openForm(false); }
     toast("Saved ✓", "#1f7a4d");
     refreshSoon();
-  } catch (e) {
-    if (e && e.complete) {
-      store.set(draftKey(id), null);
-      gone(t, "done", text);
-    } else {
-      noteStatus("err", offline(e) ? "No signal — your note is kept on this phone. Tap Save Note again when you have signal." : errorText(e) + " Your note is kept here.");
-    }
-  } finally {
-    delete S.busy[id];
-    const b = el("tmNoteSave");
-    if (b) b.disabled = false;
-  }
+  } else if (r.err && r.err.complete) gone(t, "done");
 }
 
-/** A task finished (or given away) elsewhere: it leaves the map; any words still typed are shown. */
-function gone(t, how, words) {
-  const ta = String(S.taskId) === String(t.id) ? el("tmNoteText") : null;
-  const unsent = ((ta && ta.value) || words || "").trim();
+/** A task finished (or given away) elsewhere: it leaves the map. The words still typed are shown, or found among its updates (kept-words.js judge). */
+function gone(t, how) {
   S.records = S.records.filter(function (x) { return String(x.id) !== String(t.id); });
-  if (String(S.taskId) === String(t.id)) { if (ta) ta.value = ""; closeD2(true); }
+  if (String(S.taskId) === String(t.id)) closeD2(true);
   afterChange();
-  const title = how === "done" ? "“" + t.title + "” was marked complete elsewhere." : "“" + t.title + "” is no longer on your list.";
-  if (unsent) D().alert(title + " Your note was not added. What you wrote: “" + unsent + "”", { title: how === "done" ? "This task is already complete" : "Not on your list any more" });
-  else toast(how === "done" ? "Completed elsewhere: " + t.title : "No longer yours: " + t.title);
+  toast(how === "done" ? "Completed elsewhere: " + t.title : "No longer yours: " + t.title);
+  judgeAll(t);
+}
+/** What can't go any more is shown once. was: a task that has just left the list. */
+function judgeAll(was) {
+  judge(S.me, { quiet: formOpen(), titleOf: function (id) { const t = was && String(was.id) === String(id) ? was : findTask(id); return t ? t.title : ""; } });
 }
 
 async function markComplete(id, btn) {
   const t = findTask(id);
-  if (!t || S.busy[id]) return;
-  const v = await D().modal({
-    title: "Mark as complete?",
-    message: "“" + t.title + "” will leave the list and the map. Add a closing note if there is anything the office should know.",
-    okText: "Yes, complete",
-    fields: [{ name: "note", type: "textarea", rows: 3, label: "Closing note (optional)", value: (readDraft(id) || {}).t || "", placeholder: "e.g. All framed, photos taken" }],
-    validate: function (x) { return String(x.note || "").trim().length > NOTE_MAX ? "Keep the closing note under 2,000 characters." : ""; },
-  });
-  if (!v) return;
-  const note = String(v.note || "").trim();
-  S.busy[id] = true;
-  if (btn) { btn.textContent = "…"; btn.disabled = true; }
-  try {
-    const r = await tasksRepo.complete(t, note, S.me && S.me.id);
-    store.set(draftKey(id), null);
+  if (!t) return;
+  if (S.busy[id]) { toast(S.busy[id] === "look" ? STILL : "Still saving — one moment."); return; }
+  const place = function () { return [S.taskId, S.current, S.master].join("/"); }, at = place(), name = btn ? btn.textContent : "";
+  const rest = function (how) { if (how) S.busy[id] = how; else delete S.busy[id]; if (btn) { btn.textContent = how ? "…" : name; btn.disabled = !!how; } };
+  const r = await finishTask(env(), t, { now: function () { return findTask(id); }, say: function (w) { toast(w); }, looks: function (on) { rest(on ? "look" : ""); },
+    ask: async function (words, waited) {
+      if (waited && (at !== place() || formOpen() || document.querySelector(".dcr-mo.open"))) return false;
+      const v = await D().modal({
+        title: "Mark as complete?",
+        message: "“" + t.title + "” will leave the list and the map. Add a closing note if there is anything the office should know.",
+        okText: "Yes, complete",
+        fields: [{ name: "note", type: "textarea", rows: 3, label: "Closing note (optional)", value: words, placeholder: "e.g. All framed, photos taken" }],
+        validate: function (x) { return cleanNote(x.note).length > NOTE_MAX ? "Keep the closing note under 2,000 characters." : ""; },
+      });
+      return v ? cleanNote(v.note) : null;
+    },
+    busy: function () { rest("complete"); } });
+  delete S.busy[id];
+  if (r.end === "left") return;
+  if (r.end === "busy") { toast(r.say); return; }
+  if (r.end === "in") {
     S.records = S.records.filter(function (x) { return String(x.id) !== String(id); });
     if (String(S.taskId) === String(id)) closeD2(true);
     afterChange();
-    if (r && r.already && note) {
+    if (r.row && r.row.already && r.note) {
       // completed elsewhere first: the database still kept the closing words, as an update of their own
-      D().alert("“" + t.title + "” was marked complete elsewhere before you did. Your closing note was still added to its updates: “" + note + "”",
+      D().alert("“" + t.title + "” was marked complete elsewhere before you did. Your closing note was still added to its updates: “" + r.note + "”",
         { title: "This task was already complete" });
-    } else if (r && r.already) {
-      toast("Already complete: " + t.title);
-    } else {
-      toast("✓ Marked complete", "#1f7a4d");
-    }
+    } else if (r.row && r.row.already) toast("Already complete: " + t.title);
+    else toast("✓ Marked complete", "#1f7a4d");
     refreshSoon();
-  } catch (e) {
-    if (btn) { btn.textContent = "✓"; btn.disabled = false; }
-    if (note) setDraft(id, note);
-    if (e && (e.code === "PT409" || e.status === 409)) refreshSoon(0);
-    D().alert((e && (e.code === "PT409" || e.status === 409) ? "Someone changed this task while you had it open — it is shown fresh now; check it and complete it again." : offline(e)
-      ? "No signal — the task is still open. Try again when you have signal." : errorText(e)) + (note ? " Your closing note is kept." : ""), { title: "Not marked complete" });
-  } finally {
-    delete S.busy[id];
+    return;
   }
+  rest("");
+  const moved = r.end === "no" && (r.err.code === "PT409" || r.err.status === 409);
+  if (moved) refreshSoon(0);
+  D().alert((notDone(r) || (moved ? "Someone changed this task while you had it open — it is shown fresh now; check it and complete it again." : errorText(r.err))) + (r.note ? " Your closing note is kept." : ""),
+    { title: r.end === "no" || r.end === "back" ? "Not marked complete" : "No answer came" });
 }
 
 /** After the records changed: the bar, the panel, the pins and whichever sheet is open. */
@@ -734,6 +726,7 @@ async function refresh() {
       if (one !== undefined) gone(before, one && one.done ? "done" : "gone");
     }
     afterChange();
+    judgeAll(before);
     geocodePass();
   } catch (e) { /* the map keeps what it shows; it reads again on the next change or focus */ }
   finally { refreshing = false; }
@@ -836,7 +829,10 @@ function wire() {
 async function init() {
   S.me = await boot("tasks");
   S.mask = maskFor(S.me);
+  S.words = shownWords("project", seesPrices(S.me));
   S.can.create = canCreate(S.me);
+  onKept(heard);
+  onNames(function () { refreshSoon(0); });               // (the lists were drawn before the names came)
   S.can.move = can(S.me, "projects");                   // set_project_location 'manual': managers and admins
   wire();
   initMap();
@@ -852,6 +848,7 @@ async function init() {
   if (!S.records.length) toast("No open tasks right now");
   else if (!S.records.some(function (t) { return t.projectId !== null; })) toast("Your tasks have no job on the map — see All Tasks");
   startLive();
+  judgeAll();
   geocodePass();
 }
 

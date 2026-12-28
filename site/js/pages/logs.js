@@ -3,14 +3,15 @@
    Every project's log lines in a window — Today, Morning, Afternoon, Yesterday, This week (Sat to
    Fri), Last week, This month — computed in Pacific time (map/pacific.js), at most 800, grouped by
    project; or one project's whole history (the newest 300) through the project search. A group's
-   heading opens that project's Log tab. Imported lines show "Juan · old portal"; long ones fold;
-   amounts in notes are masked for people without the prices switch. Live: new lines appear in
+   heading opens that project's Activity. Imported lines show "Juan · old portal"; long ones fold;
+   amounts in notes and in the project's own words are masked for people without the prices switch. Live: new lines appear in
    place — the list is swapped only once the new answer is there (no "Loading…" in between), the
    page stays where it was scrolled, lines opened with "more" stay open, and a burst of changes is
    read once (every 5 seconds at most while the page is scrolled down).
    Check-off notes (DCR Desktop 2.26): every note has its box - people who may write notes tick any note off
    or take the tick off (note-ticks.js), everyone else sees a to-do's box and a tick - and a ticked note says
-   "✓ Done Nov 2 · Cristobal". */
+   "✓ Done Nov 2 · Cristobal". A line whose author has no name yet says "Someone" (the names came late: they come into
+   the list, repo/people.js). */
 
 import { boot, el, esc, errorText, maskFor, can, toast } from "./shell.js";
 import * as activityRepo from "../repo/activity.js";
@@ -18,7 +19,8 @@ import * as projectsRepo from "../repo/projects.js";
 import { LOG_FILTERS, logWindow, fmtWhen } from "../map/pacific.js";
 import { groupByProject, foldText, checkHtml, doneHtml } from "../map/activity.js";
 import { wireTicks } from "./note-ticks.js";
-import { switcherLabel, projectTitle } from "../map/projects.js";
+import { switcherLabel, projectTitle, shownProject } from "../map/projects.js";
+import { onNames } from "../repo/people.js";
 
 const state = { projects: [], byId: {}, filter: "today", lines: [], projMode: null, seq: 0, mask: null, timer: null,
   open: new Set(), lastLive: 0, me: null, canLog: false };
@@ -27,8 +29,8 @@ function lineKey(l) { return String(l.id != null ? l.id : (l.projectID + "|" + l
 
 function title(pid, line) {
   const p = state.byId[String(pid)];
-  if (p) return projectTitle(p);
-  if (line && (line.projectNumber || line.projectName)) return [line.projectNumber, line.projectName].filter(Boolean).join(" — ");
+  if (p) return projectTitle(p);                          // (its words as this person may see them: init)
+  if (line && (line.projectNumber || line.projectName)) return [line.projectNumber, state.mask(line.projectName)].filter(Boolean).join(" — ");
   return "Project " + pid;
 }
 
@@ -46,7 +48,7 @@ function render() {
     const p = state.byId[g.pid] || {};
     const sub = [p.projectAddress, p.projectCity, p.projectClientName].filter(Boolean).join(" · ");
     return '<div class="lg-proj">' +
-      '<a class="lg-proj-head" href="project.html?id=' + encodeURIComponent(g.pid) + '&tab=log" title="Open the project\'s log">' +
+      '<a class="lg-proj-head" href="project.html?id=' + encodeURIComponent(g.pid) + '&side=activity" title="Open the project\'s activity">' +
         '<span class="lg-proj-name">' + esc(title(g.pid, g.rows[0])) + "</span>" +
         '<span class="lg-proj-sub">' + esc(sub) + "</span>" +
         '<span class="lg-count">' + g.rows.length + "</span></a>" +
@@ -60,7 +62,7 @@ function render() {
           '<div class="lg-text" data-key="' + esc(key) + '" data-full="' + (f.more && !opened ? esc(l.logDescription) : "") + '">' +
             esc(opened ? l.logDescription : f.short) + "</div>" +
           (f.more && !opened ? '<button type="button" class="lg-more" data-more="1">more</button>' : "") + doneHtml(l, esc) +
-          (l.logUserName ? '<div class="lg-user">— ' + esc(l.logUserName) + "</div>" : "") + "</div>";
+          (l.logUserName || l.createdBy ? '<div class="lg-user">— ' + esc(l.logUserName || "Someone") + "</div>" : "") + "</div>";
       }).join("") + "</div>";
   }).join("");
 }
@@ -141,9 +143,10 @@ async function init() {
       b.remove();
     }
   });
+  onNames(function () { load(true); });
   render();
   try {
-    state.projects = await projectsRepo.loadProjects();
+    state.projects = (await projectsRepo.loadProjects()).map(function (p) { return shownProject(p, state.mask); });
     state.projects.forEach(function (p) { state.byId[String(p.id)] = p; });
     el("lgProjects").innerHTML = state.projects.map(function (p) { return '<option value="' + esc(switcherLabel(p)) + '"></option>'; }).join("");
   } catch (e) { /* names degrade gracefully: the embed carries number and name */ }

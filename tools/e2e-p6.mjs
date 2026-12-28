@@ -270,6 +270,8 @@ async function main() {
       // the phone in the person's hand: the tab in front (the page marks answers read only while it is seen)
       await f.call("Page.bringToFront");
       await f.size(390, 844, true);
+      // (the others signed in after this person in the same browser: only the last one's words are kept, js/kept.js)
+      await signIn(f, "field", "dashboard.html");
       await open(f, "/my-assistant.html#today", "!document.getElementById('maTabs').hidden && /Work hours/.test(document.getElementById('maToday').innerText)", 15000);
       await sleep(600);
       const today = await text(f, "#maToday");

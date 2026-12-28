@@ -12,11 +12,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { LOOK_MS } from "../site/js/map/sent-words.js";
 import "../site/js/common2.js";                 // (before there is a window: it would wait for a real page's start)
 import { makeDom, scan, EVIL } from "./console/console-page-dom.mjs";
 import { available, freshEngine, person, clientAs } from "./pages-engine.mjs";
 import { useClient } from "../site/js/repo/_db.js";
 import * as repo from "../site/js/repo/assistant.js";
+import { waitingWords, signedInHere, forgetAtSignOut } from "../site/js/kept.js";
 
 const skip = !available && "the demo database (tools/fake) is not here";
 const bodyOf = (f) => /<body>([\s\S]*)<\/body>/.exec(readFileSync(new URL("../site/" + f, import.meta.url), "utf8").replace(/\r\n/g, "\n"))[1].replace(/<script[\s\S]*?<\/script>/g, "");
@@ -24,11 +26,12 @@ const MINE = bodyOf("my-assistant.html"), OFFICE = bodyOf("assistant-admin.html"
 
 /* the browser stand-in: the page modules are imported only once it is there */
 const kept = new Map();
-globalThis.localStorage = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
+globalThis.localStorage = { get length() { return kept.size; }, key: (i) => [...kept.keys()][i] || null, getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
 globalThis.location = { search: "", hash: "", pathname: "/my-assistant.html", reload() {} };
 globalThis.history = { state: null, replaceState() {} };
 globalThis.Node = class { static [Symbol.hasInstance](x) { return !!x && typeof x.nodeType === "number"; } };
-globalThis.window = { __MA_TEST__: true, __AA_TEST__: true, addEventListener() {}, removeEventListener() {}, matchMedia: null, location: globalThis.location, history: globalThis.history };
+const heard = [];                                          // what the pages listen for on the window: [what, fn]
+globalThis.window = { __MA_TEST__: true, __AA_TEST__: true, addEventListener(what, fn) { heard.push([what, fn]); }, removeEventListener() {}, matchMedia: null, location: globalThis.location, history: globalThis.history };
 globalThis.document = makeDom("<!doctype html><html><head></head><body>" + MINE + "</body></html>");
 await import("../site/js/pages/my-assistant.js");
 const P = window.DCRMyAssistant;
@@ -120,7 +123,7 @@ test("while it works: the progress line, changed without drawing the chat again;
   assert.equal(document.querySelectorAll(".ma-mstat").filter((n) => n.textContent === P.strings.en.thinking).length, 1, "the next question only waits");
   S.live = true;
   const real = globalThis.setTimeout, asked = [];
-  globalThis.setTimeout = (fn, ms) => { asked.push(ms); return 0; };
+  globalThis.setTimeout = (fn, ms) => { if (ms !== LOOK_MS) asked.push(ms); return 0; };   // (the read's own limit is no turn)
   try { await P.poll(); } finally { globalThis.setTimeout = real; }
   assert.deepEqual(asked, [5000]);
   E.p6.pc.openQuestion(q, "another");
@@ -436,7 +439,7 @@ test("an admin's page asks every minute also when nothing waits, and an open dia
   const me = await open(E, "admin");
   const timer = async () => {
     const real = globalThis.setTimeout, asked = [];
-    globalThis.setTimeout = (fn, ms) => { asked.push(ms); return 0; };
+    globalThis.setTimeout = (fn, ms) => { if (ms !== LOOK_MS) asked.push(ms); return 0; };   // (the read's own limit is no turn)
     try { await P.poll(); } finally { globalThis.setTimeout = real; }
     return asked;
   };
@@ -557,6 +560,386 @@ test("nothing of the chat is kept on the phone: only the draft and the language"
   answer(E, q, { text: "SECRET-FIGURE", cards: [] });
   await again();
   assert.ok(!/SECRET/.test(JSON.stringify([...kept])));
+});
+
+/* ── a weak signal (docs/PORTAL-PARITY.md §6.4, §6.5): the project page's rules hold here, too ── */
+
+const dead = () => new TypeError("Failed to fetch");
+const inBox = () => (document.querySelector(".dcr-mo.open") ? document.getElementById("dcrMoErr") : null);
+
+test("a weak signal: opening, a question and a change say so after 2.5 seconds; the words go with the answer", { skip }, async () => {
+  const E = await fresh(false);
+  const p = await person("field");
+  await open(E, "field");
+  Object.assign(S, JSON.parse(JSON.stringify(FRESH)));
+  let waiting = held(E, p.id, "my_assistant");
+  const opening = P.open({ id: p.id, name: p.name, role: p.role }, { watch: false });
+  await until(() => waiting.length === 1, "the read");
+  assert.ok(!$("maRetry"), "nothing is said at first");
+  await until(() => $("maRetry"), "the words");
+  assert.ok($("maBanner").textContent.includes(P.strings.en.weak));
+  waiting[0].go();
+  await opening;
+  clearTimeout(S.pollTimer);
+  assert.ok(!$("maRetry") && !$("maBanner").textContent.includes(P.strings.en.weak), "the page is there");
+  waiting = held(E, p.id, "assistant_say", "assistant_op");
+  $("maText").value = "What do I have tomorrow?";
+  $("maForm").dispatchEvent({ type: "submit", preventDefault() {} });
+  const it = S.data.items.find((x) => x.by !== "office" && !x.done && x.kind === "reminder") || S.data.items.find((x) => !x.done);
+  const box = buttons("done").find((b) => b.getAttribute("data-id") === it.id);
+  box.checked = true;
+  box.dispatchEvent({ type: "change" });
+  await until(() => waiting.length === 2, "both writes");
+  await until(() => $("maStatus").textContent === P.strings.en.weak && $("maItemNote").textContent === P.strings.en.weak, "both say so");
+  waiting.forEach((w) => w.go());
+  await until(() => $("maStatus").textContent === P.strings.en.sent && !$("maItemNote").textContent, "the words are gone");
+  clearTimeout(S.pollTimer);
+  assert.equal(E.rows.assistant_items.find((x) => x.id === it.id).done, true);
+});
+
+test("a change without an answer is looked for: there, it counts as saved and is not written twice; not there, what was typed stays in the box", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const real = clientAs(E, me.id);
+  let mode = "after";                                    // it was written and the answer got lost; "before": it never arrived; "none": the look gets no answer either
+  useClient(Object.assign({}, real, { rpc: async (name, args) => {
+    if (name === "my_assistant" && mode === "none") throw dead();
+    if (name !== "assistant_op") return real.rpc(name, args);
+    if (mode === "after") await real.rpc(name, args);
+    throw dead();
+  } }));
+  const mine = (words) => E.rows.assistant_items.filter((x) => x.profile_id === me.id && x.text === words);
+  const add = async (words) => {
+    buttons("add").find((b) => b.getAttribute("data-kind") === "todo").click();
+    await until(() => inBox(), "the box");
+    document.getElementById("dcrMoF0").value = words;
+    document.getElementById("dcrMoYes").click();
+  };
+  await add("Bring the long level");
+  await until(() => !inBox(), "saved: the box closes");
+  assert.equal(mine("Bring the long level").length, 1);
+  assert.ok($("maItems").textContent.includes("Bring the long level") && $("maItemNote").textContent === P.strings.en.saved);
+  mode = "before";
+  await add("Call the lumber yard");
+  await until(() => inBox().textContent, "the words");
+  assert.equal(inBox().textContent, P.strings.en.notThere);
+  assert.equal(document.getElementById("dcrMoF0").value, "Call the lumber yard", "the words stay where they were typed");
+  mode = "none";
+  document.getElementById("dcrMoYes").click();
+  await until(() => inBox().textContent === P.strings.en.maybeSaved, "nobody knows");
+  mode = "after";
+  document.getElementById("dcrMoYes").click();
+  await until(() => !inBox(), "saved at last");
+  assert.equal(mine("Call the lumber yard").length, 1);
+  // the settings and a note, on the Me panel: their words stand there
+  $("maEvening").checked = !$("maEvening").checked;
+  mode = "before";
+  $("maPrefs").dispatchEvent({ type: "submit", target: $("maPrefs"), bubbles: true, preventDefault() {} });
+  await until(() => $("maPrefStatus").textContent === P.strings.en.notThere, "the settings' own line");
+  mode = "after";
+  $("maMemText").value = "I start at 6 am";
+  $("maMemForm").dispatchEvent({ type: "submit", target: $("maMemForm"), bubbles: true, preventDefault() {} });
+  await until(() => $("maMe").textContent.includes("I start at 6 am"), "the note");
+  assert.equal(E.rows.assistant_memory.filter((n) => n.profile_id === me.id && n.text === "I start at 6 am").length, 1);
+  useClient(real);
+});
+
+test("a question whose answer got lost is ONE question at the next Send, also where the device keeps nothing for this person", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const real = clientAs(E, me.id);
+  let lost = true;
+  useClient(Object.assign({}, real, { rpc: async (name, args) => {
+    const r = await real.rpc(name, args);
+    if (name === "assistant_say" && lost) throw dead();
+    return r;
+  } }));
+  const send = () => $("maForm").dispatchEvent({ type: "submit", preventDefault() {} });
+  $("maText").value = "What's on my week?";
+  send();
+  await until(() => $("maStatus").textContent === P.strings.en.noSignal, "no answer");
+  assert.equal([...kept.keys()].filter((k) => k.includes("draft")).length, 0, "(another person's sign-in: nothing is kept)");
+  assert.equal($("maText").value, "What's on my week?");
+  lost = false;
+  send();
+  await until(() => $("maStatus").textContent === P.strings.en.sent, "sent");
+  clearTimeout(S.pollTimer);
+  assert.equal(E.rows.assistant_messages.filter((m) => m.profile_id === me.id && m.text === "What's on my week?").length, 1);
+  useClient(real);
+});
+
+/* the page's own writes: "lost": it was written and the answer got lost; "" as usual */
+function losing(E, pid, name) {
+  const real = clientAs(E, pid), w = { how: "lost", calls: [] };
+  useClient(Object.assign({}, real, { rpc: async (n, a) => {
+    if (n === name) w.calls.push(a);
+    const r = await real.rpc(n, a);
+    if (n === name && w.how === "lost") throw dead();
+    return r;
+  } }));
+  return w;
+}
+const type = (id, words) => { $(id).value = words; $(id).dispatchEvent({ type: "input" }); };
+const askIt = () => $("maForm").dispatchEvent({ type: "submit", preventDefault() {} });
+const answered = (E) => E.p6.pc.answerChats();                     // the assistant's answer to every question that waits
+
+test("a question whose answer got lost, seen in the chat: it was sent, the box is emptied of it, and the same words asked again are a new question", { skip }, async () => {
+  const E = await fresh(false);
+  const words = "What do I have tomorrow?";
+  assert.ok(P.strings.en.suggest.includes(words));
+  for (const how of ["the suggestion", "typed", "the box emptied first"]) {
+    const me = await open(E, "field");
+    const count = () => E.rows.assistant_messages.filter((m) => m.profile_id === me.id && m.text === words).length;
+    const before = count();
+    const w = losing(E, me.id, "assistant_say");
+    type("maText", words);
+    askIt();
+    await until(() => $("maStatus").textContent === P.strings.en.noSignal, "no answer");
+    if (how === "the box emptied first") type("maText", "");
+    else {
+      await again();                                       // it waits in the chat: it was sent
+      assert.deepEqual([$("maText").value, $("maStatus").textContent], ["", P.strings.en.sent], how);
+    }
+    answered(E);
+    await again();
+    w.how = "";
+    if (how === "the suggestion") buttons("suggest").find((b) => b.getAttribute("data-text") === words).click(); else type("maText", words);
+    askIt();
+    await until(() => $("maStatus").textContent === P.strings.en.sent && !$("maText").value, "sent");
+    clearTimeout(S.pollTimer);
+    assert.equal(count(), before + 2, how + ": asked twice");
+    assert.notEqual(w.calls[0].p_client_id, w.calls[1].p_client_id);
+    answered(E);
+  }
+  // words written on meanwhile stay, and go as a question of their own
+  const me = await open(E, "field");
+  losing(E, me.id, "assistant_say");
+  type("maText", "Is the saw back?");
+  askIt();
+  await until(() => $("maStatus").textContent === P.strings.en.noSignal, "no answer");
+  type("maText", "Is the saw back? And the ladder?");
+  await again();
+  assert.deepEqual([$("maText").value, S.tried], ["Is the saw back? And the ladder?", null]);
+  useClient(clientAs(E, me.id));
+});
+
+test("a page opened with the words of a question that did arrive: the box is empty, nothing says it was not sent", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  losing(E, me.id, "assistant_say");
+  type("maText", "Who has the long ladder?");
+  askIt();
+  await until(() => $("maStatus").textContent === P.strings.en.noSignal, "no answer");
+  const id = S.tried.clientId;
+  Object.assign(S, JSON.parse(JSON.stringify(FRESH)));
+  useClient(clientAs(E, me.id));
+  localStorage.setItem("dcr2:myAssistant.draft.v1:" + me.id, JSON.stringify({ t: "Who has the long ladder?", at: Date.now(), clientId: id, sent: "Who has the long ladder?" }));
+  await P.open({ id: me.id, name: me.name, role: me.role }, { watch: false });
+  clearTimeout(S.pollTimer);
+  assert.deepEqual([$("maText").value, $("maStatus").textContent], ["", P.strings.en.sent]);
+  assert.equal(localStorage.getItem("dcr2:myAssistant.draft.v1:" + me.id), null);
+});
+
+test("a second window without a sign-in of its own (it says the sign-in ended): this one is signed in all along, the next letter is kept, and the sign-out asks", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const key = "dcr2:myAssistant.draft.v1:" + me.id;
+  localStorage.setItem("dcr2:keptFor", JSON.stringify({ id: me.id, ended: Date.now() }));      // (kept.js signInEnded, there)
+  localStorage.setItem("dcr2-auth", JSON.stringify({ user: { id: me.id } }));
+  type("maText", "Why is A000T1 late?");
+  assert.equal(JSON.parse(localStorage.getItem(key)).t, "Why is A000T1 late?");
+  localStorage.removeItem("dcr2-auth");                                                       // the sign-in ended here, too
+  type("maText", "Why is A000T1 late? Ask Sam Rivera");
+  assert.equal(localStorage.getItem(key), null, "nothing comes back to the device");
+  localStorage.setItem("dcr2-auth", JSON.stringify({ user: { id: "somebody-else" } }));
+  type("maText", "Why is A000T1 late");
+  assert.equal(localStorage.getItem(key), null);
+  type("maText", "");
+});
+
+test("… nor is a letter needed: what stands in the box is kept again as soon as that window took it off the device; a real end of the sign-in, or the words sent from another window, bring nothing back", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const key = "dcr2:myAssistant.draft.v1:" + me.id;
+  const now = () => JSON.parse(localStorage.getItem(key) || "null");
+  const elsewhere = (k) => heard.filter((x) => x[0] === "storage").forEach((x) => x[1]({ key: k }));   // (another window changed k)
+  const mark = (v) => localStorage.setItem("dcr2:keptFor", JSON.stringify(v));
+  const typed = () => { localStorage.setItem("dcr2-auth", JSON.stringify({ user: { id: me.id } })); mark({ id: me.id }); type("maText", "Why is A000T1 late?"); assert.ok(now()); };
+  // what signInEnded does there reaches this window as two events: the words are gone, then the mark stands
+  const ended = () => { localStorage.removeItem(key); elsewhere(key); mark({ id: me.id, ended: Date.now() }); elsewhere("dcr2:keptFor"); };
+  typed();
+  S.tried = { clientId: "c-1", sent: "Why is A000T1 late?" };
+  ended();
+  assert.deepEqual([now().t, now().clientId, now().sent], ["Why is A000T1 late?", "c-1", "Why is A000T1 late?"]);
+  assert.deepEqual(waitingWords(me.id), [["a question for your assistant", 1]], "a sign-out asks");
+  // once more: the mark stands already, only the words go
+  localStorage.removeItem(key); elsewhere(key);
+  assert.equal(now().t, "Why is A000T1 late?");
+  // a phone that slept through it: when it is seen again
+  localStorage.removeItem(key);
+  document.listeners.visibilitychange.forEach((fn) => fn({ type: "visibilitychange" }));
+  assert.equal(now().t, "Why is A000T1 late?");
+  S.tried = null;
+  // sent, or emptied, in another window of the same person: nobody's sign-in ended
+  typed(); localStorage.removeItem(key); elsewhere(key);
+  assert.equal(now(), null);
+  // signed out in another window; ended here too; somebody else's sign-in; an empty box
+  typed(); localStorage.removeItem(key); elsewhere(key); localStorage.removeItem("dcr2:keptFor"); elsewhere("dcr2:keptFor");
+  assert.equal(now(), null);
+  typed(); localStorage.removeItem("dcr2-auth"); ended();
+  assert.equal(now(), null);
+  typed(); localStorage.setItem("dcr2-auth", JSON.stringify({ user: { id: "somebody-else" } })); ended();
+  assert.equal(now(), null);
+  typed(); type("maText", ""); ended();
+  assert.equal(now(), null);
+  // somebody signs in in that window, or signs out there: this one hears of the words the moment they go (kept.js: the mark is first)
+  const gone = localStorage.removeItem;
+  try {
+    localStorage.removeItem = function (k) { gone.call(localStorage, k); if (k === key) elsewhere(k); };
+    for (const [what, end] of [["signed in", () => signedInHere("somebody-else")], ["signed out", () => forgetAtSignOut()]]) {
+      typed(); mark({ id: me.id, ended: Date.now() });
+      end();
+      assert.equal(now(), null, what);
+    }
+  } finally { localStorage.removeItem = gone; }
+  await tick(60);                                          // (the look that being seen again set off)
+  clearTimeout(S.pollTimer);
+});
+
+test("a change without an answer is found in the words the database keeps: spaces and empty lines too many are no other change", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  losing(E, me.id, "assistant_op");
+  const mine = () => E.rows.assistant_items.filter((x) => x.profile_id === me.id && x.text === "Call the yard");
+  buttons("add").find((b) => b.getAttribute("data-kind") === "todo").click();
+  await until(() => inBox(), "the box");
+  document.getElementById("dcrMoF0").value = "Call the  yard ";
+  document.getElementById("dcrMoF2").value = "blue one ";
+  document.getElementById("dcrMoYes").click();
+  await until(() => !inBox() || inBox().textContent, "an end");
+  assert.ok(!inBox(), "saved: the box closes");
+  assert.equal(mine().length, 1);
+  buttons("edit").find((b) => b.getAttribute("data-id") === mine()[0].id).click();
+  await until(() => inBox(), "the box again");
+  document.getElementById("dcrMoF2").value = "green one \n\n\n\nor red\t\n";
+  document.getElementById("dcrMoYes").click();
+  await until(() => !inBox() || inBox().textContent, "an end");
+  assert.ok(!inBox(), "saved: the box closes");
+  assert.equal(mine()[0].notes, "green one\n\nor red");
+  // a note: the same, also one that stood there already (the database keeps it once, whatever its capitals)
+  S.panel = "me";
+  for (const words of ["I start  at 6 am ", "i start at 6 AM"]) {
+    $("maMemText").value = words;
+    $("maMemForm").dispatchEvent({ type: "submit", target: $("maMemForm"), bubbles: true, preventDefault() {} });
+    await until(() => !S.busy && !$("maMemText").value, "the note: " + words + " / " + $("maMemNote").textContent);
+    assert.equal(E.rows.assistant_memory.filter((n) => n.profile_id === me.id && /^i start at 6 am$/i.test(n.text)).length, 1);
+  }
+  useClient(clientAs(E, me.id));
+});
+
+test("while the add box is saved its fields and its button rest, and Cancel does not; at a refusal they are written in again", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const waiting = held(E, me.id, "assistant_op");
+  buttons("add").find((b) => b.getAttribute("data-kind") === "todo").click();
+  await until(() => inBox(), "the box");
+  const at = (id) => document.getElementById(id);
+  await tick(30);                                          // (the box takes the keyboard after 20 ms)
+  at("dcrMoF0").value = "Yard list";
+  at("dcrMoF0").focus();
+  at("dcrMoYes").click();
+  await until(() => waiting.length === 1, "the write");
+  const resting = () => ["dcrMoF0", "dcrMoF1", "dcrMoF2", "dcrMoYes", "dcrMoNo"].map((id) => at(id).disabled);
+  assert.deepEqual(resting(), [true, true, true, true, false]);
+  assert.ok(document.activeElement === document.querySelector(".dcr-mo-card"), "the keyboard stays in the dialog");
+  waiting[0].no(Object.assign(new Error("Your list is full - delete some old items first."), { code: "PT409", status: 409 }));
+  await until(() => inBox().textContent, "refused");
+  assert.deepEqual(resting(), [false, false, false, false, false]);
+  assert.ok(document.activeElement === at("dcrMoF0") && at("dcrMoF0").value === "Yard list");
+  at("dcrMoF2").value = "2x6 and hangers";
+  at("dcrMoYes").click();
+  await until(() => waiting.length === 2, "again");
+  waiting[1].go();
+  await until(() => !inBox(), "saved");
+  assert.deepEqual(E.rows.assistant_items.filter((x) => x.profile_id === me.id && x.text === "Yard list").map((x) => x.notes), ["2x6 and hangers"]);
+  useClient(clientAs(E, me.id));
+});
+
+test("the Me panel says itself that a note waits, and keeps what is written on meanwhile; elsewhere a message says it", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const toasts = () => document.querySelectorAll(".dcr2-toast").map((n) => n.textContent);
+  document.querySelectorAll(".dcr2-toast").forEach((n) => n.remove());
+  const later = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => later(fn, ms === 2500 ? 5 : ms, ...a);
+  try {
+    let waiting = held(E, me.id, "assistant_op");
+    document.getElementById("tab-me").click();
+    $("maMemText").value = "I start at 6 am";
+    $("maMemForm").dispatchEvent({ type: "submit", target: $("maMemForm"), bubbles: true, preventDefault() {} });
+    await until(() => $("maMemNote").textContent === P.strings.en.weak, "the line under the note's box");
+    $("maMemText").value = "I start at 6 am and need a ride";
+    waiting[0].go();
+    await until(() => !S.busy, "saved");
+    await tick(10);
+    assert.deepEqual([$("maMemNote").textContent, $("maMemText").value], ["", "I start at 6 am and need a ride"]);
+    assert.deepEqual(toasts(), []);
+    buttons("mem-del").at(-1).click();                       // (its × may be far from that line: a message)
+    await until(() => toasts().includes(P.strings.en.weak), "the message");
+    waiting[1].go();
+    await until(() => !S.busy, "deleted");
+  } finally { globalThis.setTimeout = later; }
+  useClient(clientAs(E, me.id));
+});
+
+test("a note's answer lost in the minute the person stops being an admin: the records' words go from every panel, not from the Me panel alone", { skip }, async () => {
+  const E = await fresh(true);
+  const me = await open(E, "admin");
+  const q = await ask(E, me.id, "Which bills are late?");
+  answer(E, q, { text: "Test Vendor SECRET-WORDS is late.", cards: [{ type: "item", item: { kind: "todo", text: "SECRET-ITEM Test Vendor late" } }] });
+  await again();
+  assert.ok(chat().includes("SECRET-WORDS") && $("maItems").textContent.includes("SECRET-ITEM"));
+  losing(E, me.id, "assistant_op");
+  E.rows.profiles.find((x) => x.id === me.id).role = "manager";
+  $("maMemText").value = "I start at 6 am";
+  $("maMemForm").dispatchEvent({ type: "submit", target: $("maMemForm"), bubbles: true, preventDefault() {} });
+  await until(() => $("maMe").textContent.includes("I start at 6 am"), "the note");
+  assert.ok(!/SECRET/.test(["maChat", "maItems", "maToday", "maTomorrow", "maWeek", "maMe"].map((id) => $(id).textContent).join()));
+  useClient(clientAs(E, me.id));
+});
+
+test("a box left with Cancel while its change is on its way: saved all the same, and the list shows it", { skip }, async () => {
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  const waiting = held(E, me.id, "assistant_op");
+  buttons("add").find((b) => b.getAttribute("data-kind") === "todo").click();
+  await until(() => inBox(), "the box");
+  document.getElementById("dcrMoF0").value = "Sweep the slab";
+  document.getElementById("dcrMoYes").click();
+  await until(() => waiting.length === 1, "the write");
+  document.getElementById("dcrMoNo").click();
+  await until(() => !inBox(), "closed");
+  waiting[0].go();
+  await until(() => $("maItems").textContent.includes("Sweep the slab"), "the list");
+});
+
+test("no wait without an end: a change is given up like every write of the site, a read while the page is open after 20 seconds, and the page asks on", { skip }, async () => {
+  const src = readFileSync(new URL("../site/js/repo/assistant.js", import.meta.url), "utf8");
+  assert.ok(/write\(RPC\.op,/.test(src) && /write\(RPC\.say,/.test(src) && /must\(await atMost\(c\.rpc\(name, args\), ms\)\)/.test(src));
+  const page = readFileSync(new URL("../site/js/pages/my-assistant.js", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.deepEqual(page.match(/[^\n]*repo\.page\([^\n]*/g).map((l) => l.trim()), ["var d = await repo.page({ agenda: true });"], "only the first one waits, and says so");
+  assert.ok(/export function look\(o\) \{ return write\(RPC\.page, asked\(o\), LOOK_MS\); \}/.test(src) && page.match(/repo\.look\(/g).length === 3);
+  const E = await fresh(false);
+  const me = await open(E, "field");
+  await repo.say("Still there?", "t-weak");
+  await again();
+  const real = clientAs(E, me.id), later = globalThis.setTimeout;
+  useClient(Object.assign({}, real, { rpc: (n, a) => (n === "my_assistant" ? new Promise(() => {}) : real.rpc(n, a)) }));
+  globalThis.setTimeout = (fn, ms, ...a) => later(fn, ms === LOOK_MS ? 5 : ms, ...a);
+  try { await P.poll(); } finally { globalThis.setTimeout = later; }
+  assert.ok(S.pollTimer, "the next turn is set");
+  clearTimeout(S.pollTimer);
+  useClient(real);
 });
 
 /* ── the Assistants page ──────────────────────────────────────────────── */
@@ -745,7 +1128,7 @@ test("Assistants: the viewer no admin any more, or their account off: the list, 
     // asked again a minute later, while the page is in sight
     const timer = async () => {
       const real = globalThis.setTimeout, asked = [];
-      globalThis.setTimeout = (fn, ms) => { asked.push(ms); return 0; };
+      globalThis.setTimeout = (fn, ms) => { if (ms !== LOOK_MS) asked.push(ms); return 0; };   // (the read's own limit is no turn)
       try { assert.equal(await office.stillMine(), true); } finally { globalThis.setTimeout = real; }
       return asked.filter((ms) => ms >= 1000);
     };

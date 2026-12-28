@@ -296,7 +296,7 @@ test("every sign-out drops this device's attempts list (step 2's fix of review r
   Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: store });
   try {
     const sbjs = await import("../site/js/sb.js");
-    assert.deepEqual(sbjs.SIGN_OUT_KEYS.slice(), [photo.ATTEMPTS_KEY]);
+    assert.ok(sbjs.SIGN_OUT_KEYS.includes(photo.ATTEMPTS_KEY));     // (the whole list: tests/pp1-kept.test.mjs)
     assert.equal(photo.ATTEMPTS_KEY, "dcr2-photo-attempts");
     const live = { fp: "0123456789abcdef0123456789ab", key: "p2abcdefabcdef-cccccccccc", at: Date.now() - 60000 };
     m.set(photo.ATTEMPTS_KEY, JSON.stringify([{ fp: JSON.stringify(["7", "move_one", { reason: "Typed words of a move" }, 3]), key: "p2abcdefabcdef-aaaaaaaaaa",
@@ -305,8 +305,8 @@ test("every sign-out drops this device's attempts list (step 2's fix of review r
     m.set("dcr2_theme", "dark");
     m.set("dcr2-auth", "{}");
     // a question typed for My Assistant and not sent, whoever's (DCR Desktop 2 docs/ADMIN-ASSISTANT.md §11)
-    const draft = /var DRAFT_KEY = "([^"]+)";/.exec(readFileSync(new URL("../site/js/pages/my-assistant.js", import.meta.url), "utf8"))[1] + ":";
-    assert.deepEqual(sbjs.SIGN_OUT_PREFIXES.slice(), [draft]);
+    const draft = /var DRAFT_KEY = "([^"]+)";/.exec(readFileSync(new URL("../site/js/pages/my-assistant.js", import.meta.url), "utf8"))[1];
+    assert.ok(sbjs.SIGN_OUT_KEYS.includes(draft));
     m.set(draft + "11111111-1111-4111-8111-111111111111", JSON.stringify({ t: "Why is A000T1 at 22% margin?", at: Date.now() }));
     m.set(draft + "22222222-2222-4222-8222-222222222222", JSON.stringify({ t: "Another person's words", at: Date.now() }));
     m.set("dcr2:myAssistant.lang.v1:11111111-1111-4111-8111-111111111111", "es");
@@ -324,7 +324,7 @@ test("every sign-out drops this device's attempts list (step 2's fix of review r
   // every sign-out of this device goes through it (the scope "others" of a password change keeps this device signed in)
   const src = (rel) => readFileSync(new URL("../site/" + rel, import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   const sbSrc = src("js/sb.js");
-  assert.match(sbSrc, /export async function signOut\(\) \{[\s\S]{0,200}authStorage\.clear\(\);\s*for \(const k of SIGN_OUT_KEYS\)/);
+  assert.match(sbSrc, /export async function signOut\(\) \{[\s\S]{0,200}authStorage\.clear\(\);\s*forgetAtSignOut\(\);/);
   assert.equal((sbSrc.match(/auth\.signOut\(\{ scope: "local" \}\)/g) || []).length, 1, "the one local sign-out is signOut's");
   const own = readdirSync(new URL("../site/js/", import.meta.url), { recursive: true }).map((f) => String(f).replace(/\\/g, "/"))
     .filter((f) => f.endsWith(".js") && f !== "sb.js" && /auth\.signOut\(/.test(src("js/" + f)));

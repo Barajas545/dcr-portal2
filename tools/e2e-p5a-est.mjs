@@ -100,7 +100,7 @@ async function main() {
     if (o.print) await p.call("Emulation.setEmulatedMedia", { media: "" });
     await p.dark(false);
   }
-  const estReady = "!!document.querySelector('#pane-estimate.active .es-card') || /No estimates/.test((document.getElementById('pane-estimate') || {}).innerText || '')";
+  const estReady = "!!document.querySelector('#pane-estimates.active .es-card') || /No estimates/.test((document.getElementById('pane-estimates') || {}).innerText || '')";
   const tkReady = "!!document.querySelector('#pane-takeoffs.active .tk-card')";
   const sheetReady = "!!document.querySelector('#rpSheet .lh, #rpSheet .ml-top')";
 
@@ -135,32 +135,32 @@ async function main() {
       await attempt(role + ": Estimate tab", async () => {
         await d.goto(base + "/project.html?id=" + PID + "&tab=estimate", 300);
         await d.until(estReady, 15000);
-        const st = await d.eval("(() => { const p = document.getElementById('pane-estimate'); return { cards: p.querySelectorAll('.es-card').length, " +
+        const st = await d.eval("(() => { const p = document.getElementById('pane-estimates'); return { cards: p.querySelectorAll('.es-card').length, " +
           "money: " + DOLLARS + ".test(p.innerText), strip: (p.querySelector('.es-contract') || {}).innerText || '', cols: p.querySelectorAll('th.num').length, " +
           "scrubbed: /\\[amount\\]/.test(p.innerText), flags: p.querySelectorAll('.es-flag').length, groups: Array.from(p.querySelector('.es-card').querySelectorAll('.pj-grp td')).map(t => t.innerText.trim()) }; })()");
         check(role + ": Estimate tab — four estimates and change orders (archived and deleted left out)", st.cards === 4, JSON.stringify(st));
         check(role + ": the office's group order (a group is its name: no code, owner 2026-10-27)", JSON.stringify(st.groups) === JSON.stringify(["Floor system", "Walls", "Roof", "(no group)"]), JSON.stringify(st.groups));
         if (prices) {
           check(role + ": with prices — Labor / Material / Total and the contract strip", st.money && st.cols >= 3 && /contract/i.test(st.strip) && /\$71,680\.58/.test(st.strip), st.strip);
-          if (role === "admin") keepFigs(await figsIn(d, "#pane-estimate"));
+          if (role === "admin") keepFigs(await figsIn(d, "#pane-estimates"));
         } else {
           check(role + ": without prices — not one amount on the page, the typed ones scrubbed, prices hidden", !st.money && st.cols === 0 && st.scrubbed && /Hidden/.test(st.strip), JSON.stringify(st));
           await armFigs(d);
-          const lk = await leaked(d, "#pane-estimate");
+          const lk = await leaked(d, "#pane-estimates");
           check(role + ": without prices — none of the admin's " + FIGS.size + " figures in the Estimate tab's HTML", (ROLES.includes("admin") ? FIGS.size > 20 : true) && lk.length === 0, lk.join(" ") || String(FIGS.size));
         }
         check(role + ": the item flags (blocked, important, complete)", st.flags >= 3, String(st.flags));
         // one estimate at a time, then the archived one
         await d.eval("(() => { const s = document.getElementById('esFilter'); s.value = s.options[3].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
         await sleep(300);
-        const one = await d.eval("document.querySelectorAll('#pane-estimate .es-card').length + '|' + document.getElementById('esPrint').getAttribute('href')");
+        const one = await d.eval("document.querySelectorAll('#pane-estimates .es-card').length + '|' + document.getElementById('esPrint').getAttribute('href')");
         check(role + ": the picker shows one change order and Print follows it", /^1\|report-estimate\.html\?id=268&est=\d+$/.test(one), one);
         await d.eval("(() => { const s = document.getElementById('esFilter'); s.value = '*'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
         await d.eval("document.getElementById('esArchived').click(); true");
-        await d.until("document.querySelectorAll('#pane-estimate .es-card').length === 5", 8000);
-        check(role + ": Show archived (1) adds the archived estimate", await d.eval("!!document.querySelector('#pane-estimate .es-archived')"));
+        await d.until("document.querySelectorAll('#pane-estimates .es-card').length === 5", 8000);
+        check(role + ": Show archived (1) adds the archived estimate", await d.eval("!!document.querySelector('#pane-estimates .es-archived')"));
         await d.eval("document.getElementById('esArchived').click(); true");
-        await d.until("document.querySelectorAll('#pane-estimate .es-card').length === 4", 8000);
+        await d.until("document.querySelectorAll('#pane-estimates .es-card').length === 4", 8000);
       }, d);
       if (role === "admin" || role === "manager" || role === "lead" || role === "field") {
         await shoot(d, "tab_" + role, "desktop", false);
@@ -172,7 +172,7 @@ async function main() {
         await attempt(role + ": a change made in the office lands live", async () => {
           const name = "Floor joists and subfloor (rev D, " + role + ")";
           await d.eval("DCR2Demo.remoteEdit('estimate_items', 1, { name: " + JSON.stringify(name) + " }, 'manager_prices'); true");
-          await d.until("document.getElementById('pane-estimate').innerText.indexOf(" + JSON.stringify(name) + ") !== -1", 8000);
+          await d.until("document.getElementById('pane-estimates').innerText.indexOf(" + JSON.stringify(name) + ") !== -1", 8000);
           check(role + ": the renamed item arrived without a reload", true);
         }, d);
       }

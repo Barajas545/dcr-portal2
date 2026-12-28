@@ -14,3 +14,6 @@ Thumbs.db
 # Screenshots and test output never go into the repository
 screens/
 *.png.tmp
+
+# What tools/ready.mjs found, by commit (tools/publish.mjs reads it)
+.ready/

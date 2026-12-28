@@ -30,8 +30,8 @@ test("New Project: one shared dialog — the Board's own modal is gone, both pag
   assert.match(code(bjs), /e\.key === "Escape" && !isNewOpen\(\) && el\("bdPanel"\)\.classList\.contains\("open"\)/);
   assert.match(code(bjs), /qs\("new"\) === "1"/, "board.html?new=1 opens it");
   const html = read("project.html");
-  assert.match(html, /<button class="pj-btn" id="pjNew" type="button" hidden/);
-  assert.match(code(read("js/pages/project.js")), /el\("pjNew"\)\.hidden = !ctx\.canWrite/);
+  assert.ok(!/id="pjNew"/.test(html), "on the project page it is in “⋯” (PORTAL-PARITY 3.4)");
+  assert.match(code(read("js/pages/project-head.js")), /ctx\.canWrite \? group\(\[[\s\S]*?\{ label: "New project…", run: function \(\) \{ hooks\.newProject\(\); \} \}\]\) : \[\]/);
 });
 
 test("New Project: one attempt — Create is blocked while its answer is on the way, a lost answer blocks every later Create, a dialog closed mid-create still says the number", () => {
@@ -73,10 +73,10 @@ test("the picture: 📷 and ✕ for project editors, a file input without captur
   assert.match(input[0], /accept="image\/jpeg,image\/png,image\/webp,image\/gif,image\/heic,image\/heif"/);
   assert.match(html, /id="pjThumbEdit" type="button" hidden/);
   assert.match(html, /id="pjThumbDel" type="button" hidden/);
-  const js = code(read("js/pages/project.js"));
+  const js = code(read("js/pages/project-head.js"));
   assert.match(js, /el\("pjThumbEdit"\)\.hidden = !ctx\.canWrite/);
   assert.match(js, /import\("\.\.\/thumb-prep\.js"\)/, "fetched when a picture is changed");
-  assert.ok(!statics(read("js/pages/project.js")).some((s) => /thumb-prep/.test(s)));
+  assert.ok(![].concat(statics(read("js/pages/project.js")), statics(read("js/pages/project-head.js"))).some((s) => /thumb-prep/.test(s)));
   assert.match(js, /filesRepo\.removeFile\(row\)/, "a pointer that could not be set takes its file back");
 });
 

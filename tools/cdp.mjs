@@ -1,6 +1,7 @@
 /* DCR Portal 2 — a minimal Chrome DevTools protocol driver for the local checks (development only).
    Used by tools/check-pages.mjs and tools/e2e-demo.mjs: a local Chrome or Edge, headless, with a
-   throw-away profile (no account, no extensions), talked to with Node's own WebSocket. */
+   throw-away profile (no account, no extensions), talked to with Node's own WebSocket. Its resolver sends *.supabase.co and
+   *.supabase.in nowhere: did the stand-in database's script not come, a page reaches nothing live, and the walk says so. */
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,6 +38,9 @@ export class Cdp {
   }
 }
 
+/** What this browser never reaches: the live database, whatever a page asks for. */
+export const NOT_LIVE = "--host-resolver-rules=MAP *.supabase.co ~NOTFOUND, MAP *.supabase.in ~NOTFOUND";
+const STAND_IN = /\/__dev\/fake-supabase\.js/;
 /** What a page hands to another program (mailto:, tel:, sms:, ms-word: ...) stays in the page: Windows opened a new message in
     the person's own Outlook for each mail link a walk pressed. The link's click is heard as always, only its way out is shut;
     window.__handedOut keeps the addresses, for a walk that wants to read them. */
@@ -79,6 +83,7 @@ export class Page {
       } else if (m.method === "Log.entryAdded") {
         const e = m.params.entry;
         this.log.push({ level: e.level, text: e.text + (e.url ? " (" + e.url + ")" : ""), source: e.source, url: this.url });
+        if (e.level === "error" && STAND_IN.test(e.url || "")) this.alone = true;
       } else if (m.method === "Page.loadEventFired" && this.loaded) {
         const r = this.loaded; this.loaded = null; r();
       }
@@ -94,10 +99,12 @@ export class Page {
   }
   async goto(url, settle) {
     this.url = url;
+    this.alone = false;                                   // the stand-in database did not come with this page
     const done = new Promise((r) => { this.loaded = r; });
     await this.call("Page.navigate", { url });
     await Promise.race([done, sleep(15000)]);
     await sleep(settle === undefined ? 900 : settle);
+    if (this.alone) throw new Error(NO_STAND_IN + " (" + url + ")");
   }
   async eval(expression) {
     const r = await this.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -110,6 +117,7 @@ export class Page {
       let v = null;
       try { v = await this.eval(expression); } catch (e) { v = null; }
       if (v) return v;
+      if (this.alone) throw new Error(NO_STAND_IN + " (" + this.url + ")");
       if (Date.now() > end) throw new Error("timed out waiting for " + expression);
       await sleep(150);
     }
@@ -121,6 +129,8 @@ export class Page {
   }
 }
 
+const NO_STAND_IN = "the stand-in database's script did not load: this page has no database, and the live one is out of reach";
+
 export async function launch(chrome) {
   const exe = [chrome].concat(CHROMES).find((p) => p && existsSync(p));
   if (!exe) throw new Error("no Chrome or Edge found (use --chrome <path>)");
@@ -128,7 +138,7 @@ export async function launch(chrome) {
   const proc = spawn(exe, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run",
     "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync",
     "--disable-default-apps", "--disable-extensions", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication",
-    "--metrics-recording-only", "--mute-audio", "--password-store=basic", "about:blank"], { stdio: "ignore" });
+    "--metrics-recording-only", "--mute-audio", "--password-store=basic", NOT_LIVE, "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
   for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
   const [port, path] = readFileSync(portFile, "utf8").trim().split(/\r?\n/);

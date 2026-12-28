@@ -281,10 +281,10 @@ async function main() {
       await open(l, "/project.html?id=" + PID + "&tab=log", "!!document.getElementById('lgText')");
       await l.eval("document.getElementById('lgText').value = 'Walk-through with the client (e2e)'; document.getElementById('lgSave').click(); true");
       await l.until("DCR2Demo.engine.rows.activity.some(a => a.project_id === " + PID + " && a.text === 'Walk-through with the client (e2e)' && a.kind === 'note')", 6000);
-      await l.until("/Walk-through with the client \\(e2e\\)/.test(document.getElementById('pane-log').innerText)", 6000);
-      check("Log: a lead adds a note; it is listed with the author", /Riley/.test(await l.eval("document.getElementById('pane-log').innerText")));
+      await l.until("/Walk-through with the client \\(e2e\\)/.test(document.getElementById('pane-activity').innerText)", 6000);
+      check("Log: a lead adds a note; it is listed with the author", /Riley/.test(await l.eval("document.getElementById('pane-activity').innerText")));
       const f = page("field");
-      await open(f, "/project.html?id=" + PID + "&tab=log", "/Walk-through with the client/.test(document.getElementById('pane-log').innerText)");
+      await open(f, "/project.html?id=" + PID + "&tab=log", "/Walk-through with the client/.test(document.getElementById('pane-activity').innerText)");
       check("Log: field reads the log and is not offered the note box (database rule)", !(await f.eval("!!document.getElementById('lgText')")));
     }, page("lead"));
 

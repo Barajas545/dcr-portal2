@@ -19,12 +19,15 @@
 
    No signal: the jobs read last on this device (dcr2CaptureJobs:<profile>, only what this page
    draws — number, name, address, status, pin; no client names) are listed, so a job can be picked and photos taken
-   and queued; they upload by themselves once there is a connection. */
+   and queued; they upload by themselves once there is a connection.
 
-import { boot, el, esc, errorText, confirmBox, store, qs } from "./shell.js";
+   An amount in a job's own words is hidden before they are drawn, looked through or kept for a person without
+   "Sees prices" (DCR Desktop 2 docs/PORTAL-PARITY.md §5.4). */
+
+import { boot, el, esc, errorText, confirmBox, maskFor, store, qs } from "./shell.js";
 import * as projectsRepo from "../repo/projects.js";
 import * as filesRepo from "../repo/files.js";
-import { projectTitle, addressLine } from "../map/projects.js";
+import { projectTitle, addressLine, shownProject } from "../map/projects.js";
 import { rank, distanceOf, fmtMi, eligible, confidentTop, matches, coordsOf, distanceMi, pinRule, NEAR_MI } from "../map/geo.js";
 import { ymd } from "../map/pacific.js";
 import * as uploads from "./uploads.js";
@@ -39,19 +42,34 @@ const JOB_FIELDS = ["id", "internalIDNumber", "projectName", "projectAddress", "
   "status", "statusLabel", "lat", "lng", "locationSource", "projectCoordinates", "thumbnailFileId", "dormant", "legacySpId",
   "version", "projectDateLastModified"];
 
-/** The jobs as this page needs them, kept for a start with no signal. */
-function keepJobs(list) {
+/** The jobs as this person may see them. */
+function shownJobs(list) {
+  const mask = maskFor(state.me);
+  return list.map(function (p) { return shownProject(p, mask); });
+}
+/** The jobs came: they are the page's, and kept for a start with no signal. */
+function takeJobs(list) {
+  state.all = shownJobs(list);
+  state.pool = state.all.filter(eligible);
+  keepJobs(state.all, new Date().toISOString());
+}
+/** The jobs as this page needs them, on this device. */
+function keepJobs(list, at) {
   const slim = list.map(function (p) {
     const o = {};
     JOB_FIELDS.forEach(function (k) { if (p[k] !== undefined) o[k] = p[k]; });
     return o;
   });
-  store.set(JOBS_KEY + state.me.id, JSON.stringify({ at: new Date().toISOString(), jobs: slim }));
+  store.set(JOBS_KEY + state.me.id, JSON.stringify({ at: at, jobs: slim }));
 }
+/** The jobs read last, and kept anew: an earlier version, or this person while they saw prices, kept the words as typed. */
 function keptJobs() {
   try {
     const v = JSON.parse(store.get(JOBS_KEY + state.me.id, "null"));
-    return v && Array.isArray(v.jobs) ? v : null;
+    if (!v || !Array.isArray(v.jobs)) return null;
+    const jobs = shownJobs(v.jobs);
+    keepJobs(jobs, v.at);
+    return { at: v.at, jobs: jobs };
   } catch (e) { return null; }
 }
 
@@ -175,8 +193,11 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 async function geocodePass() {
   const run = ++state.geoRun;
-  // never an untouched import from the old portal: a pin nobody chose must not "touch" it
-  const pool = state.pool.filter(function (p) { return !coordsOf(p) && !p.dormant && (p.projectAddress || p.projectCity); });
+  // never an untouched import from the old portal: a pin nobody chose must not "touch" it; nor a place with a word that is
+  // hidden from this person: somebody who reads it, or stands there, pins it
+  const pool = state.pool.filter(function (p) {
+    return !coordsOf(p) && !p.dormant && (p.projectAddress || p.projectCity) && !/amount hidden/i.test(p.projectAddress + " " + p.projectCity);
+  });
   if (!pool.length || !state.pos || state.me.role === "viewer") return;
   const cities = {};
   pool.forEach(function (p) {
@@ -521,7 +542,7 @@ async function init() {
     uploads.drain(); renderJobs();
     if (state.offlineList) {                // the kept list was shown: read the jobs again now
       projectsRepo.loadProjects().then(function (all) {
-        state.all = all; state.pool = all.filter(eligible); state.offlineList = null; keepJobs(all);
+        takeJobs(all); state.offlineList = null;
         if (el("stepPick").classList.contains("on")) renderPick();
       }, function () { /* still no answer: the kept list stays */ });
     }
@@ -543,9 +564,7 @@ async function init() {
   });
 
   try {
-    state.all = await projectsRepo.loadProjects();
-    state.pool = state.all.filter(eligible);
-    keepJobs(state.all);
+    takeJobs(await projectsRepo.loadProjects());
   } catch (e) {
     const kept = keptJobs();
     if (!kept) { msg("pickMsg", "err", errorText(e)); el("pickSub").textContent = "Search needs a connection the first time — open Site Photos once with signal."; return; }

@@ -274,7 +274,7 @@ function formValues() {
   }
   const text = el("tsProject").value.trim();
   const ed = state.editing;
-  const keepLegacy = !!(ed && !leave && ed.projectId == null && ed.legacyProject && text === ed.legacyProject);
+  const keepLegacy = !!(ed && !leave && ed.projectId == null && ed.legacyProject && text === projectBoxText(ed, state.opts));
   const v = sched.values();
   return {
     employeeId: state.employeeId, date: el("tsDate").value, kind: k,
@@ -330,7 +330,7 @@ async function loadData() {
   if (!state.entries.length) el("calArea").innerHTML = '<div style="color:var(--text-muted);font-size:14px;">Loading…</div>';
   try {
     const b = calendarBounds(state.ctx.today = companyToday());
-    const list = await tsRepo.list(b.from, b.to);
+    const list = await state.ctx.list(b.from, b.to);
     if (seq !== state.seq) return;
     state.entries = list;
     buildCalendar();
@@ -417,7 +417,7 @@ async function start() {
   });
   el("calRefresh").addEventListener("click", loadData);
   el("tsPdfBtn").addEventListener("click", function () {
-    openPdf({ ctx: state.ctx, anchor: el("tsDate").value || state.ctx.today, employeeId: state.employeeId, list: tsRepo.list, company: D().company });
+    openPdf({ ctx: state.ctx, anchor: el("tsDate").value || state.ctx.today, employeeId: state.employeeId, list: state.ctx.list, company: D().company });
   });
   fillProjects(el("tsProjList")).then(function (o) { state.opts = o; }).catch(function () { el("tsProjNote").textContent = "The project list could not be read; reload the page."; });
   await loadData();

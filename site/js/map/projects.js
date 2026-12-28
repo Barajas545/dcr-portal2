@@ -15,6 +15,7 @@
 
 import { toOldStatus, toNewStatus, statusLabel, isStatus } from "./status.js";
 import { dormant, legacyId } from "./legacy.js";
+import { formatPhone } from "./phone.js";
 
 // Overview fields: Desktop 2's own (dcrdesk/ui/pages/project/overview.py DETAIL_FIELDS), under the
 // old portal's keys where it had one. type: text | date | area | money | tags.
@@ -148,6 +149,7 @@ export function wireValue(key, value) {
     return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
   }
   if (f.type === "tags") return parseTags(value || []);
+  if (key === "projectPhoneNumber") return formatPhone(value);
   const t = String(value == null ? "" : value).trim();
   return t ? t : null;
 }
@@ -189,6 +191,14 @@ export function projectTitle(p) {
   return n && nm ? n + " — " + nm : (n || nm || ("Project " + (p.id == null ? "" : p.id)));
 }
 
+/** A project with its own words as this person may see them (mask: pages/shell.js maskFor): what is drawn, printed or
+    sent on of it. */
+export function shownProject(p, mask) {
+  const o = Object.assign({}, p || {});
+  ["projectName", "projectAddress", "projectCity", "projectClientName"].forEach(function (k) { o[k] = mask(o[k]); });
+  return o;
+}
+
 /** "100 Sample Rd · Paso Robles" */
 export function addressLine(p, sep) {
   if (!p) return "";
@@ -226,7 +236,7 @@ export function newProjectFields(form, prices) {
   const name = t("name");
   if (!name) return { problem: "The project needs a name." };
   out.name = name;
-  ["address", "city", "client_name", "client_phone"].forEach((k) => { const v = t(k); if (v) out[k] = v; });
+  ["address", "city", "client_name", "client_phone"].forEach((k) => { const v = k === "client_phone" ? formatPhone(t(k)) : t(k); if (v) out[k] = v; });
   const state = t("state").toUpperCase();
   if (state) {
     if (!/^[A-Z]{2}$/.test(state)) return { problem: "The state is two letters (CA)." };

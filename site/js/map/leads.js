@@ -12,6 +12,8 @@
    manager (app.can_edit('leads')); a lead or a field account has no leads, as in the old portal. These helpers only
    HIDE controls — the database decides (BLUEPRINT 2.1). Pure module (node tests import it). */
 
+import { formatPhone } from "./phone.js";
+
 // old key -> column; the page edits only these
 export const LEAD_COLS = Object.freeze({
   leadClientName: "client_name",
@@ -64,7 +66,7 @@ export function toLeadRow(fields) {
     if (k === "leadNotes") { v = txt(v).replace(/\s+$/, ""); out[col] = v.trim() ? v : null; return; }
     if (k === "leadDate") { const d = day(v); if (d) out[col] = d; return; }   // NOT NULL: an empty box keeps the date
     v = txt(v).replace(/\s+/g, " ").trim();
-    out[col] = v || null;
+    out[col] = (k === "leadClientPhone" ? formatPhone(v) : v) || null;
   });
   return out;
 }

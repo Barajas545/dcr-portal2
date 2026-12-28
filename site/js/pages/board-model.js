@@ -52,10 +52,11 @@ function sortValue(p, field) {
   return String(p[field || "projectDate"] || p.projectDate || "");
 }
 
+/** What a search looks at: the words as this person may see them (an amount that is hidden is not found either). */
 export function searchText(p, mask) {
   const m = typeof mask === "function" ? mask : function (x) { return x; };
-  return [p.internalIDNumber, p.projectName, p.projectAddress, p.projectCity, p.projectZip, p.projectClientName,
-    p.statusLabel, m(p.estimateStatusDescription || "")].concat(p.checkTagNames || [])
+  return [p.internalIDNumber, m(p.projectName || ""), m(p.projectAddress || ""), m(p.projectCity || ""), p.projectZip, m(p.projectClientName || ""),
+    p.statusLabel, m(p.estimateStatusDescription || "")].concat((p.checkTagNames || []).map(m))
     .filter(Boolean).join(" \u0000 ").toLowerCase();
 }
 

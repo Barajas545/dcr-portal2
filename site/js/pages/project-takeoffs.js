@@ -20,11 +20,13 @@ import { takeoffCardsHtml, esc } from "./est-render.js";
 // owner's D1 of 2026-12-19; map/plans.js PLANS_CLOSED for an account plans are not open to)
 import { TAKEOFF_WEB, plansLink, handheld } from "../map/plans.js";
 import { openPlans } from "./plan-buttons.js";
+import { readFailed, readWell, makeReads, readAnew } from "./patience.js";
 
 export { TAKEOFF_WEB, plansLink };
 
-let host = null, seq = 0, timer = null;
-const state = { list: [], open: undefined, prices: false };
+let host = null, timer = null;
+const reads = makeReads();
+const state = { list: [], open: undefined, prices: false, loaded: false };
 
 export function render(ctx, el) {
   host = el;
@@ -42,21 +44,27 @@ export function render(ctx, el) {
         me: ctx.me, from: plans });
     }
   });
-  load(ctx);
+  return load(ctx);
 }
+
+/** Reads the tab again ("Try again"). */
+export function read(ctx) { return load(ctx); }
 
 async function load(ctx) {
   if (!host) return;
-  const my = ++seq;
+  const my = reads.next();
   try {
     const res = await estRepo.listTakeoffs(ctx.pid);
-    if (my !== seq) return;
+    if (reads.late(my)) return;
+    reads.drew(my);
     state.list = res.takeoffs;
     state.prices = !!(ctx.prices && res.prices);
+    state.loaded = true;
+    readWell(host);
     draw(ctx);
   } catch (e) {
-    if (my !== seq) return;
-    host.querySelector("#tkoList").innerHTML = '<div class="pj-empty">' + esc(ctx.errorText(e)) + "</div>";
+    if (!reads.last(my)) return;
+    readFailed(ctx, host, e, state.loaded ? null : host.querySelector("#tkoList"));
   }
 }
 
@@ -90,9 +98,14 @@ function draw(ctx) {
 export function reload(ctx) {
   if (!host) return;
   clearTimeout(timer);
-  timer = setTimeout(function () { load(ctx); }, 300);
+  timer = setTimeout(function () { readAnew(host, !state.loaded, function () { return load(ctx); }); }, 300);
 }
 
+/** Is this one shown here (project.js: a takeoff or a line deleted for good tells its number alone)? While a read is on
+    its way nobody knows: yes. */
+export function shows(table, id) {
+  return reads.busy() || (table === "takeoffs" ? state.list.some(function (t) { return String(t.id) === String(id); }) : hasRow(id));
+}
 /** Whether a changed row belongs to what this tab shows (its price rows carry only the row id). */
 export function hasRow(id) {
   return state.list.some(function (t) { return t.rows.some(function (r) { return String(r.id) === String(id); }); });

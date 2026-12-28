@@ -148,6 +148,19 @@ test("realtime: a private channel joins, gets the changes it may see, presence c
   assert.equal(events.length, 1);
   assert.equal(events[0].eventType, "UPDATE");
   assert.equal(events[0].new.status_note, "Changed elsewhere");
+  // a row deleted for good carries its key alone, as with row security on: a channel that asks for one project never hears
+  // of it, one on the whole table does; and a change says which row it was, not what stood in it
+  const own = [], whole = [];
+  c.channel("dcr-tasks-1", { config: { private: true } }).on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: "project_id=eq.268" }, (p) => own.push(p)).subscribe();
+  c.channel("dcr-tasks-2", { config: { private: true } }).on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, (p) => whole.push(p)).subscribe();
+  await new Promise((r) => setTimeout(r, 250));
+  const t = demo.engine.rows.tasks.find((x) => x.project_id === 268 && x.status !== "done");
+  demo.remoteEdit("tasks", t.id, { priority: "low" });
+  await new Promise((r) => setTimeout(r, 300));
+  demo.engine.delete({ uid: demo.engine.rows.profiles.find((x) => x.role === "admin").id }, "tasks", { filters: [{ col: "id", op: "eq", val: t.id }] });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(own.map((p) => [p.eventType, p.old]), [["UPDATE", { id: t.id }]]);
+  assert.deepEqual(whole.map((p) => [p.eventType, p.old]), [["UPDATE", { id: t.id }], ["DELETE", { id: t.id }]]);
   const pub = [];
   c.channel("dcr-projects-2", {}).subscribe((s) => pub.push(s));
   await new Promise((r) => setTimeout(r, 250));

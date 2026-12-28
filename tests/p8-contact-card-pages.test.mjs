@@ -105,8 +105,8 @@ test("the card takes only pictures from a paste or a drop (files or image items,
   assert.deepEqual(pictureFiles({ files: [heic] }), [heic], "an iPhone's picture without a type: its name says");
 });
 
-test("who sees the card: EDIT.contacts mirrors app.can_edit('contacts') (admin, manager, accountant)", async () => {
-  const sh = code(read("js/pages/shell.js"));
+test("who sees the card: map/rights.js EDIT.contacts mirrors app.can_edit('contacts') (admin, manager, accountant)", async () => {
+  const sh = code(read("js/map/rights.js"));
   assert.match(sh, /contacts: \["admin", "manager", "accountant"\],/);
   const pages = code(read("js/pages/accounting.js")) + code(read("js/pages/search.js"));
   assert.match(pages, /allowed\(state\.me, "contacts"\)/, "The Books: only a contact editor's avatar opens the card");

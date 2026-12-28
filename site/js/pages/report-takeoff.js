@@ -19,6 +19,8 @@ import * as estRepo from "../repo/estimates.js";
 import { takeoffSheetHtml } from "./est-render.js";
 import { rowsPriced } from "../map/takeoffs.js";
 import { wordsFor } from "../map/estimates.js";
+import { shownProject } from "../map/projects.js";
+import { shownWords } from "../map/shown-words.js";
 import { companyToday, companyInfo } from "../common2.js";
 
 const state = { project: null, list: [], which: null, prices: false, rate: null };
@@ -52,7 +54,8 @@ async function render() {
   const rows = [];
   list.forEach(function (t) { t.rows.forEach(function (r) { rows.push(r); }); });
   const quote = state.prices && el("rpQuote").checked && rows.length > 0 && rowsPriced(rows);
-  const out = takeoffSheetHtml(state.project, list, { quote, rate: state.rate || 0, company: co(), date: companyToday(), stamp: printedStamp(new Date()) });
+  // (a list without prices: the project's own words are shown as every other word on it, map/shown-words.js)
+  const out = takeoffSheetHtml(shownProject(state.project, shownWords("project", quote)), list, { quote, rate: state.rate || 0, company: co(), date: companyToday(), stamp: printedStamp(new Date()) });
   el("rpSheet").innerHTML = out.html;
   document.title = "DCR " + out.title;
   const quoteRefused = state.prices && el("rpQuote").checked && !quote;

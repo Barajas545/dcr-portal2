@@ -228,16 +228,17 @@ async function main() {
           check(role + ": the printed expense report says it needs the financials switch, no amount", !AMOUNT.test(await html(p)));
         }
         // the project's money tabs
-        for (const tab of ["expenses", "payments"]) {
+        // (the old addresses: Costs and Bills are the two parts of Money)
+        for (const [tab, part] of [["expenses", "costs"], ["payments", "bills"]]) {
           if (FIN[role]) {
-            await open(p, "/project.html?id=" + J.p1.id + "&tab=" + tab, "!!document.querySelector('#pane-" + tab + " table.pjm-tbl')");
-            check(role + ": the project's " + tab + " tab", true);
+            await open(p, "/project.html?id=" + J.p1.id + "&tab=" + tab, "!!document.querySelector('#pane-money [data-part-pane=" + part + "] table.pjm-tbl')");
+            check(role + ": the project's " + part, true);
           } else {
             await open(p, "/project.html?id=" + J.p1.id + "&tab=" + tab, "!!document.querySelector('.pj-tab.active')");
             await sleep(600);
             const tabs = await p.eval("({ shown: Array.from(document.querySelectorAll('.pj-tab')).filter(t => !t.hidden).map(t => t.dataset.tab), active: document.querySelector('.pj-tab.active').dataset.tab })");
-            check(role + ": no " + tab + " tab on the project page; ?tab=" + tab + " opens the Overview",
-              !tabs.shown.includes("expenses") && !tabs.shown.includes("payments") && tabs.active === "overview", JSON.stringify(tabs));
+            check(role + ": no Money or Invoices tab on the project page; ?tab=" + tab + " opens the Overview",
+              !tabs.shown.includes("money") && !tabs.shown.includes("invoices") && tabs.active === "overview", JSON.stringify(tabs));
           }
         }
         const mine = calls.slice(from).filter((c) => c.uid === uid);
@@ -535,22 +536,24 @@ async function main() {
     }, ac);
 
     /* ── 7. the project's tabs and the printed report ───────────────────── */
-    if (ac) await attempt("accountant: the project's Expenses and Payments tabs, the printed report", async () => {
-      await open(ac, "/project.html?id=" + J.p1.id + "&tab=payments", "!!document.querySelector('#pane-payments table.pjm-tbl')");
-      const pay = await text(ac, "#pane-payments");
-      check("accountant: the Payments tab - the bills with their states and payments (payee, memo, told), the client's invoice",
-        /Money out/i.test(pay) && /Told it is ready/.test(pay) && /Madeup Framing LLC/.test(pay) && /Money in/i.test(pay) && !/Review…/.test(pay), pay.slice(0, 500));
+    if (ac) await attempt("accountant: the project's Money and Invoices tabs, the printed report", async () => {
+      await open(ac, "/project.html?id=" + J.p1.id + "&tab=payments", "!!document.querySelector('#pane-money [data-part-pane=bills] table.pjm-tbl')");
+      const pay = await text(ac, "#pane-money [data-part-pane=bills]");
+      check("accountant: Money's Bills - the bills with their states and payments (payee, memo, told)",
+        /Money out/i.test(pay) && /Told it is ready/.test(pay) && /Madeup Framing LLC/.test(pay) && !/Money in/i.test(pay) && !/Review…/.test(pay), pay.slice(0, 500));
+      await four(ac, "payments_accountant", true);
+      await open(ac, "/project.html?id=" + J.p1.id + "&tab=invoices", "!!document.querySelector('#pane-invoices table.pjm-tbl')");
       // review fix: the invoice figures are DCR Desktop 2's (inv_logic.figures / status_of) - the sent invoice (8,400, 1,000
       // collected) is invoiced and outstanding; the draft (900, past its due day) is said apart and is never overdue
-      const sum = await ac.eval("(() => { const s = {}; document.querySelectorAll('#pane-payments .pjm-sum > div').forEach((d) => { const k = d.querySelector('span'); " +
+      const sum = await ac.eval("(() => { const s = {}; document.querySelectorAll('#pane-invoices .pjm-sum > div').forEach((d) => { const k = d.querySelector('span'); " +
         "const v = d.querySelector('b'); const n = d.querySelector('small'); if (k && v) s[k.textContent] = [v.textContent, n ? n.textContent : '']; }); return s; })()");
-      const chips = await ac.eval("Array.from(document.querySelectorAll('#pane-payments table.pjm-tbl')[1].querySelectorAll('tbody tr')).filter((r) => !r.classList.contains('pay') && !r.classList.contains('grand')).map((r) => r.cells[2].textContent.trim())");
-      check("accountant: the Payments tab's invoice figures are DCR Desktop 2's - invoiced and outstanding over the sent invoice only, the draft said apart and never overdue",
+      const chips = await ac.eval("Array.from(document.querySelectorAll('#pane-invoices table.pjm-tbl tbody tr')).filter((r) => !r.classList.contains('pay') && !r.classList.contains('grand')).map((r) => r.cells[2].textContent.trim())");
+      check("accountant: the Invoices tab's figures are DCR Desktop 2's - invoiced and outstanding over the sent invoice only, the draft said apart and never overdue",
         sum["Invoiced to the client"] && sum["Invoiced to the client"][0] === "$8,400.00" && /1 sent · \$900\.00 in 1 draft, not sent/.test(sum["Invoiced to the client"][1]) &&
         sum["Outstanding"] && sum["Outstanding"][0] === "$7,400.00" && sum["Collected"][0] === "$1,000.00" && chips.includes("Draft") && !chips.includes("Overdue"), JSON.stringify({ sum, chips }));
-      await four(ac, "payments_accountant", true);
-      await open(ac, "/project.html?id=" + J.p1.id + "&tab=expenses", "!!document.querySelector('#pane-expenses table.pjm-tbl')");
-      const grand = await ac.eval("(() => { const r = document.querySelector('#pane-expenses tr.grand'); return r ? Array.from(r.cells).map(c => c.textContent) : []; })()");
+      await four(ac, "invoices_accountant", true);
+      await open(ac, "/project.html?id=" + J.p1.id + "&tab=expenses", "!!document.querySelector('#pane-money [data-part-pane=costs] table.pjm-tbl')");
+      const grand = await ac.eval("(() => { const r = document.querySelector('#pane-money [data-part-pane=costs] tr.grand'); return r ? Array.from(r.cells).map(c => c.textContent) : []; })()");
       await open(ac, "/report-expenses.html?id=" + J.p1.id, "!!document.querySelector('#rpSheet table.ex')", 20000, true);
       const rep = await ac.eval("Array.from(document.querySelector('#rpSheet tr.grand').cells).map(c => c.textContent)");
       check("accountant: the printed report's GRAND TOTAL is the tab's, to the cent", JSON.stringify(rep) === JSON.stringify(grand.slice(0, rep.length)) && /GRAND TOTAL/.test(rep[0]), JSON.stringify({ rep, grand }));

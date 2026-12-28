@@ -13,6 +13,7 @@ import * as V from "../site/js/map/shoots.js";
 import * as M from "../site/js/map/photo.js";
 import * as A from "../site/js/map/access.js";
 import { addDays } from "../site/js/map/pacific.js";
+import { swVersion } from "./sw-name.mjs";
 
 const read = (rel) => readFileSync(new URL("../site/" + rel, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -75,7 +76,7 @@ test("shoots.js: reads only through repo/photo.js (never a table write), the gat
 
 test("the service worker (v6 brought the shoot schedule; v7 and v8 the photo files; v9 the job's place and the files icon; v10 adding, removing and bringing back shoots): the page, its styles and rules are kept for a cold start", () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v12";$/m);         // v12: an admin's assistant reads the company's records
+  assert.ok(swVersion(sw) >= 11, "the cache name: v11 or a later one (tests/sw-name.mjs)");
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["shoots.html", "css/shoots.css", "js/pages/shoots.js", "js/repo/photo.js", "js/map/photo.js", "js/map/shoots.js", "js/shoot-pictures.js"]) assert.ok(shell.includes(f), f);
   assert.match(sw, /v6 \(the shoot schedule/);

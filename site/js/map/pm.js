@@ -394,8 +394,8 @@ export function toPayload(rows, ctx) {
 
   return {
     project: {
-      id: p.id, number: trim(p.number), name: trim(p.name), address: trim(p.address), city: trim(p.city),
-      client: trim(p.client_name), status: trim(p.status), statusNote: mask(trim(p.status_note)), plansUrl: trim(p.plans_url),
+      id: p.id, number: trim(p.number), name: mask(trim(p.name)), address: mask(trim(p.address)), city: mask(trim(p.city)),
+      client: mask(trim(p.client_name)), status: trim(p.status), statusNote: mask(trim(p.status_note)), plansUrl: trim(p.plans_url),
       createdDay: dayOf(p.created_at), completedDate: DAY_RE.test(String(p.completed_date || "")) ? String(p.completed_date) : "",
       version: p.version == null ? 1 : Number(p.version),
     },
@@ -483,7 +483,7 @@ export function followUpMail(project, lane, q) {
   const item = m((lane && lane.name) || "");
   const subj = "Follow-up: quote request — " + m([pj.number, pj.name].filter(Boolean).join(" ")) + " — " + item;
   const body = "Hello" + (q && q.vendor && q.vendor !== "(vendor)" ? " " + q.vendor : "") + ",\n\n" +
-    "Following up on our quote request for " + (item || "the work") + (pj.address ? " at " + m(pj.address) + (pj.city ? ", " + pj.city : "") : "") +
+    "Following up on our quote request for " + (item || "the work") + (pj.address ? " at " + m(pj.address) + (pj.city ? ", " + m(pj.city) : "") : "") +
     (q && q.requestedDate ? " (sent " + q.requestedDate + ")" : "") + ". Could you let us know when we can expect it?\n\nThank you,";
   return { subject: subj, body: body };
 }

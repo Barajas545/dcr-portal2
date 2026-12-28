@@ -552,7 +552,9 @@
 
   /* ── realtime: changes and presence ────────────────────────────────── */
   const joined = new Set();
-  const REPLICA_FULL = new Set(["activity", "timesheets", "tasks", "task_notes"]);
+  // With row security on, the old row carries its key and nothing else, whatever the table's replica identity says: a
+  // DELETE never passes a filter on another column (DCR Desktop 2 docs/PORTAL-PARITY.md §6.2).
+  const KEY_OF = { project_prices: "project_id", estimate_item_flags: "item_id" };
 
   function parseRtFilter(f) {
     const m = /^([a-z_][a-z0-9_]*)=(eq|neq|lt|lte|gt|gte|in)\.(.*)$/i.exec(String(f || ""));
@@ -580,11 +582,11 @@
         const fl = b.filter || {};
         if (fl.table && fl.table !== evt.table) continue;
         if (fl.event && fl.event !== "*" && fl.event !== evt.type) continue;
-        const row = evt.type === "DELETE" ? evt.old : evt.new;
+        const pk = KEY_OF[evt.table] || "id";
+        const oldOut = evt.old ? { [pk]: evt.old[pk] } : {};
+        const row = evt.type === "DELETE" ? oldOut : evt.new;
         if (!rtMatch(row, parseRtFilter(fl.filter))) continue;
         if (evt.type !== "DELETE" && !engine.canRead(w, evt.table, evt.new)) continue;
-        const pk = evt.table === "project_prices" ? "project_id" : "id";
-        const oldOut = !evt.old ? {} : REPLICA_FULL.has(evt.table) ? clone(evt.old) : { [pk]: evt.old[pk] };
         const payload = { schema: "public", table: evt.table, commit_timestamp: new Date().toISOString(), eventType: evt.type,
           new: evt.new ? clone(evt.new) : {}, old: oldOut, errors: null };
         setTimeout(() => { try { b.cb(payload); } catch (e) { console.error(e); } }, 40 + Math.random() * 120);
@@ -1100,7 +1102,7 @@
     if (panel || !document.body) return;
     const css = document.createElement("style");
     css.textContent =
-      ".dcr2demo{position:fixed;right:10px;bottom:10px;z-index:2147483600;font:12.5px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;" +
+      ".dcr2demo{position:fixed;right:10px;bottom:calc(10px + var(--dcr-foot-h,0px));z-index:2147483600;font:12.5px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;" +
       "display:flex;flex-direction:column;align-items:flex-end;gap:6px}" +
       ".dcr2demo-tab{border:0;border-radius:999px;padding:5px 11px;background:#e07a1f;color:#fff;font-weight:800;letter-spacing:.06em;" +
       "cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.25);order:2}.dcr2demo-tab.off{background:#8a2113}" +

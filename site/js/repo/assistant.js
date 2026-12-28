@@ -8,6 +8,7 @@
                                    scrubbed by the database); {unchanged: true, ...} when p_rev is still the
                                    revision; the badge's {enabled, unread, dueToday} with p_summary; {enabled:
                                    false, message} until the office turns it on
+   * look({rev})                   the same while the page is open: given up after 20 seconds (LOOK_MS)
    * op(name, body)                rpc assistant_op(p_op, p_body): the old POST ops (item.add, item.update,
                                    item.complete, item.delete, memory.add, memory.delete, prefs.set, read) ->
                                    {ok, ..., rev}; the office's items are only ever ticked done
@@ -35,7 +36,7 @@
                                    where the database gives them (AA §5.4); null on a database without it
    Nothing here decides who may: a refusal is the database's (its message is the old sentence, its hint the
    old code). RPC holds every name this module calls. */
-import { db, must, versioned } from "./_db.js";
+import { db, must, atMost, versioned, LOOK_MS } from "./_db.js";
 
 export const RPC = Object.freeze({
   page: "my_assistant",                 // (p_agenda, p_rev, p_summary)
@@ -54,20 +55,26 @@ async function call(name, args) {
   const c = await db();
   return must(await c.rpc(name, args || {}));
 }
+/** On a line that says nothing: a write is given up like every write of this site (_db.js atMost), a look after LOOK_MS. */
+async function write(name, args, ms) {
+  const c = await db();
+  return must(await atMost(c.rpc(name, args), ms));
+}
 
 /* ── the person's own ─────────────────────────────────────────────────── */
 
-export function page(o) {
+const asked = function (o) {
   const x = o || {};
-  return call(RPC.page, { p_agenda: !!x.agenda, p_rev: x.rev === undefined || x.rev === null || x.rev === "" ? null : Number(x.rev),
-    p_summary: !!x.summary });
-}
+  return { p_agenda: !!x.agenda, p_rev: x.rev === undefined || x.rev === null || x.rev === "" ? null : Number(x.rev), p_summary: !!x.summary };
+};
+export function page(o) { return call(RPC.page, asked(o)); }
+export function look(o) { return write(RPC.page, asked(o), LOOK_MS); }
 export function op(name, body) {
   if (OPS.indexOf(name) === -1) return Promise.reject(Object.assign(new Error("Unknown change: " + name), { code: "22023", status: 400 }));
-  return call(RPC.op, { p_op: name, p_body: body && typeof body === "object" ? body : {} });
+  return write(RPC.op, { p_op: name, p_body: body && typeof body === "object" ? body : {} });
 }
 export function say(text, clientId) {
-  return call(RPC.say, { p_text: String(text === null || text === undefined ? "" : text), p_client_id: clientId ? String(clientId) : null });
+  return write(RPC.say, { p_text: String(text === null || text === undefined ? "" : text), p_client_id: clientId ? String(clientId) : null });
 }
 export function pcStatus() { return call(RPC.pcStatus); }
 

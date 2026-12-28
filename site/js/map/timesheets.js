@@ -270,6 +270,15 @@ export function toEntry(row) {
   };
 }
 
+/** An entry with its project's own words as this person may see them (mask: pages/shell.js maskFor); the old portal's text
+    too, in what is drawn of it: legacyProject itself stays as it is, a save sends it back. */
+export function shownEntry(e, mask) {
+  if (!e || e.leave) return e;
+  const o = Object.assign({}, e);
+  ["projectName", "projectAddress", "projectCity", "projectLabel", "place"].forEach(function (k) { if (o[k]) o[k] = mask(o[k]); });
+  return o;
+}
+
 /** "7:00 AM–11:00 AM · lunch 1h · 12:00 PM–4:00 PM" (the View sheet, Team Sheets and the time card). */
 export function scheduleText(e, opts) {
   if (!e || e.leave || !e.start1) return "";
@@ -507,11 +516,11 @@ export function weekGrid(entries, roster, saturday, opts) {
   return { days: days, employees: list, dayTotals: dayTotals, grand: grand };
 }
 
-/** The filter key of an entry's job: the project id, "legacy:<text>" or "kind:<kind>". */
+/** The filter key of an entry's job: the project id, "legacy:<text>" (as this person may see it: shownEntry) or "kind:<kind>". */
 export function projectKey(e) {
   if (e.leave) return "kind:" + e.kind;
   if (e.projectId !== null && e.projectId !== undefined) return String(e.projectId);
-  return "legacy:" + String(e.legacyProject || "").toLowerCase();
+  return "legacy:" + String(e.legacyProject ? e.projectLabel || e.legacyProject : "").toLowerCase();
 }
 
 /** A saved order (employee ids) applied: saved ones first in that order, the rest by name. */

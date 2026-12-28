@@ -36,6 +36,7 @@ import { menuText, menuRows, rowHtml } from "../site/js/pages/plan-buttons.js";
 import { createUploader } from "../site/js/onedrive-upload.js";
 import { installDevice, savedProject } from "./plan-device.mjs";
 import { available, loadFake, freshEngine, clientAs } from "./pages-engine.mjs";
+import { swVersion } from "./sw-name.mjs";
 
 await import("../site/js/quickxor.js");
 const QX = globalThis.DCR2QuickXor;
@@ -128,16 +129,16 @@ test("PLAN_SAVE_BACK off (a release's kill switch): nobody is offered the save b
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("the upload switch the save back reads (map/plans.js uploadSwitch) is pages/shell.js RULES.onedrive_upload - the copy kept in the pure module held equal, role for role", () => {
+test("the upload switch the save back reads (map/plans.js uploadSwitch) is map/rights.js onedrive_upload - the copy kept in the pure module held equal, role for role", () => {
   const strip = (s) => s.replace(/\s+/g, " ").trim();
   const mine = /function uploadSwitch\(me\) \{\s*return ([^;]+);\s*\}/.exec(code(read("js/map/plans.js")));
-  const shell = /onedrive_upload: function \(me\) \{\s*return ([^;]+);\s*\}/.exec(code(read("js/pages/shell.js")));
+  const shell = /onedrive_upload: function \(me\) \{\s*return ([^;]+);\s*\}/.exec(code(read("js/map/rights.js")));
   assert.ok(mine && shell, "both found");
-  // the same rule: an admin, or the switch on one of the four roles (the shell's String() of the role aside)
+  // the same rule: an admin, or the switch on one of the four roles (rights.js looks the role up the same way)
   const roles = (s) => /\[([^\]]+)\]/.exec(s)[1].replace(/\s+/g, "").split(",").sort().join(",");
   assert.equal(roles(mine[1]), roles(shell[1]), "the same roles");
   assert.match(strip(mine[1]), /^!!me && \(me\.role === "admin" \|\| \(!!me\.can_upload_onedrive && \[[^\]]+\]\.indexOf\(me\.role\) !== -1\)\)$/);
-  assert.match(strip(shell[1]), /^me\.role === "admin" \|\| \(\[[^\]]+\]\.indexOf\(String\(me\.role \|\| ""\)\) !== -1 && !!me\.can_upload_onedrive\)$/);
+  assert.match(strip(shell[1]), /^me\.role === "admin" \|\| \(\[[^\]]+\]\.indexOf\(me\.role\) !== -1 && !!me\.can_upload_onedrive\)$/);
   assert.match(code(read("js/map/plans.js")), /export function canSaveBack\(me\) \{\s*return anyone\(me\) && uploadSwitch\(me\);\s*\}/);
   // and by value (the shell's can() adds active / agents first - canSaveBack's anyone does the same)
   const shellRule = new Function("me", "return " + shell[1] + ";");
@@ -286,8 +287,8 @@ test("the no-prices machinery is gone (D7): no file under site/js names TAKEOFF_
   assert.equal(v.commit.slice(0, 7), "31d2839");
   assert.ok(!("embeddedCopy" in v) && !("features" in v));
   assert.ok(!existsSync(join(SITE, "takeoff", "js", "core", "copy-kind.js")), "no copy stamp");
-  // the service worker's cache name: v11 went out with this step, v12 with an admin's assistant (AA)
-  assert.match(read("sw.js"), /^const CACHE = "dcr-portal2-v12";$/m);
+  // the service worker takes no other name back
+  assert.ok(swVersion(read("sw.js")) >= 11, "the cache name: v11 or a later one (tests/sw-name.mjs)");
 });
 
 /* ── the Plans Library over a made-up phone (tests/plan-device.mjs) ──────────────────────────────────────────── */
@@ -932,12 +933,12 @@ test("Files, the rules (D3, the broad reading of 2026-12-20): plan files by file
   // the Files page uses them (js/pages/project-files.js: a browser module - read here)
   const page = code(read("js/pages/project-files.js"));
   assert.match(page, /e\.folder \? !OD\.nameHidden\(e\.name, v\) : !OD\.fileNameHidden\(e\.name, v\)/);
-  assert.match(page, /function shownName\(ctx, name\) \{\s*const n = String\(name == null \? "" : name\);\s*return OD\.planNameAsTyped\(n\) \? n : ctx\.mask\(n\);\s*\}/);
+  assert.match(page, /function shownName\(ctx, name\) \{\s*const n = String\(name == null \? "" : name\);\s*return OD\.planNameAsTyped\(n\) \? n : ctx\.words\("file"\)\(n\);\s*\}/);
   // a FOLDER's caption keeps the mask, also one named like a plan file (D3 opens plan files, never folders; review
   // R1-FLOW-3): the two functions as the page has them, then every place a folder's name is shown
   const two = new Function("OD", /function shownName\(ctx, name\) \{[\s\S]*?\n\}\n/.exec(page)[0] + /function shownFolder\(ctx, name\) \{[\s\S]*?\n\}\n/.exec(page)[0] +
     "return { shownName: shownName, shownFolder: shownFolder };")(OD);
-  const mctx = { mask: maskAmounts };
+  const mctx = { words: () => maskAmounts };
   assert.deepEqual([two.shownName(mctx, "Deck $4,500.takeoff"), two.shownFolder(mctx, "Deck $4,500.takeoff"), two.shownName(mctx, "Deck $4,500.pdf")],
     ["Deck $4,500.takeoff", "Deck (amount hidden).takeoff", "Deck (amount hidden).pdf"]);
   for (const site of [/const n = i < 2 \? c\.name : shownFolder\(ctx, c\.name\);/, /f\.path\.length > 1 \? shownFolder\(ctx, f\.name\) : f\.name/,
@@ -1267,7 +1268,7 @@ test("rule M, the names shown: a PDF's markup file's name masked as its PDF's fo
   assert.equal(item("Deck $4,500.pdf.PDFNotes", (t) => t), "Deck $4,500.pdf.PDFNotes");
   const page = code(read("js/pages/project-files.js"));
   const shownName = new Function("OD", /function shownName\(ctx, name\) \{[\s\S]*?\n\}\n/.exec(page)[0] + "return shownName;")(OD);
-  const ctx = { mask: maskAmounts };
+  const ctx = { words: () => maskAmounts };
   assert.equal(shownName(ctx, "Deck $4,500.pdf 2.PDFNotes"), "Deck (amount hidden).pdf 2.PDFNotes");
   assert.equal(shownName(ctx, "Deck $4,500.takeoff"), "Deck $4,500.takeoff");
   for (const f of ["js/map/search.js", "js/map/pm.js", "js/pages/project-files.js"]) {

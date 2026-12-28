@@ -37,9 +37,9 @@ test("sw.js keeps the OneDrive part's code (project.html loads it) and never the
 
 test("the OneDrive part never: a photo into OneDrive, a sign-in on a chunk, a function called from the page, the host named outside repo/", () => {
   const files = read("site/js/pages/project-files.js");
-  const od = files.slice(files.indexOf("the OneDrive project folder ─"), files.indexOf("/* ── capture"));
+  const od = files.slice(files.indexOf("the OneDrive project folder ─"));
   assert.ok(!/capture=/.test(od), "no camera button in the OneDrive part (photos and voice notes keep the capture bar, D9)");
-  assert.match(files, /id="capPhotoIn" accept="image\/\*" capture="environment"/, "the capture bar is unchanged");
+  assert.match(read("site/js/pages/capture-bar.js"), /id="capPhotoIn" accept="image\/\*" capture="environment"/, "the capture bar is unchanged");
   assert.match(od, /OD\.targetChoices\(/, "the target is Documents or Floor Plans (map/onedrive.js targetChoices)");
   assert.ok(!/functions\.invoke|\.rpc\(|\.from\(/.test(code(od)));
   assert.ok(!/sharepoint|netorgft/i.test(files + read("site/js/onedrive-upload.js") + read("site/js/pages/onedrive-selftest.js")), "only repo/onedrive.js names the host");
@@ -51,7 +51,8 @@ test("the OneDrive part never: a photo into OneDrive, a sign-in on a chunk, a fu
 });
 
 test("the live files watch hands its event to the Files tab (the OneDrive box reads again for a OneDrive row only, later)", () => {
-  assert.match(read("site/js/pages/project.js"), /live\.watch\("files", f, function \(evt\) \{\s*filesTab\.reload\(ctx, evt\);/);
+  assert.match(read("site/js/pages/project.js"), /live\.watch\("files", f, function \(evt\) \{\s*poke\("files", evt\);/);
+  assert.match(read("site/js/pages/project.js"), /function poke\(place, a, b\) \{\s*const m = mods\[place\];\s*if \(m && typeof m\.reload === "function"\) m\.reload\(ctx, a, b\);/);
   const files = code(read("site/js/pages/project-files.js"));
   assert.match(files, /export function reload\(ctx, evt\)/);
   assert.match(files, /row\.storage !== "local"/);

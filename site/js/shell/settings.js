@@ -9,6 +9,7 @@ import { sb, me, changePassword, passwordProblem, authStorage } from "../sb.js";
 import { requireAuth, topbar, theme, errorText, roleLabel, logout, toast, DCR2 } from "../common2.js";
 import { mountSettings } from "../push2.js";
 import * as employees from "../repo/employees.js";
+import { formatPhone } from "../map/phone.js";
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ["#c8371f", "#d4652f", "#b8860b", "#1f9d55", "#0f8b7d", "#2f80d8", "#7b5cd6", "#c2185b", "#6b7a8c", "#3d4a5c"];
@@ -50,9 +51,9 @@ async function saveDetails() {
   const p = state.p;
   const patch = {};
   const name = $("stName").value.trim();
-  const phone = $("stPhone").value.trim();
+  const phone = formatPhone($("stPhone").value);
   if (name !== (p.full_name || "")) patch.full_name = name;
-  if (phone !== (p.phone || "")) patch.phone = phone || null;
+  if (phone !== formatPhone(p.phone)) patch.phone = phone;
   if (state.color && state.color !== (p.color || "")) patch.color = state.color;
   if (!Object.keys(patch).length) { say(msg, "Nothing has changed.", ""); return; }
   btn.disabled = true;

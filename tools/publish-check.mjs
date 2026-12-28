@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* DCR Portal 2 — what pushing a branch to main would publish, read for a numbered street address, a OneDrive drive id,
-   a personal-site path, a OneDrive host, a tenant or client id, a OneDrive item id, an e-mail address, a client secret
-   or a picture before it goes.
+   a personal-site path, a OneDrive host, a tenant or client id, a OneDrive item id, an e-mail address, a client secret,
+   a phone number, a job number or a picture before it goes.
 
    This repository is PUBLIC and pushing `main` publishes every commit on the way: GitHub keeps each one (forks and
    caches too, after any later rewrite), so a value a later commit replaced is still published by the commit that added
@@ -23,6 +23,11 @@
        public ones a commit or a screen names (PUBLIC_EMAILS: the commits' Co-Authored-By trailer, the e-mail field's
        format hint) - so any other address, a DCR Framing one too, is refused;
      * a client secret of the shape Entra gives (three characters, a digit and "Q~", then 31 or more: SECRET);
+     * a phone number (PHONE), unless it has the made-up 555 (as area or as exchange), and a job number of the company's
+       shape (JOB: an A and three digits) other than the made-up A000 and A9xx and the sandbox A267; the company's own
+       numbers in the base's site/js/config.js pass, like the published OneDrive host (DCR Desktop 2
+       docs/PORTAL-PARITY.md §14 "A public repository", PP1a). Names and amounts have no shape: they stay a matter of
+       the review;
      * a picture: a file named like a picture, a video or a PDF, or any binary file, a commit adds or changes (but the
        site's own icons, the takeoff copy's binaries that are no picture, and a file named as made up: pictureFile),
        and a picture written into a text file as a base64 data: URL (DATA_PICTURE) - DCR Desktop 2
@@ -169,6 +174,16 @@ export const ITEM_ID = /(?<![A-Za-z0-9])01[A-Z2-7]{32}(?![A-Za-z0-9])/;
 export const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/;
 /** A client secret of the shape Entra ID gives one (e.g. "Abc8Q~" and about 34 more characters). */
 export const SECRET = /(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.-]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,}/;
+/** A phone number as people and links write one: (nnn) nnn-nnnn, nnn-nnn-nnnn, nnn.nnn.nnnn, +1 nnn nnn nnnn, tel: and
+    sms: with ten digits, and ten digits beside a word for a phone. Three plain numbers in a row ("390 820 1440") are
+    not one. No real number starts an area or an exchange with 0 or 1. */
+export const PHONE = new RegExp("(?<![\\w.+-])(?:\\+?1[ .-]?)?\\([2-9]\\d{2}\\)[ .\\u00A0-]?[2-9]\\d{2}[ .\\u00A0-]?\\d{4}(?![\\w-])" +
+  "|(?<![\\w.+-])(?:\\+?1[ .-])?[2-9]\\d{2}([.-])[2-9]\\d{2}\\1\\d{4}(?![\\w-])" +
+  "|(?<![\\w.+-])\\+1[ .-]?[2-9]\\d{2}[ .-]?[2-9]\\d{2}[ .-]?\\d{4}(?![\\w-])" +
+  "|(?:\\b(?:tel|sms):|(?:phone|cell|mobile|fax)[A-Za-z_]{0,12}[^\\w\\n]{1,6})\\+?1?[2-9]\\d{2}[2-9]\\d{6}(?!\\d)", "i");
+/** A job number of the company's shape: an A and three digits - not the reel of a camera's clip name ("A001C002_...",
+    "A001_11121015_C001"). */
+export const JOB = /(?<![A-Za-z0-9_])(?!(?<=#)[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?(?![0-9A-Za-z]))A[0-9]{3}(?![0-9a-z])(?!(?:_[0-9]{6,8}_)?C[0-9]{3})/;
 /** The public e-mail addresses a commit or a screen may name: the Co-Authored-By trailer of the commits and the site's
     e-mail format hint (access.js PHOTO_BAD_EMAIL). Lower case. */
 export const PUBLIC_EMAILS = Object.freeze(["noreply@anthropic.com", "name@company.com"]);
@@ -220,12 +235,14 @@ export function madeUpPicture(file) {
 
 const KINDS = { street: "a numbered street", drive_id: "a drive id", personal_path: "a personal-site path", host: "a OneDrive host",
   guid: "a tenant or client id (a GUID)", item_id: "a OneDrive item id", email: "an e-mail address", secret: "a client secret",
+  phone: "a phone number without a 555", job: "a job number that is not a made-up one",
   picture: "a picture, video, PDF or other binary file" };
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const all = (re) => new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
 const STREETS = all(STREET), DRIVE_IDS = all(DRIVE_ID), PERSONALS = all(PERSONAL), HOSTS = all(HOST);
 const GUIDS = all(GUID), ITEM_IDS = all(ITEM_ID), EMAILS = all(EMAIL), SECRETS = all(SECRET), DATA_PICTURES = all(DATA_PICTURE);
 const BASE64_PICTURES = all(BASE64_PICTURE);
+const PHONES = all(PHONE), JOBS = all(JOB);
 
 /** A drive id plainly made up: all zeros after "b!", or FAKE... */
 export function madeUpDriveId(id) {
@@ -257,6 +274,14 @@ export function madeUpEmail(address) {
   return PUBLIC_EMAILS.indexOf(a) !== -1 || /(^|\.)example\.(com|org|net)$/.test(domain) || /(^|\.)test$/.test(domain);
 }
 
+/** A phone number plainly made up: 555 as its area or its exchange. */
+export function madeUpPhone(text) {
+  const d = String(text).replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  return d.slice(0, 3) === "555" || d.slice(3, 6) === "555";
+}
+/** A job number that may stand in a public repository: A000 (A000T1), A9xx, and the sandbox A267. */
+export function madeUpJob(text) { return /^A(?:000|267|9\d\d)$/.test(String(text)); }
+
 /** A picture found in text, said by its start only. */
 const pictureText = (m) => (m.indexOf(",") !== -1 ? m.slice(0, m.indexOf(",") + 9) : m.slice(0, 12)) + "…";
 
@@ -272,13 +297,15 @@ function located(text, which) {
   return out;
 }
 
-/** Every value of the nine kinds in `text` that is not allowed: [{kind, text}] (a picture said by its start only). A text
+/** Every value of the eleven kinds in `text` that is not allowed: [{kind, text}] (a picture said by its start only). A text
     of several lines is read with its line breaks folded too (round 3: a street wrapped at 120 columns, a picture's
     base64 wrapped over lines - fold), each such value said once beside what the lines alone say. allow.hosts: the
-    hosts beside the example one that may appear (lower case; the one already published). */
+    hosts beside the example one that may appear (lower case; the one already published); allow.phones: the company's own
+    numbers (digits). */
 export function find(text, allow) {
   const s = String(text || "");
   const hosts = new Set([EXAMPLE_HOST, ...((allow && allow.hosts) || [])].map((h) => String(h).toLowerCase()));
+  const phones = new Set((allow && allow.phones) || []);
   const out = [];
   for (const m of s.matchAll(STREETS)) out.push({ kind: "street", text: m[0] });
   for (const m of s.matchAll(DRIVE_IDS)) if (!madeUpDriveId(m[0])) out.push({ kind: "drive_id", text: m[0] });
@@ -288,6 +315,8 @@ export function find(text, allow) {
   for (const m of s.matchAll(ITEM_IDS)) if (!madeUpItemId(m[0])) out.push({ kind: "item_id", text: m[0] });
   for (const m of s.matchAll(EMAILS)) if (!madeUpEmail(m[0])) out.push({ kind: "email", text: m[0] });
   for (const m of s.matchAll(SECRETS)) out.push({ kind: "secret", text: m[0] });
+  for (const m of s.matchAll(PHONES)) if (!madeUpPhone(m[0]) && !phones.has(digits(m[0]))) out.push({ kind: "phone", text: m[0] });
+  for (const m of s.matchAll(JOBS)) if (!madeUpJob(m[0])) out.push({ kind: "job", text: m[0] });
   for (const h of located(s, "pictures")) out.push({ kind: h.kind, text: h.text });
   if (/\n/.test(s)) {
     const said = new Set(out.map((h) => h.kind + " " + h.text));
@@ -346,6 +375,15 @@ export function publishedHosts(repo, base) {
   return m ? [m[1].toLowerCase()] : [];
 }
 
+/** The company's own phone numbers, already public: every one the base's own site/js/config.js names (digits only). */
+export const PHONE_FILE = "site/js/config.js";
+const digits = (t) => String(t).replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+export function publishedPhones(repo, base) {
+  let text = "";
+  try { text = git(repo, ["show", base + ":" + PHONE_FILE]); } catch (e) { return []; }
+  return Array.from(text.matchAll(PHONES), (m) => digits(m[0]));
+}
+
 /** The lines a diff adds and removes, by file: [{path, added: [{n, text}], removed: [text]}] (paths of both sides read too). */
 export function readDiff(patch) {
   const files = [];
@@ -374,10 +412,10 @@ export function readDiff(patch) {
 
 const DIFF = ["diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
 
-/** What publishing <base>..<branch> would put in the public repository, read for the nine kinds.
+/** What publishing <base>..<branch> would put in the public repository, read for the eleven kinds.
     o: {repo, base, branch, squash}. -> {base, branch, commits, hosts, findings: [{commit, path, n, kind, text, where,
     lines, removedBy, carried}]} - where: "line" | "name" | "message" | "file" (a picture file: pictureFile); kind:
-    "street" | "drive_id" | "personal_path" | "host" | "guid" | "item_id" | "email" | "secret" | "picture"; hosts: the
+    "street" | "drive_id" | "personal_path" | "host" | "guid" | "item_id" | "email" | "secret" | "phone" | "job" | "picture"; hosts: the
     one already published (allowed). */
 export function check(o) {
   const repo = o.repo || ".";
@@ -387,7 +425,8 @@ export function check(o) {
   if (!ok(repo, ["rev-parse", "--verify", "--quiet", branch + "^{commit}"])) throw new CheckError("the branch " + branch + " is not a commit here");
   if (!ok(repo, ["merge-base", "--is-ancestor", base, branch])) throw new CheckError(base + " is not an ancestor of " + branch + ": the range would not be what is pushed");
   const hosts = publishedHosts(repo, base);
-  const hits = (text) => find(text, { hosts });
+  const phones = publishedPhones(repo, base);
+  const hits = (text) => find(text, { hosts, phones });
   const commits = git(repo, ["rev-list", "--reverse", "--topo-order", base + ".." + branch]).split("\n").filter(Boolean);
   const findings = [];
   // (round 3) the files a made-up name alone let through, each said in the report
@@ -461,7 +500,7 @@ export function check(o) {
 }
 
 /** What the check looks for, in words (the report's clean line). */
-export const LOOKS_FOR = "no numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret or picture";
+export const LOOKS_FOR = "no numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret, phone number, job number or picture";
 
 /** The report in words (the terminal's: it names what it found, never into a file of this repository). */
 export function report(r) {

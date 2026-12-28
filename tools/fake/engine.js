@@ -95,12 +95,15 @@
   const BUCKET = "project-files";
 
   const AUDIT = { created_at: null, created_by: null, updated_at: null, updated_by: null, version: 1 };
+  // settings.note_steps (20261103000100_activity_checkoff): the company's usual steps, made up here
+  const STEPS = ["Send plans for material takeoff", "Study drawings", "Prepare labor estimate", "Get quotes from sub-contractors",
+    "Review estimate with the office", "Write formal estimate", "Send estimate", "Follow up estimate"];
   const COLS = {
     profiles: Object.assign({ id: null, full_name: "", email: null, phone: null, role: "viewer", can_see_prices: false,
       can_see_financials: false, can_approve_payments: false, active: true, color: null, must_change_password: false }, AUDIT),
     settings: Object.assign({ id: 1, company_name: "DCR Framing LLC", address: null, phone: null, email: null, license: null,
       tax_rate: 8, next_project_number: 791, invoice_terms: null, agents_checks_enabled: false, task_email_enabled: false,
-        sub_email_enabled: true }, AUDIT),
+        sub_email_enabled: true, note_steps: STEPS.slice() }, AUDIT),
     settings_prices: Object.assign({ id: 1, default_labor_rate: 110, local_labor_rate: 90, out_of_area_labor_rate: 110 }, AUDIT),
     contacts: Object.assign({ id: null, name: null, company: null, kind: "client", trade: null, phone: null, email: null,
       address: null, city: null, notes: null, deleted_at: null }, AUDIT),
@@ -302,7 +305,7 @@
   function asList(v) {
     if (Array.isArray(v)) return v;
     const s = String(v).trim().replace(/^\(|\)$/g, "").replace(/^\{|\}$/g, "");
-    return s ? s.split(",").map((x) => x.trim().replace(/^"|"$/g, "")) : [];
+    return s ? splitTop(s).map((x) => { const t = x.trim(); return /^".*"$/s.test(t) ? t.slice(1, -1).replace(/\\(.)/gs, "$1") : t; }) : [];
   }
   function test(op, val, arg) {
     switch (op) {
@@ -334,8 +337,10 @@
   /* "a.eq.1,and(b.gt.2,c.is.null),d.not.ilike.*x*" -> tree */
   function splitTop(s) {
     const out = [];
-    let depth = 0, cur = "", quote = false;
+    let depth = 0, cur = "", quote = false, esc = false;
     for (const ch of s) {
+      if (esc) { esc = false; cur += ch; continue; }            // inside quotes a backslash keeps the next character (PostgREST)
+      if (quote && ch === "\\") { esc = true; cur += ch; continue; }
       if (ch === '"') quote = !quote;
       if (!quote && ch === "(") depth++;
       if (!quote && ch === ")") depth--;
@@ -854,6 +859,17 @@
       if (!r.title || !String(r.title).trim()) throw bad("tasks_title_check");
       if (!["low", "normal", "high", "urgent"].includes(r.priority)) throw bad("tasks_priority_check");
       if (!["open", "done"].includes(r.status)) throw bad("tasks_status_check");
+      r.sub_category = String(r.sub_category === null || r.sub_category === undefined ? "" : r.sub_category).trim() || null;
+      if (r.sub_category && r.sub_category.length > 200) throw bad("tasks_sub_category_check");
+      if (r.due_date === null || r.due_date === undefined || r.due_date === "") { r.due_date = null; r.due_time = null; }      // tg_tasks_guard: the time goes with its day
+      const same = (x, y) => (x === undefined ? null : x) === (y === undefined ? null : y);
+      if (r.estimate_item_id !== null && r.estimate_item_id !== undefined && (!old || !same(r.estimate_item_id, old.estimate_item_id) || !same(r.project_id, old.project_id))) {
+        const item = (rows.estimate_items || []).find((x) => x.id === Number(r.estimate_item_id) && !x.deleted_at);           // tg_tasks_before
+        if (!item) throw rule("23503", "estimate item " + r.estimate_item_id + " not found");
+        r.estimate_item_id = item.id;
+        if (r.project_id === null || r.project_id === undefined) r.project_id = item.project_id;
+        else if (Number(r.project_id) !== item.project_id) throw rule("23514", "the estimate item belongs to another project");
+      }
       if (r.project_id !== null && r.project_id !== undefined) {
         r.project_id = Number(r.project_id);
         if (!rows.projects.some((p) => p.id === r.project_id)) throw rule("23503", 'insert or update on table "tasks" violates foreign key constraint "tasks_project_id_fkey"');
@@ -1215,6 +1231,10 @@
       }
       if (table === "tasks") {
         tasksCheck(w, r, old);
+        // "tasks: editors or own update", WITH CHECK: the others keep a task for themselves, or leave one they made without a name
+        if (!canEdit(w, "tasks") && r.assigned_to !== w.uid && !(!r.assigned_to && r.created_by === w.uid)) {
+          throw new PgErr("42501", 'new row violates row-level security policy for table "tasks"', 403);
+        }
         if (r.status === "done" && old.status !== "done") { r.completed_at = nowIso(); r.completed_by = w.uid; }
         else if (r.status !== "done") { r.completed_at = null; r.completed_by = null; }
         else { r.completed_at = old.completed_at; r.completed_by = old.completed_by; }
@@ -1374,7 +1394,7 @@
         case "files": return canEdit(w, "all_files") || (canEdit(w, "files") && r.created_by === w.uid) || !!fileHook("filesCanDelete", w, r);
         case "contacts": return canEdit(w, "contacts");
         case "activity": return r.kind === "note" && (r.created_by === w.uid || w.admin);
-        case "tasks": return canEdit(w, "tasks") || r.created_by === w.uid;
+        case "tasks": return canEdit(w, "tasks") || (canEdit(w, "own_tasks") && r.created_by === w.uid);
         case "task_notes": return r.created_by === w.uid || w.admin;
         case "crew_members": return canEdit(w, "people");
         case "timesheets": return tsWrites(w, r.employee_id);

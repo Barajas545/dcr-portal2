@@ -1,4 +1,4 @@
-/* Project tab Estimate (P5a, MODULES §3 "Estimate"; BLUEPRINT 3.3.11). Owner answer Q12 (view and print only) is
+/* Project tab Estimates (P5a, MODULES §3 "Estimate"; BLUEPRINT 3.3.11). Owner answer Q12 (view and print only) is
    REVERSED 2026-10-24: an Estimator — an admin, or a manager with the Estimator switch (profiles.can_estimate, read
    fresh: repo/estimates.js estimateAccess) — gets the web estimate and change-order editor, project-estimate-edit.js,
    fetched only then (a lazy import, like the money tabs: a crew phone never downloads it). Everyone else keeps the
@@ -18,24 +18,29 @@
 import * as estRepo from "../repo/estimates.js";
 import { estimateCardsHtml, contractStripHtml, esc } from "./est-render.js";
 import { moneyShown, isChangeOrder, wordsFor, estimateEditor } from "../map/estimates.js";
+import { readFailed, readWell, makeReads, readAnew } from "./patience.js";
 
-let host = null, seq = 0, timer = null, editor = null, wired = false;
+let host = null, timer = null, editor = null, wired = false;
+const reads = makeReads();
 const state = { list: [], archived: 0, showArchived: false, filter: "*", loaded: false };
 
 export function render(ctx, el) {
   host = el;
   host.classList.add("es-pane");
   host.innerHTML = '<div id="esList"><div class="pj-empty">Loading estimates…</div></div>';
-  estRepo.estimateAccess(ctx.me).catch(function () { return { can_estimate: false }; }).then(function (access) {
-    if (host !== el) return;
-    if (!estimateEditor(ctx.me, access)) { readOnly(ctx); return; }
-    import("./project-estimate-edit.js").then(function (m) {
-      if (host !== el) return;
+  return estRepo.estimateAccess(ctx.me).catch(function () { return { can_estimate: false }; }).then(function (access) {
+    if (host !== el) return null;
+    if (!estimateEditor(ctx.me, access)) return readOnly(ctx);
+    return import("./project-estimate-edit.js").then(function (m) {
+      if (host !== el) return null;
       editor = m;
-      m.render(ctx, el, { fallback: function () { editor = null; readOnly(ctx); } });
-    }, function () { editor = null; readOnly(ctx); });
+      return m.render(ctx, el, { fallback: function () { editor = null; readOnly(ctx); } });
+    }, function () { editor = null; return readOnly(ctx); });
   });
 }
+
+/** Reads the tab again ("Try again"). */
+export function read(ctx) { return editor ? editor.read(ctx) : load(ctx); }
 
 /** The read-only tab (everyone but an Estimator). */
 function readOnly(ctx) {
@@ -55,22 +60,24 @@ function readOnly(ctx) {
       if (r) load(ctx);
     });
   }
-  load(ctx);
+  return load(ctx);
 }
 
 async function load(ctx) {
   if (!host || editor) return;
-  const my = ++seq;
+  const my = reads.next();
   try {
     const res = await estRepo.listEstimates(ctx.pid, { archived: state.showArchived });
-    if (my !== seq) return;
+    if (reads.late(my)) return;
+    reads.drew(my);
     state.list = res.estimates;
     state.archived = res.archived;
     state.loaded = true;
+    readWell(host);
     draw(ctx);
   } catch (e) {
-    if (my !== seq) return;
-    host.querySelector("#esList").innerHTML = '<div class="pj-empty">' + esc(ctx.errorText(e)) + "</div>";
+    if (!reads.last(my)) return;
+    readFailed(ctx, host, e, state.loaded ? null : host.querySelector("#esList"));
   }
 }
 
@@ -104,10 +111,11 @@ export function reload(ctx) {
   if (editor) { editor.reload(ctx); return; }
   if (!host) return;
   clearTimeout(timer);
-  timer = setTimeout(function () { load(ctx); }, 300);
+  timer = setTimeout(function () { readAnew(host, !state.loaded, function () { return load(ctx); }); }, 300);
 }
 
 /** Whether a changed item belongs to what this tab shows (its price rows carry only the item id). */
+export function shows(table, id) { return hasItem(id); }           // (a flag taken off tells its line's number alone)
 export function hasItem(id) {
   if (editor) return editor.hasItem(id);
   return state.list.some(function (e) { return e.items.some(function (it) { return String(it.id) === String(id); }); });

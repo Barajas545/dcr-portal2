@@ -15,17 +15,32 @@
      former,                turned-off employees in scope (never offered for new hours)
      everyone,              roster then former: whose history may be read and printed
      byId(id)               a roster row, or one of former
-   } */
+     list(from, to, opts)   the entries (repo/timesheets.js list), with their projects' words as this person may see them
+   }
+   The project picker offers those words too: a project's name or address may hold an amount (DCR Desktop 2
+   docs/PORTAL-PARITY.md §5.4). */
 
 import { companyToday } from "../common2.js";
 import * as employees from "../repo/employees.js";
 import * as projectsRepo from "../repo/projects.js";
+import * as tsRepo from "../repo/timesheets.js";
 import {
-  scheduleDefaults, autoSchedule, calcHours, calcBar, lunchRange, timeline, pickerOptions, resolveProject, withFormer,
+  scheduleDefaults, autoSchedule, calcHours, calcBar, lunchRange, timeline, pickerOptions, resolveProject, withFormer, shownEntry,
 } from "../map/timesheets.js";
-import { esc } from "./shell.js";
+import { shownProject } from "../map/projects.js";
+import { esc, maskFor } from "./shell.js";
+
+let mask = maskFor(null);                          // (nobody yet: hidden)
+
+/** repo/timesheets.js list, as this person may see it. */
+export function listFor(me) {
+  const m = maskFor(me);
+  return function (from, to, opts) { return tsRepo.list(from, to, opts).then(function (l) { return l.map(function (e) { return shownEntry(e, m); }); }); };
+}
 
 export async function context(me) {
+  mask = maskFor(me);
+  pickerP = null;                                  // (the picker's words are this person's too)
   const [roster, mine, crew, former] = await Promise.all([
     employees.roster(),
     employees.mine(me.id).catch(function () { return null; }),
@@ -72,6 +87,7 @@ export async function context(me) {
     /** the active people, then those who have left (labelled with personLabel) */
     everyone: withFormer(roster, left),
     byId: function (id) { return id === null || id === undefined ? null : byIdMap[String(id)] || null; },
+    list: listFor(me),
     readOnly: scope === "view" || scope === "none",
   };
 }
@@ -105,7 +121,7 @@ export function scopeNote(ctx) {
 let pickerP = null;
 export function projectOptions() {
   if (!pickerP) {
-    pickerP = projectsRepo.loadProjects().then(pickerOptions).catch(function (e) { pickerP = null; throw e; });
+    pickerP = projectsRepo.loadProjects().then(function (l) { return pickerOptions(l.map(function (p) { return shownProject(p, mask); })); }).catch(function (e) { pickerP = null; throw e; });
   }
   return pickerP;
 }
@@ -121,14 +137,15 @@ export async function fillProjects(datalist) {
 
 export function projectIdOf(text, opts) { return resolveProject(text, opts); }
 
-/** The text the project box shows for an entry. */
+/** The text the project box shows for an entry (the old portal's text, when no project was found for it: as long as it
+    stands there the entry keeps it). */
 export function projectBoxText(entry, opts) {
   if (!entry || entry.leave) return "";
   if (entry.projectId != null) {
     const o = (opts || []).find(function (x) { return String(x.id) === String(entry.projectId); });
     return o ? o.value : entry.projectLabel;
   }
-  return entry.legacyProject || "";
+  return entry.legacyProject ? entry.projectLabel : "";
 }
 
 /* ── the work schedule widget ──────────────────────────────────────────── */

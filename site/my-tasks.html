@@ -8,6 +8,7 @@
     <title>DCR Portal 2 — My Tasks</title>
     <link rel="stylesheet" href="css/styles.css" />
     <link rel="stylesheet" href="css/tasks.css" />
+    <link rel="stylesheet" href="css/estimates.css" />
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" type="image/png" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
@@ -91,6 +92,7 @@
       .mt-text:focus{outline:none; border-color:var(--acc); box-shadow:0 0 0 3px var(--tint-2);}
       .mt-row{display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px; margin-top:10px;}
       .mt-status{flex:1 1 180px; font-size:13.5px; color:var(--text-muted); min-height:20px;}
+      .mt-dactions .mt-status{flex:1 0 100%;}
       .mt-status.ok{color:var(--ok-text); font-weight:700;}
       .mt-status.err{color:var(--warn); font-weight:600;}
       .mt-send{min-height:48px; padding:10px 22px; border:0; border-radius:12px; background:var(--acc); color:#fff; font-weight:800; font-size:16px;}
@@ -105,10 +107,13 @@
 
       .mt-dactions{display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; padding-top:14px; border-top:1px solid var(--border);}
       .mt-complete{min-height:48px; padding:10px 18px; border-radius:12px; border:1px solid var(--ok); background:var(--ok-bg); color:var(--ok-text); font-weight:800;}
-      .mt-complete:disabled{opacity:.6;}
+      .mt-complete:disabled, .mt-complete[aria-disabled=true]{opacity:.6;}
       .mt-photo{display:inline-flex; align-items:center; gap:6px; min-height:48px; padding:10px 16px; border-radius:12px;
         border:1px solid var(--border); background:var(--surface); color:var(--text); font-weight:700; text-decoration:none;}
       .mt-complete:focus-visible, .mt-photo:focus-visible{outline:2px solid var(--acc); outline-offset:2px;}
+      button.mt-photo{font:inherit; font-weight:700; cursor:pointer;}
+      .mt-del{color:var(--warn) !important;}
+      #mtNew.has-dot{position:relative;} #mtNew.has-dot::after{content:""; position:absolute; top:-3px; right:-3px; width:11px; height:11px; border-radius:50%; background:var(--gold); border:2px solid var(--surface);}
       /* a Photo & Video task's "Open in shoot schedule" (filled once its shoot is found) sits in the row like the others */
       .mt-shootslot:not([hidden]){display:contents;}
 

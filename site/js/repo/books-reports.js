@@ -21,7 +21,7 @@
    not match"; the approval log and the money history (M3 / M4) work without them. */
 
 import { db, must, idOf, forbidden, pageAll } from "./_db.js";
-import { nameBook } from "./people.js";
+import { listBook } from "./people.js";
 import { MESSAGE_COLS } from "./money-messages.js";
 import { seesBooks } from "../map/books.js";
 import { midnightUtc, addDays } from "../map/pacific.js";
@@ -140,7 +140,7 @@ export async function approvalLog(me, from, to) {
     .order("created_at", { ascending: false }).order("id", { ascending: false }));
   const billIds = [];
   messages.forEach((m) => (Array.isArray(m.bill_ids) ? m.bill_ids : []).forEach((id) => billIds.push(id)));
-  const [more, nameOf] = await Promise.all([billsAndJobs(c, billIds, []), nameBook()]);
+  const [more, nameOf] = await Promise.all([billsAndJobs(c, billIds, []), listBook()]);
   return { messages, bills: more.bills, projects: more.projects, nameOf };
 }
 

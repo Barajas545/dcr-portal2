@@ -18,6 +18,26 @@
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
+/* ── the project pages' colours ────────────────────────────────────────────
+   The Portal's own blue and its words' colours, once for the Board, the project page, Log History and Search (each had
+   its own copy), and DCR Desktop 2's surfaces, borders, greys, group yellow, tag and lane colours (PORTAL-PARITY §3.5):
+   tests/pp1-tokens.test.mjs holds those against dcrdesk/ui/theme.py. A page with colours of its own sets them on its
+   own element, as before. */
+:root {
+  --acc: #2f80d8; --acc-2: #1f6fc8; --tint: rgba(47,128,216,0.12); --tint-2: rgba(47,128,216,0.22);
+  --gold: #d6a13a; --err: #d9614f; --purple: #8e6fd8;
+  --d2-bg: #F4F6F9; --d2-surface: #FFFFFF; --d2-surface-2: #F7F8FA; --d2-border: #E2E6EC; --d2-text: #0F172A; --d2-muted: #475467;
+  --group: #A16207; --tag: #C026D3;
+  --lane-on-hold: #64748B; --lane-new: #0891B2; --lane-estimating: #7C3AED; --lane-sent: #2563EB; --lane-approved: #059669;
+  --lane-in-progress: #D97706; --lane-completed: #047857; --lane-more: #6B7280;
+}
+.bd, .pj-page { --ok: #2fa679; }
+/* the project page wears Desktop 2's surfaces and greys; the blue of its buttons stays the Portal's */
+.pj-page {
+  --bg: var(--d2-bg); --surface: var(--d2-surface); --surface-2: var(--d2-surface-2);
+  --border: var(--d2-border); --text: var(--d2-text); --text-muted: var(--d2-muted);
+}
+
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -284,6 +304,10 @@ tbody tr:hover { background: var(--surface-2); }
     --bg: #0f141a; --surface: #171d25; --surface-2: #1e252e;
     --border: #2a333d; --text: #e6ebf1; --text-muted: #93a1b1;
     --shadow: 0 1px 3px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
+    --d2-bg: #0E1116; --d2-surface: #161A22; --d2-surface-2: #1D222C; --d2-border: #2A3140; --d2-text: #E8EBF0; --d2-muted: #98A2B3;
+    --group: #FACC15; --tag: #E879F9;
+    --lane-on-hold: #94A3B8; --lane-new: #22D3EE; --lane-estimating: #A78BFA; --lane-sent: #60A5FA; --lane-approved: #34D399;
+    --lane-in-progress: #FBBF24; --lane-completed: #10B981; --lane-more: #6B7280;
   }
   :root:not([data-theme="light"]) .msg.error { background: #3a1712; color: #f6bcae; }
   :root:not([data-theme="light"]) .msg.ok { background: #10321f; color: #a7e2c0; }
@@ -299,6 +323,10 @@ tbody tr:hover { background: var(--surface-2); }
     --bg: #0f141a; --surface: #171d25; --surface-2: #1e252e;
     --border: #2a333d; --text: #e6ebf1; --text-muted: #93a1b1;
     --shadow: 0 1px 3px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
+    --d2-bg: #0E1116; --d2-surface: #161A22; --d2-surface-2: #1D222C; --d2-border: #2A3140; --d2-text: #E8EBF0; --d2-muted: #98A2B3;
+    --group: #FACC15; --tag: #E879F9;
+    --lane-on-hold: #94A3B8; --lane-new: #22D3EE; --lane-estimating: #A78BFA; --lane-sent: #60A5FA; --lane-approved: #34D399;
+    --lane-in-progress: #FBBF24; --lane-completed: #10B981; --lane-more: #6B7280;
   }
 :root[data-theme="dark"] .msg.error { background: #3a1712; color: #f6bcae; }
 :root[data-theme="dark"] .msg.ok { background: #10321f; color: #a7e2c0; }
@@ -339,13 +367,13 @@ tbody tr:hover { background: var(--surface-2); }
    Centred in the app and branded, instead of the browser's own prompt box
    with the hosting domain in its title. */
 .dcr-mo {
-  position: fixed; inset: 0; z-index: 2147483000; display: none;
-  align-items: center; justify-content: center; padding: 20px;
+  position: fixed; inset: 0; z-index: 2147483000; display: none; overflow-y: auto;
+  align-items: flex-start; justify-content: center; padding: 20px;
   background: rgba(0,0,0,.45); backdrop-filter: blur(2px);
 }
 .dcr-mo.open { display: flex; animation: dcrMoIn .12s ease-out; }
 .dcr-mo-card {
-  width: 100%; max-width: 420px; background: var(--surface); color: var(--text);
+  margin: auto; width: 100%; max-width: 420px; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px 16px;
   box-shadow: 0 18px 60px rgba(0,0,0,.45);
 }
@@ -367,6 +395,12 @@ tbody tr:hover { background: var(--surface-2); }
 .dcr-mo-f.dcr-mo-chk input { width: 20px; height: 20px; margin: 0; flex: none; padding: 0; }
 .dcr-mo-err { color: #d9614f; font-size: 12.5px; min-height: 16px; margin-top: 6px; }
 .dcr-mo-ft { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+/* a finger's targets, and boxes an iPhone does not zoom the page into (16 px) */
+@media (pointer: coarse), (max-width: 699.98px) {
+  .dcr-mo-f input, .dcr-mo-f textarea, .dcr-mo-f select { font-size: 16px; }
+  .dcr-mo-ft { flex-wrap: wrap; }
+  .dcr-mo-ft button, .dcr-mo-chk label { min-height: 44px; }
+}
 .dcr-mo-danger { background: #c44b3b; border-color: #c44b3b; color: #fff; }
 /* the New Project dialog (js/pages/new-project.js): two columns on a computer, one on a phone */
 .dcr-mo-card.np-card { max-width: 620px; max-height: 92vh; overflow-y: auto; }
@@ -492,7 +526,9 @@ tbody tr:hover { background: var(--surface-2); }
 /* ── toasts (DCR2.toast) ───────────────────────────────────────────────── */
 .dcr2-toasts {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 2147482000;
-  bottom: calc(18px + env(safe-area-inset-bottom));
+  /* over whatever stands at the foot (pages/foot.js: a sheet's Save row, the thumb bar; its height has the safe area in
+     it, so that is counted once) */
+  bottom: calc(18px + max(var(--dcr-foot-h, 0px), env(safe-area-inset-bottom)));
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   width: max-content; max-width: calc(100vw - 32px); pointer-events: none;
 }
@@ -502,6 +538,12 @@ tbody tr:hover { background: var(--surface-2); }
   background: #1b2733; color: #f4f6f8; box-shadow: 0 6px 24px rgba(0,0,0,.28);
   transition: opacity .2s ease, transform .2s ease;
 }
+.dcr2-toast.has-act { display: flex; align-items: center; gap: 12px; padding: 4px 6px 4px 14px; cursor: default; }
+.dcr2-toast-act {
+  flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(255,255,255,.16);
+  color: inherit; font-weight: 800; cursor: pointer;
+}
+.dcr2-toast-act:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 .dcr2-toast.ok { background: #0f5f34; }
 .dcr2-toast.error { background: #8a2113; }
 .dcr2-toast.out { opacity: 0; transform: translateY(6px); }
@@ -525,6 +567,15 @@ tbody tr:hover { background: var(--surface-2); }
 }
 .dcr2-single .t { font-size: 18px; font-weight: 700; }
 .dcr2-single .s { font-size: 14px; opacity: .75; max-width: 340px; line-height: 1.5; }
+
+/* a page that has nothing to go on with yet on a weak signal */
+.dcr2-waiting {
+  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2147482000;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 8px 8px 8px 14px;
+  border-radius: 10px; border-left: 3px solid var(--gold); background: var(--surface); color: var(--text);
+  box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 14px;
+}
+.dcr2-waiting .btn { min-height: 44px; width: auto; white-space: nowrap; }
 
 /* the auto-save badge's conflict state */
 .dcr-live.conflict { color: #b8860b; }
@@ -615,7 +666,7 @@ tbody tr:hover { background: var(--surface-2); }
 .nt-has-box { position: relative; padding-left: 42px !important; }
 .nt-box { position: absolute; left: 12px; top: 10px; width: 20px; height: 20px; padding: 0; margin: 0; box-sizing: border-box;
   border-radius: 5px; border: 1.5px solid var(--text-muted); background: transparent; cursor: pointer; }
-.nt-box::before { content: ""; position: absolute; inset: -10px; }          /* a finger-sized target */
+.nt-box::before { content: ""; position: absolute; inset: -12px; }          /* a finger-sized target: 44 px */
 .nt-box.todo { border-color: var(--accent); background: rgba(31, 111, 200, 0.12); }
 .nt-box.done { border-color: var(--nt-ok, #18794a); background: var(--nt-ok, #18794a); }
 .nt-box.done::after { content: ""; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px;
@@ -633,3 +684,35 @@ tbody tr:hover { background: var(--surface-2); }
 }
 :root[data-theme="dark"] { --nt-ok: #3fb47e; }
 :root[data-theme="dark"] .nt-todo { color: #e0b049; }
+
+/* ── the project pages' menu (js/pages/menu.js): at its button, or a sheet at a phone's foot ─────────────────────── */
+.mn-back { position: fixed; inset: var(--dcr-assist-h, 0px) 0 0; z-index: 1500; }
+.mn { position: absolute; display: flex; flex-direction: column; min-width: 230px; max-width: min(380px, calc(100vw - 16px)); padding: 6px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.28); }
+.mn:focus { outline: none; }
+.mn-head { display: none; }
+.mn-list { overflow-y: auto; min-height: 0; scrollbar-color: var(--border) transparent; }
+.mn-find { width: auto; margin: 4px 6px 8px; padding: 9px 11px; font-size: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.mn-i { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.35; text-align: left; text-decoration: none; cursor: pointer; }
+.mn-i.say { cursor: default; }
+a.mn-i:hover, button.mn-i:hover { background: var(--surface-2); }
+.mn-i:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.mn-i.line { margin-top: 13px; position: relative; }
+.mn-i.line::before { content: ""; position: absolute; left: 4px; right: 4px; top: -7px; border-top: 1px solid var(--border); }
+.mn-i.danger { color: var(--err); }
+.mn-l { overflow-wrap: anywhere; }
+.mn-n { color: var(--text-muted); font-size: 12px; text-align: right; overflow-wrap: anywhere; max-width: 60%; }
+@media (pointer: coarse) { .mn-i { min-height: 44px; align-items: center; font-size: 15px; } .mn-find { min-height: 44px; } }
+/* from the thumb: the whole width at the foot */
+.mn-back.foot { background: rgba(10, 14, 20, .45); display: flex; align-items: flex-end; }
+.mn-back.foot .mn { position: static; width: 100%; max-width: none; max-height: calc(100% - 40px) !important; border-radius: 16px 16px 0 0; border-width: 1px 0 0;
+  padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); }
+.mn-back.foot .mn-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 4px 4px 10px; font-size: 14px; }
+.mn-back.foot .mn-head b { overflow-wrap: anywhere; }
+.mn-x { flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--text-muted); font-size: 16px; cursor: pointer; }
+.mn-back.foot .mn-i { min-height: 48px; align-items: center; font-size: 15.5px; }
+.mn-back.foot .mn-n { font-size: 13px; }
+.mn-back.foot .mn-find { min-height: 44px; }
+/* a menu that stays open while it works (the usual steps): the message goes to the top, not over its lines */
+body:has(.mn-back.foot) .dcr2-toasts { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }

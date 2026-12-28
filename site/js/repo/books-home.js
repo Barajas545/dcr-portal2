@@ -13,7 +13,7 @@
    * askedBy(me, ids)   the home page's approvals card: the latest ask about each bill -> Map billId -> {by, byName, at}. */
 
 import { db, must, idOf, forbidden, pageAll } from "./_db.js";
-import { nameBook } from "./people.js";
+import { listBook } from "./list-names.js";
 import * as books from "./books.js";
 import * as mm from "./money-messages.js";
 import { list as subsList } from "./submissions.js";
@@ -89,7 +89,7 @@ export async function askedBy(me, billIds) {
   let list;
   try { list = await mm.messages(me, { days: 45, kind: "approval_request" }); } catch (e) { return out; }
   if (!list) return out;
-  const nameOf = await nameBook();
+  const nameOf = await listBook();
   billIds.forEach((id) => {
     const la = lastAsked(id, list);
     if (la) out.set(String(id), { by: la.by, byName: nameOf(la.by) || "", at: la.at });

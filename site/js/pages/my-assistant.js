@@ -23,18 +23,28 @@
    only when they are tapped, as the admin (a task update: add_task_note; a note to keep: assistant_op memory.add).
    When the switch or the right goes, every company answer leaves the page at once (AA §6.2).
 
+   A weak signal (docs/PORTAL-PARITY.md §6.4, §6.5, as on the project page): a wait says so after 2.5 seconds; a read
+   while the page is open is given up after 20 seconds and the next turn asks again; a change is given up after 60, and
+   one without an answer is looked for before a word is said about it; what was typed for it stays where it was typed.
+   A question without an answer keeps its number (S.tried) until it is seen in the chat: then it was sent, and the same
+   words asked again are a new question.
+
    Everything drawn from the database or written by Claude goes through h(): text, never markup, and a web address
    in an answer stays text. No inline handler anywhere. */
-import { requireAuth, topbar, h, modal, confirm, closeDialogs } from "../common2.js";
+import { requireAuth, topbar, h, modal, confirm, closeDialogs, toast } from "../common2.js";
 import * as repo from "../repo/assistant.js";
 import * as tasks from "../repo/tasks.js";
-import { refusalText, COMPANY, companyOn, shownChat, lookingOf, twiceIds, tableCard, cellText, tapCard, updateKey, plainWords, plainLine, mailDraft } from "../map/assistant.js";
+import { refusalText, COMPANY, companyOn, shownChat, lookingOf, twiceIds, tableCard, cellText, tapCard, updateKey, plainWords, plainLine, mailDraft, keptLine, keptSame } from "../map/assistant.js";
 import { mountSwitch } from "../push2.js";
+import { signedIn, owner } from "../kept.js";
+import { storedUserId } from "../sb.js";
+import { sayWhenSlow } from "./patience.js";
 
   var el = function (id) { return document.getElementById(id); };
   var esc = function (v) { return h(v); };
-  var DRAFT_KEY = "dcr2:myAssistant.draft.v1";
-  var LANG_KEY = "dcr2:myAssistant.lang.v1";
+  /* (each with the person's id behind it; js/kept.js says when they go: the draft at every end of the sign-in) */
+  var DRAFT_KEY = "dcr2:myAssistant.draft.v1:";
+  var LANG_KEY = "dcr2:myAssistant.lang.v1:";
   var LIVE_MS = 30000;          // the fallback poll while Realtime tells us of each answer
 
   var PANELS = ["today", "tomorrow", "week", "chat", "items", "me"];
@@ -147,6 +157,9 @@ import { mountSwitch } from "../push2.js";
       keepTitle: "A note for your assistant to keep", keepWho: "Your assistant uses it in later answers. Only you can read it.",
       keepWhoOffice: "Your assistant uses it in later answers. The office can read it too.", keepPost: "Keep this note",
       tapBusy: "Saving…", tapDone: "Done ✓", noSignalTap: "no signal. Tap again when you have it",
+      weak: "The signal is weak: still waiting for an answer.",
+      notThere: "Not saved: no answer came, and the change is not there. Try again.",
+      maybeSaved: "No answer came, so it may be saved or not. Look again when you have signal, before you repeat it.",
       emailCompany: "Holds company records. Check who you send it to.",
       mailLong: "This letter is too long to hand over. Tap Copy text and paste it in your mail.",
     },
@@ -236,6 +249,9 @@ import { mountSwitch } from "../push2.js";
       keepTitle: "Una nota para que tu asistente la guarde", keepWho: "Tu asistente la usa en sus próximas respuestas. Solo tú puedes leerla.",
       keepWhoOffice: "Tu asistente la usa en sus próximas respuestas. La oficina también puede leerla.", keepPost: "Guardar esta nota",
       tapBusy: "Guardando…", tapDone: "Hecho ✓", noSignalTap: "sin señal. Toca otra vez cuando tengas",
+      weak: "La señal es débil: todavía esperando una respuesta.",
+      notThere: "No se guardó: no llegó respuesta y el cambio no está. Intenta de nuevo.",
+      maybeSaved: "No llegó respuesta: puede que se haya guardado o no. Revisa cuando tengas señal, antes de repetirlo.",
       emailCompany: "Tiene datos de la empresa. Revisa a quién se lo mandas.",
       mailLong: "Esta carta es muy larga para pasarla. Toca Copiar texto y pégala en tu correo.",
     },
@@ -244,7 +260,7 @@ import { mountSwitch } from "../push2.js";
   var S = {
     me: null, live: false, unwatch: null, liveTimer: null,
     lang: "en", data: null, agenda: null, off: null, panel: "today", sending: false, waitSince: 0, pollTimer: null,
-    highlight: "", meSig: "", busy: false, reading: false, pollStopped: false,
+    highlight: "", meSig: "", busy: false, reading: false, pollStopped: false, tried: null,
     chatHtml: null,                                       // the chat as it was last drawn
     ideasHtml: null,                                      // ... and the suggestions under it
     taps: {}, written: {}, asked: {},                     // the cards to tap (AA §7): this page's own, and the updates written already
@@ -298,7 +314,7 @@ import { mountSwitch } from "../push2.js";
   /* Whose phone this is: the signed-in person (a draft typed by one person never shows up for another on
      a shared phone; the keys carry the profile id, Appendix C). */
   function account() { return S.me ? String(S.me.id || "") : ""; }
-  function draftKey() { return DRAFT_KEY + ":" + account(); }
+  function draftKey() { return DRAFT_KEY + account(); }
   /* The chat box's words, and the clientId of the send they went out with
      (kept until the server answers, so a retry after a lost answer is the
      same message, not a second one). */
@@ -312,8 +328,17 @@ import { mountSwitch } from "../push2.js";
     } catch (e) { return null; }
   }
   function setDraft(text, clientId, sent) {
-    if (!text || !String(text).trim()) { store(draftKey(), null); return; }
+    /* (signed out, here or in another tab: nothing comes back to the device from this page) */
+    if (!text || !String(text).trim() || !signedIn(account(), storedUserId())) { store(draftKey(), null); return; }
     store(draftKey(), JSON.stringify({ t: text, at: Date.now(), clientId: clientId || "", sent: sent || "" }));
+  }
+  /* A window without a sign-in of its own (nobody ticked "Keep me signed in") says that the sign-in ended, and takes the
+     words off the device, while this one is signed in all along: what stands in the box here is kept again, or a sign-out
+     would not ask about it. (Not after another window sent the words or emptied its box: then the sign-in goes on there.) */
+  function keepAgain() {
+    var ta = el("maText"), o = owner();
+    if (!S.me || !ta || !ta.value.trim() || !o || !o.ended || read(draftKey()) !== null) return;
+    setDraft(ta.value, (S.tried && S.tried.clientId) || "", (S.tried && S.tried.sent) || "");
   }
   function newClientId() {
     var s = "c" + Date.now().toString(36);
@@ -843,6 +868,7 @@ import { mountSwitch } from "../push2.js";
       '<form class="ma-memform" id="maMemForm" novalidate><label class="ma-sr" for="maMemText">' + esc(t("memLabel")) + "</label>" +
         '<input type="text" id="maMemText" maxlength="300" placeholder="' + esc(t("memPlaceholder")) + '" />' +
         '<button type="submit" class="ma-btn">' + esc(t("add")) + "</button></form>" +
+      '<div id="maMemNote" class="ma-status" role="status" aria-live="polite"></div>' +
       '<h2 class="ma-ph">' + esc(t("settings")) + "</h2>" +
       '<form class="ma-prefs" id="maPrefs" novalidate>' +
         '<div class="ma-pref"><label><input type="checkbox" id="maEvening"' + (p.evening ? " checked" : "") + " /> " + esc(t("evening")) + "</label>" +
@@ -958,7 +984,10 @@ import { mountSwitch } from "../push2.js";
     var sig = JSON.stringify([S.lang, S.data.memory, S.data.prefs]);
     if (!force && sig === S.meSig) return;
     S.meSig = sig;
+    var was = el("maMemText"), words = was ? was.value : "", on = !!was && document.activeElement === was;
     el("maMe").innerHTML = mePanel();
+    if (words) el("maMemText").value = words;             // (a note half typed)
+    if (on) el("maMemText").focus({ preventScroll: true });
   }
 
   function renderAll() {
@@ -1028,7 +1057,20 @@ import { mountSwitch } from "../push2.js";
     S.off = null;
     var lang = d.prefs && d.prefs.language === "es" ? "es" : "en";
     if (lang !== S.lang) { S.lang = lang; S.meSig = ""; }
-    store(LANG_KEY + ":" + account(), S.lang);
+    store(LANG_KEY + account(), S.lang);
+    settleTried();
+  }
+  /* A question whose answer got lost stands in the chat: it was sent. The box is emptied of it (words written on since
+     stay), and its number is forgotten: the same words asked again are a new question. */
+  function settleTried() {
+    var d = S.tried;
+    var m = d && !S.sending && S.data ? (S.data.chat || []).filter(function (x) { return x.role === "user" && x.clientId === d.clientId; })[0] : null;
+    if (!m) return;
+    S.tried = null;
+    var ta = el("maText");
+    if (ta.value.trim() === d.sent) ta.value = "";
+    setDraft(ta.value, "", "");
+    if (m.status === "waiting") chatStatus("ok", t("sent")); else chatStatus("", "");
   }
 
   /* What the page may hold: the company answers leave it as soon as the switch is off or the person is no longer an
@@ -1086,7 +1128,7 @@ import { mountSwitch } from "../push2.js";
     S.pollTimer = null;
     if (!S.data) return;
     try {
-      var r = await repo.page({ rev: S.data.rev });
+      var r = await repo.look({ rev: S.data.rev });
       if (r && r.unchanged) {
         S.data.pc = r.pc || S.data.pc;
         S.data.waiting = r.waiting || "";
@@ -1121,7 +1163,7 @@ import { mountSwitch } from "../push2.js";
   async function takeCompany(r) {
     var was = companyOn(S.data);
     if (companyOn(r) && !was) {
-      apply(await repo.page({}));                         // (a dropped signal: still off here, so the next turn asks again)
+      apply(await repo.look({}));                         // (a dropped signal: still off here, so the next turn asks again)
       if (S.data) renderAll(); else renderOff();
       return;
     }
@@ -1179,8 +1221,10 @@ import { mountSwitch } from "../push2.js";
     var text = String(textOverride !== undefined ? textOverride : ta.value).trim();
     if (!text) { chatStatus("err", t("writeFirst")); ta.focus(); return; }
     if (S.sending) { chatStatus("", t("busy")); return; }
-    var d = getDraft();
-    var clientId = textOverride === undefined && d && d.clientId && d.sent === text ? d.clientId : newClientId();
+    /* (kept in the page too: a device that keeps nothing for this person must not send the same question twice) */
+    var d = [S.tried, getDraft()].filter(function (x) { return x && x.clientId && x.sent === text; })[0];
+    var clientId = textOverride === undefined && d ? d.clientId : newClientId();
+    if (textOverride === undefined) S.tried = { clientId: clientId, sent: text };
     if (textOverride === undefined) setDraft(ta.value, clientId, text);
     S.sending = true;
     var btn = el("maSend");
@@ -1188,11 +1232,12 @@ import { mountSwitch } from "../push2.js";
     btn.textContent = t("sending");
     chatStatus("", t("sending"));
     try {
-      var r = await post({ op: "say", text: text, clientId: clientId });
+      var r = await sayWhenSlow(post({ op: "say", text: text, clientId: clientId }), function () { chatStatus("", t("weak")); });
       if (textOverride === undefined) {
         var now = ta.value;
         var left = now.indexOf(text) === 0 ? now.slice(text.length).replace(/^\s+/, "") : now.trim() === text ? "" : now;
         ta.value = left;
+        S.tried = null;
         setDraft(left, "", "");
       }
       if (r && r.message && S.data) {
@@ -1213,15 +1258,20 @@ import { mountSwitch } from "../push2.js";
       S.sending = false;
       btn.disabled = false;
       btn.textContent = t("send");
+      settleTried();                                      // (a poll may have brought it while no answer came)
     }
   }
 
-  /* An item op from the page; the answer carries the whole list back. */
-  async function itemOp(body) {
-    if (S.busy) { note("", t("busy")); return null; }
+  /* An item op from the page; the answer carries the whole list back. tell(kind, text): where its words stand (a
+     dialog's own line, the settings' line), else the list's note. */
+  async function itemOp(body, tell) {
+    var say = tell || note, slow = false;
+    if (S.busy) { say("", t("busy")); return null; }
     S.busy = true;
+    var had = { items: items().map(function (x) { return x.id; }) };
     try {
-      var r = await post(body);
+      var r = await sayWhenSlow(post(body), function () { slow = true; say("", t("weak")); });
+      if (slow) say("", "");
       if (r && r.items && S.data) S.data.items = r.items;
       if (r && r.memory && S.data) S.data.memory = r.memory;
       if (r && r.prefs && S.data) S.data.prefs = r.prefs;
@@ -1229,15 +1279,50 @@ import { mountSwitch } from "../push2.js";
       return r || {};
     } catch (e) {
       var why = refusalText(e);
-      note("err", t("notSaved", { why: why ? serverText(why) : t("noSignal") }));
+      if (why) { say("err", t("notSaved", { why: serverText(why) })); return null; }
+      var found = await lookFor(body, had);
+      if (found === true || (found && found.item)) { if (slow) say("", ""); return found === true ? {} : found; }
+      if (S.data) say("err", t(found === false ? "notThere" : "maybeSaved"));
       return null;
     } finally {
       S.busy = false;
     }
   }
+  /* A change without an answer may be saved all the same: the state is read again and the change looked for in it.
+     -> {item} or true: it is there; false: it is not; null: no answer to this either. */
+  async function lookFor(body, had) {
+    var admin = !!(S.data && S.data.company);
+    try { apply(await repo.look({})); } catch (e) { return null; }
+    if (!S.data) { renderOff(); return null; }
+    if (admin && !S.data.company) closeDialogs();
+    /* (the words as the database keeps them: a space too many at the end is no other change) */
+    var has = function (of, want) { return !!of && Object.keys(want).every(function (k) { return keptSame(k, of[k], want[k]); }); };
+    var it = body.id ? findItem(body.id) : null, notes = S.data.memory || [], there = false;
+    if (body.op === "item.add") {
+      it = items().filter(function (x) { return had.items.indexOf(x.id) < 0 && x.kind === body.item.kind && keptSame("text", x.text, body.item.text); })[0] || null;
+      there = !!it;
+    } else if (body.op === "item.update") there = has(it, body.patch);
+    else if (body.op === "item.complete") there = !!it && !!it.done === !!body.done;
+    else if (body.op === "item.delete") there = !it;
+    else if (body.op === "memory.add") there = notes.some(function (n) { return keptLine(n.text).toLowerCase() === keptLine(body.text).toLowerCase(); });   // (one that stood there already, too: the database keeps it once)
+    else if (body.op === "memory.delete") there = !notes.some(function (n) { return n.id === body.id; });
+    else if (body.op === "prefs.set") there = has(S.data.prefs, body.prefs);
+    renderAll();                                          // (what was read is newer than what stands here, and the right may be gone)
+    return there && it ? { item: it } : there;
+  }
   function note(kind, text) {
     var box = el("maItemNote");
+    if (kind !== "ok" && text && S.panel !== "items") toast(text, kind === "err" ? "error" : "");      // (the note is on the To-dos panel)
     if (box) box.innerHTML = text ? '<div class="ma-note ' + esc(kind || "") + '">' + esc(text) + "</div>" : "";
+  }
+
+  /* The same on a line of the Me panel, by its id (the panel may be drawn anew meanwhile); on another panel by then: note. */
+  function noteOn(id) {
+    return function (kind, text) {
+      var line = el(id);
+      if (line) { line.className = "ma-status" + (kind ? " " + kind : ""); line.textContent = text || ""; }
+      if (text && S.panel !== "me") note(kind, text);
+    };
   }
 
   /* ── the add / change dialog ─────────────────────────────────────────── */
@@ -1284,10 +1369,32 @@ import { mountSwitch } from "../push2.js";
         { name: "notes", label: t("notes"), type: "textarea", rows: 2, value: it ? it.notes : "" },
       ];
     }
-    var v = await modal({
+    var r = null, closed = false;
+    /* While it is saved the boxes and the button rest: what is typed then would not be in it (Cancel works). The keyboard waits
+       on the dialog itself, and goes back to where it was. -> what ends the rest */
+    var rest = function () {
+      var card = el("dcrMoYes").closest(".dcr-mo-card"), on = document.activeElement;
+      var of = Array.from(card.querySelectorAll("input, select, textarea")).concat(el("dcrMoYes"));
+      card.setAttribute("tabindex", "-1");
+      card.focus({ preventScroll: true });
+      of.forEach(function (n) { n.disabled = true; });
+      return function () {
+        of.forEach(function (n) { n.disabled = false; });
+        if (!closed && document.activeElement === card) (of.indexOf(on) >= 0 ? on : el("dcrMoYes")).focus({ preventScroll: true });   // (some phones give a tapped button no keyboard)
+        card.removeAttribute("tabindex");
+      };
+    };
+    var saved = function () {
+      if (!r || !S.data) return;                          // (closed with nothing saved; or the page is off by now)
+      if (r.item) S.highlight = r.item.id;
+      renderAll();
+      note("ok", t("saved"));
+    };
+    await modal({
       title: it ? t("editItem") : t(kind === "todo" ? "newTodo" : kind === "reminder" ? "newReminder" : "newEvent"),
       okText: it ? t("save") : t("add"), cancelText: t("cancel"), fields: fields,
-      validate: function (x) {
+      /* saved while the box is open: on a line that gives no answer, or at a refusal, what was typed stays in it */
+      validate: async function (x) {
         var words = String(x.text || "").trim();
         if (!words) return t("needText");
         if (words.length > 300) return t("tooLong");
@@ -1296,10 +1403,23 @@ import { mountSwitch } from "../push2.js";
           if (!/^\d{2}:\d{2}$/.test(x.time || "")) return t("needTime");
           if (kind === "event" && x.end && x.end < x.time) return t("endBefore");
         }
-        return "";
+        if (S.busy) return t("busy");
+        var why = "", again = rest();
+        r = await itemOp(change(kind, it, x), function (k, text) {
+          why = text;
+          if (closed) { note(k, text); return; }
+          el("dcrMoErr").textContent = text;
+        });
+        again();
+        if (closed) saved();                              // (left with Cancel while it was on its way: it is saved all the same)
+        return r ? "" : why || t("busy");
       },
     });
-    if (!v) return;
+    closed = true;
+    saved();
+  }
+  /* The box's values as the change that is sent. */
+  function change(kind, it, v) {
     var item = { kind: kind, text: String(v.text).trim() };
     if (kind === "todo") { item.due = v.due || ""; item.notes = v.notes || ""; }
     else {
@@ -1311,13 +1431,8 @@ import { mountSwitch } from "../push2.js";
         item.notes = v.notes || "";
       }
     }
-    var body = it ? { op: "item.update", id: it.id, patch: (function () { var p = Object.assign({}, item); delete p.kind; return p; })() }
+    return it ? { op: "item.update", id: it.id, patch: (function () { var p = Object.assign({}, item); delete p.kind; return p; })() }
       : { op: "item.add", item: item };
-    var r = await itemOp(body);
-    if (!r) return;
-    if (r.item) S.highlight = r.item.id;
-    renderAll();
-    note("ok", t("saved"));
   }
 
   /* ── wiring ──────────────────────────────────────────────────────────── */
@@ -1361,6 +1476,7 @@ import { mountSwitch } from "../push2.js";
       if (m) send(m.text);
     } else if (act === "suggest") {
       var ta = el("maText");
+      if (S.tried && ta.value.trim() !== S.tried.sent) S.tried = null;      // (as an emptied box, below)
       ta.value = b.getAttribute("data-text") || "";
       setDraft(ta.value, "", "");
       ta.focus();
@@ -1383,14 +1499,14 @@ import { mountSwitch } from "../push2.js";
     };
     var changed = {};
     Object.keys(want).forEach(function (k) { if (want[k] !== p[k]) changed[k] = want[k]; });
-    var st = el("maPrefStatus");
+    var say = noteOn("maPrefStatus");
     var outside = [changed.eveningAt, changed.weeklyAt].some(function (v) { return v !== undefined && (v < BRIEF_FROM || v > BRIEF_TO); });
-    if (outside) { st.textContent = t("srvBriefTime"); return; }
-    if (!Object.keys(changed).length) { st.textContent = t("saved"); return; }
-    st.textContent = t("sending");
-    var r = await itemOp({ op: "prefs.set", prefs: changed });
-    if (!r) { st.textContent = t("notSaved", { why: t("noSignal") }); return; }
-    if (changed.language) { S.lang = want.language; store(LANG_KEY + ":" + account(), S.lang); }
+    if (outside) { say("err", t("srvBriefTime")); return; }
+    if (!Object.keys(changed).length) { say("", t("saved")); return; }
+    say("", t("sending"));
+    var r = await itemOp({ op: "prefs.set", prefs: changed }, say);
+    if (!r) return;
+    if (changed.language) { S.lang = want.language; store(LANG_KEY + account(), S.lang); }
     renderAll();
     renderMe(true);
     var st2 = el("maPrefStatus");
@@ -1401,7 +1517,10 @@ import { mountSwitch } from "../push2.js";
     var input = el("maMemText");
     var words = String(input.value || "").trim();
     if (!words) { input.focus(); return; }
-    if (await itemOp({ op: "memory.add", text: words })) renderMe(true);
+    if (!(await itemOp({ op: "memory.add", text: words }, noteOn("maMemNote")))) return;
+    input = el("maMemText");
+    if (input && input.value.trim() === words) input.value = "";      // (words written on meanwhile stay)
+    renderMe(true);
   }
 
   function wire() {
@@ -1433,14 +1552,13 @@ import { mountSwitch } from "../push2.js";
       e.preventDefault();
     });
     var ta = el("maText");
-    var timer = null;
+    /* after every letter: a sign-out asks about what stands here, so it must be kept by then */
     ta.addEventListener("input", function () {
-      clearTimeout(timer);
-      timer = setTimeout(function () {
-        var d = getDraft();
-        setDraft(ta.value, d && d.sent === ta.value.trim() ? d.clientId : (d && d.clientId) || "", (d && d.sent) || "");
-      }, 350);
+      var d = getDraft();
+      if (!ta.value.trim()) S.tried = null;               // emptied: what is typed next is a new question, the same words too
+      setDraft(ta.value, (d && d.clientId) || "", (d && d.sent) || "");
     });
+    window.addEventListener("storage", keepAgain);        // (another window changed what this device keeps)
     ta.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
     });
@@ -1451,6 +1569,7 @@ import { mountSwitch } from "../push2.js";
     });
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) return;
+      keepAgain();                                        // (a phone that slept may not have heard of it)
       /* an answer may have come, and the right to the company's answers may have gone, while it was hidden */
       if (isWaiting()) pollAgain(); else if (S.data) { clearTimeout(S.pollTimer); poll(); }
       maybeRead();
@@ -1505,24 +1624,27 @@ import { mountSwitch } from "../push2.js";
     mountSwitch("pushSlot");
     await open(profile);
   }
+  /* Nothing to show yet, or at all: the words, with "Try again". */
+  function noPage(html) {
+    el("maBanner").innerHTML = html + '<button type="button" class="ma-btn" id="maRetry">' + esc(t("tryAgain")) + "</button></div>";
+    el("maRetry").addEventListener("click", function () { location.reload(); });
+  }
   /* The page for this person (their words and draft, the state, the panel a link asked for). */
   async function open(profile, opts) {
     S.me = profile;
-    var saved = read(LANG_KEY + ":" + account());
+    var saved = read(LANG_KEY + account());
     if (saved === "es" || saved === "en") S.lang = saved;
     el("maTitle").textContent = t("title");
     el("maSub").textContent = t("loading");
     var draft = getDraft();
     if (draft && draft.t) { el("maText").value = draft.t; chatStatus("", t("draftRestored")); }
+    if (draft && draft.clientId) S.tried = { clientId: draft.clientId, sent: draft.sent };
     try {
-      await loadAll();
+      await sayWhenSlow(loadAll(), function () { noPage('<div class="ma-banner warn" role="status">' + esc(t("weak")) + " "); });
     } catch (e) {
       var why = refusalText(e);
       el("maSub").textContent = "";
-      el("maBanner").innerHTML = '<div class="ma-empty big"><b>' + esc(why ? t("loadFail") : t("offlineLoad")) + "</b>" +
-        (why ? "<span>" + esc(serverText(why)) + "</span>" : "") +
-        '<button type="button" class="ma-btn" id="maRetry">' + esc(t("tryAgain")) + "</button></div>";
-      el("maRetry").addEventListener("click", function () { location.reload(); });
+      noPage('<div class="ma-empty big"><b>' + esc(why ? t("loadFail") : t("offlineLoad")) + "</b>" + (why ? "<span>" + esc(serverText(why)) + "</span>" : ""));
       return;
     }
     if (!opts || opts.watch !== false) listen();

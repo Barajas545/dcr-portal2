@@ -53,6 +53,23 @@ export function refusalText(err) {
   return msg || "That did not work.";
 }
 
+/** An item's or a note's words as the database keeps them (app.clean_line, app.clean_block): what was typed "Call the  yard "
+    is there as "Call the yard". Only for looking a change up; what is sent stays as it was typed. */
+const CONTROLS = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]", "g");
+const BREAKS = new RegExp("\\r\\n?|[\\u0085\\u2028\\u2029]", "g");
+const BLOCK_CONTROLS = new RegExp("[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f]", "g");
+const asIs = (v) => (v === null || v === undefined ? "" : String(v));
+export function keptLine(v) { return asIs(v).replace(CONTROLS, " ").replace(/\s+/g, " ").trim(); }
+export function keptBlock(v) {
+  return asIs(v).replace(BREAKS, "\n").replace(/\t/g, " ").replace(BLOCK_CONTROLS, "").split("\n").map((l) => l.trimEnd()).join("\n")
+    .replace(/\n{3,}/g, "\n\n").trim();
+}
+/** One box of a change against what is there now: is it in? key: the column's name. */
+export function keptSame(key, a, b) {
+  const tidy = key === "notes" ? keptBlock : key === "text" || key === "location" ? keptLine : asIs;
+  return tidy(a) === tidy(b);
+}
+
 /** The office's dialog values -> the item the database takes (the old page's shape: {kind, text, at, end, due,
     location, notes, remind}); a change leaves the kind out. */
 export function itemFields(kind, v, change) {

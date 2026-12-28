@@ -602,7 +602,7 @@ test("a street one commit adds and a later one removes is published by the commi
   const r = repo();
   try {
     const base = r.commit({ "cases.json": '{"job": "A267 Sample Street"}\n', "README.md": "made up\n" }, "the base");
-    const added = r.commit({ "cases.json": '{"job": "A801 ' + FAKE + ' Residence",\n "body": "A801 ' + FAKE + ' Residence"}\n' }, "a long label");
+    const added = r.commit({ "cases.json": '{"job": "A901 ' + FAKE + ' Residence",\n "body": "A901 ' + FAKE + ' Residence"}\n' }, "a long label");
     r.commit({ "README.md": "made up, again\n" }, "another change");
     const removed = r.commit({ "cases.json": '{"job": "A267 0000 Sampleton Canyon Avenue Residence"}\n' }, "a made-up job");
     const tip = r.commit({ "README.md": "made up, a third time\n" }, "the tip");
@@ -618,7 +618,7 @@ test("a street one commit adds and a later one removes is published by the commi
     assert.match(text, /^FOUND 1: pushing this publishes it - publish the branch as ONE squashed commit/m);
     const sq = check({ repo: r.dir, base, branch: tip, squash: true });
     assert.deepEqual(sq.findings, [], report(sq));
-    assert.match(report(sq), /^clean: no numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret or picture in the squashed commit$/m);
+    assert.match(report(sq), /^clean: no numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret, phone number, job number or picture in the squashed commit$/m);
     // the command: 1 as pushed one by one, 0 as one squashed commit
     const a = run(["--repo", r.dir, "--base", base, tip]);
     assert.equal(a.status, 1, a.stdout + a.stderr);
@@ -655,7 +655,7 @@ test("a clean range is clean; nothing to publish says so; a base that is not an 
     const base = r.commit({ "a.txt": "made up\n" }, "the base");
     const tip = r.commit({ "a.txt": "A267 Sample Street\n" }, "a made-up job");
     assert.equal(run(["--repo", r.dir, "--base", base, tip]).status, 0);
-    assert.match(run(["--repo", r.dir, "--base", base, tip]).stdout, /clean: no numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret or picture in any of them/);
+    assert.match(run(["--repo", r.dir, "--base", base, tip]).stdout, /clean: no numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret, phone number, job number or picture in any of them/);
     const none = run(["--repo", r.dir, "--base", tip, tip]);
     assert.equal(none.status, 0);
     assert.match(none.stdout, /nothing to publish/);
@@ -709,7 +709,7 @@ test("find: the four kinds; a made-up drive id (all zeros, FAKE...), account (no
   assert.deepEqual(kinds("https://" + PUBLISHED + "/x"), [["host", PUBLISHED]], "a host not allowed");
   assert.deepEqual(kinds("https://" + PUBLISHED + "/x", { hosts: [PUBLISHED.toUpperCase()] }), [], "the host already published");
   assert.deepEqual(kinds("https://" + TENANT + PERSONAL_PATH + " " + DRIVE + " " + FAKE).map((k) => k[0]).sort(), ["drive_id", "host", "personal_path", "street"]);
-  assert.match(LOOKS_FOR, /numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret or picture/);
+  assert.match(LOOKS_FOR, /numbered street, drive id, personal-site path, OneDrive host, tenant or client id, item id, e-mail address, client secret, phone number, job number or picture/);
 });
 
 test("find, widened (OD §0.4; the OneDrive review's round 1): a tenant or client id, a OneDrive item id, an e-mail address and a client secret in their real shapes are found; the made-up ones (a zero group or one digit throughout, 01FAKE..., example.com / .org / .net, .test) and the commits' public trailer pass", () => {

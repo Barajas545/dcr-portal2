@@ -124,7 +124,8 @@ async function main() {
     await signIn(A, "admin", "dashboard.html");
     J = await db(A, `(() => {
       const open = R.projects.filter((p) => !p.deleted_at && !p.completed_date && p.status === "in_progress" && p.number !== "A267").sort((a, b) => b.id - a.id)[0];
-      const shut = R.projects.find((p) => !p.deleted_at && (p.status === "closed" || p.status === "completed"));
+      const shut = R.projects.find((p) => !p.deleted_at && (p.status === "closed" || p.status === "completed") &&
+        !R.projects.some((o) => o !== p && o.number.includes(p.number)));               // (A000 is the start of A000T8)
       return { open: { id: open.id, number: open.number, client: open.client_name, name: open.name }, shut: { id: shut.id, number: shut.number },
         subs: R.sub_submissions.length, bills: R.bills.length, maxAct: R.activity.reduce((m, x) => Math.max(m, x.id), 0), outbox: R.notifications_outbox.length };
     })()`);

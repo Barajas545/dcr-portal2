@@ -140,16 +140,16 @@ async function main() {
           if (role === "manager") await shoot(p, "denied_manager", "desktop", false, false);
           await open(p, "/project.html?id=" + J.sb + "&tab=expenses", "!!document.querySelector('.pj-tab.active')");
           const tabs = await p.eval("({ shown: Array.from(document.querySelectorAll('.pj-tab')).filter(t => !t.hidden).map(t => t.dataset.tab), active: document.querySelector('.pj-tab.active').dataset.tab })");
-          check(role + ": the project page shows no Expenses or Payments tab; ?tab=expenses opens the Overview",
-            !tabs.shown.includes("expenses") && !tabs.shown.includes("payments") && tabs.active === "overview", JSON.stringify(tabs));
+          check(role + ": the project page shows no Money or Invoices tab; an old ?tab=expenses link opens the Overview",
+            !tabs.shown.includes("money") && !tabs.shown.includes("invoices") && tabs.active === "overview", JSON.stringify(tabs));
           await open(p, "/report-expenses.html?id=" + J.sb, "/financials switch/.test(document.getElementById('rpSheet').innerText)", 15000, true);
           check(role + ": the printed expense report says it needs the financials switch, no amount", !AMOUNT.test(await html(p)));
         } else {
           await open(p, "/ledger.html", LEDGER);
           check("approver (a manager with approve and financials): the ledger, with 'Paid with' to set",
             (await p.eval("document.querySelectorAll('select[data-card]').length")) > 0);
-          await open(p, "/project.html?id=" + J.sb + "&tab=payments", "!!document.querySelector('#pane-payments table.pjm-tbl')");
-          check("approver: the Payments tab offers 'Review…' on a bill waiting for approval", /Review…/.test(await text(p, "#pane-payments")));
+          await open(p, "/project.html?id=" + J.sb + "&tab=payments", "!!document.querySelector('#pane-money [data-part-pane=bills] table.pjm-tbl')");
+          check("approver: Money's Bills (an old ?tab=payments link) offer 'Review…' on a bill waiting for approval", /Review…/.test(await text(p, "#pane-money [data-part-pane=bills]")));
           await shoot(p, "payments_approver", "desktop", false);
         }
       }, p);
@@ -267,29 +267,29 @@ async function main() {
       await acc.size(1440, 900, false);
     }, acc);
 
-    /* ── 3. the project's Expenses and Payments tabs, and the printed report ── */
-    await attempt("accountant: the project's Expenses tab, Print and CSV", async () => {
-      await open(acc, "/project.html?id=" + J.sb + "&tab=expenses", "!!document.querySelector('#pane-expenses table.pjm-tbl')");
+    /* ── 3. the project's Money (Costs, Bills) and Invoices tabs, opened by their old links, and the printed report ── */
+    await attempt("accountant: the project's Costs, Print and CSV", async () => {
+      await open(acc, "/project.html?id=" + J.sb + "&tab=expenses", "!!document.querySelector('#pane-money [data-part-pane=costs] table.pjm-tbl')");
       const tabs = await acc.eval("Array.from(document.querySelectorAll('.pj-tab')).filter(t => !t.hidden).map(t => t.dataset.tab)");
-      check("accountant: the project page shows Expenses and Payments", tabs.includes("expenses") && tabs.includes("payments"), tabs.join(","));
-      const sum = await acc.eval("Object.fromEntries(Array.from(document.querySelectorAll('#pane-expenses .pjm-sum > div')).map(d => [d.querySelector('span').textContent, d.querySelector('b').textContent]))");
-      const grand = await acc.eval("(() => { const r = document.querySelector('#pane-expenses tr.grand'); return r ? Array.from(r.cells).map(c => c.textContent) : []; })()");
+      check("accountant: the project page shows Money and Invoices", tabs.includes("money") && tabs.includes("invoices"), tabs.join(","));
+      const sum = await acc.eval("Object.fromEntries(Array.from(document.querySelectorAll('#pane-money [data-part-pane=costs] .pjm-sum > div')).map(d => [d.querySelector('span').textContent, d.querySelector('b').textContent]))");
+      const grand = await acc.eval("(() => { const r = document.querySelector('#pane-money [data-part-pane=costs] tr.grand'); return r ? Array.from(r.cells).map(c => c.textContent) : []; })()");
       check("accountant: the tab's grand total is the cost to date; equipment and other apart", grand[0] === "GRAND TOTAL" && grand[5] === sum["Cost to date"] &&
         grand[4] === sum["Equipment & other"].replace(/listed.*$/, ""), JSON.stringify({ sum, grand }));
       await bothThemes(acc, "project_expenses_accountant", "desktop");
       // filter: this month and a word; Print hands the same view to the report
       await setVal(acc, "exRange", "last30", "change");
-      await acc.until("/FILTERED TOTAL/.test(document.querySelector('#pane-expenses tr.grand').textContent)", 5000);
+      await acc.until("/FILTERED TOTAL/.test(document.querySelector('#pane-money [data-part-pane=costs] tr.grand').textContent)", 5000);
       await setVal(acc, "exSearch", "lumber");
-      await acc.until("new URL(location.href).searchParams.get('q') === 'lumber' && document.querySelectorAll('#pane-expenses tbody tr').length > 2", 5000);
-      const tabTotal = await acc.eval("Array.from(document.querySelector('#pane-expenses tr.grand').cells).map(c => c.textContent)");
+      await acc.until("new URL(location.href).searchParams.get('q') === 'lumber' && document.querySelectorAll('#pane-money [data-part-pane=costs] tbody tr').length > 2", 5000);
+      const tabTotal = await acc.eval("Array.from(document.querySelector('#pane-money [data-part-pane=costs] tr.grand').cells).map(c => c.textContent)");
       const href = await acc.eval("document.getElementById('exPrint').getAttribute('href')");
       check("accountant: Print carries the filter and the resolved window", /range=last30/.test(href) && /q=lumber/.test(href) && /pa=\d{4}-\d{2}-\d{2}/.test(href), href);
       await acc.eval(CATCH);
       await acc.eval("document.getElementById('exCsv').click(); true");
       await acc.until("window.__blobs.length === 1", 4000);
       const tabCsv = decode(await csvBytes(acc));
-      const shown = await acc.eval("document.querySelectorAll('#pane-expenses tbody tr:not(.grp):not(.sub):not(.grand)').length");
+      const shown = await acc.eval("document.querySelectorAll('#pane-money [data-part-pane=costs] tbody tr:not(.grp):not(.sub):not(.grand)').length");
       check("accountant: the tab's CSV holds exactly the rows on screen", tabCsv.slice(1).split("\r\n").length === shown + 2, shown);
       await open(acc, "/" + href, "!!document.querySelector('#rpSheet table.ex')", 15000, true);
       const rep = await acc.eval("Array.from(document.querySelector('#rpSheet tr.grand').cells).map(c => c.textContent)");
@@ -301,21 +301,24 @@ async function main() {
       const fit = await acc.eval("({ page: document.documentElement.scrollWidth, win: innerWidth })");
       check("accountant: report on a phone - the page does not scroll sideways (the table scrolls in its sheet)", fit.page <= fit.win + 1, JSON.stringify(fit));
       await shoot(acc, "report_accountant", "phone", false);
-      await open(acc, "/project.html?id=" + J.sb + "&tab=expenses", "!!document.querySelector('#pane-expenses table.pjm-tbl')");
+      await open(acc, "/project.html?id=" + J.sb + "&tab=expenses", "!!document.querySelector('#pane-money [data-part-pane=costs] table.pjm-tbl')");
       const psw = await acc.eval("document.documentElement.scrollWidth");
-      check("accountant: phone - the Expenses tab does not scroll sideways", psw <= 391, psw);
+      check("accountant: phone - the Costs do not scroll sideways", psw <= 391, psw);
       await shoot(acc, "project_expenses_accountant", "phone", false, false);
       await acc.size(1440, 900, false);
       // the back link of the report keeps the filter
-      await open(acc, "/project.html?id=" + J.sb + "&tab=payments", "!!document.querySelector('#pane-payments table.pjm-tbl')");
-      const pay = await text(acc, "#pane-payments");
-      check("accountant: the Payments tab - bills with their states, the payments (payee, memo, told), the client's invoices",
+      await open(acc, "/project.html?id=" + J.sb + "&tab=payments", "!!document.querySelector('#pane-money [data-part-pane=bills] table.pjm-tbl')");
+      const pay = await text(acc, "#pane-money [data-part-pane=bills]");
+      check("accountant: Money's Bills - the bills with their states, the payments (payee, memo, told); the client's invoices are not among them",
         /Money out/i.test(pay) && /Waiting approval|Needs document/i.test(pay) && /\bPaid\b/.test(pay) && /Told it is ready/.test(pay) && /memo “Floor package”/.test(pay) &&
-        /Money in/i.test(pay) && /Outstanding/i.test(pay) && !/Review…/.test(pay), pay.slice(0, 600));
+        !/Money in/i.test(pay) && !/Review…/.test(pay), pay.slice(0, 600));
       await bothThemes(acc, "project_payments_accountant", "desktop");
+      await open(acc, "/project.html?id=" + J.sb + "&tab=invoices", "!!document.querySelector('#pane-invoices table.pjm-tbl')");
+      const inv = await text(acc, "#pane-invoices");
+      check("accountant: the Invoices tab - the client's invoices, collected and outstanding", /Money in/i.test(inv) && /Outstanding/i.test(inv) && !/Money out/i.test(inv), inv.slice(0, 600));
       await acc.size(390, 844, true);
-      await open(acc, "/project.html?id=" + J.sb + "&tab=payments", "!!document.querySelector('#pane-payments table.pjm-tbl')");
-      check("accountant: phone - the Payments tab does not scroll sideways", (await acc.eval("document.documentElement.scrollWidth")) <= 391);
+      await open(acc, "/project.html?id=" + J.sb + "&tab=payments", "!!document.querySelector('#pane-money [data-part-pane=bills] table.pjm-tbl')");
+      check("accountant: phone - the Bills do not scroll sideways", (await acc.eval("document.documentElement.scrollWidth")) <= 391);
       await shoot(acc, "project_payments_accountant", "phone", false, false);
       await acc.size(1440, 900, false);
     }, acc);

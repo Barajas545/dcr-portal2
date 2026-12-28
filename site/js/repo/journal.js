@@ -14,7 +14,7 @@
 import { db, must, versioned, idOf } from "./_db.js";
 import { toEntry, fromDraft } from "../map/journal.js";
 import { journalMedia } from "./files.js";
-import { nameBook } from "./people.js";
+import { nameBook, listBook } from "./people.js";
 
 export async function list(projectId) {
   const c = await db();
@@ -22,7 +22,7 @@ export async function list(projectId) {
     c.from("journal_entries").select("*").eq("project_id", idOf(projectId))
       .order("entry_date", { ascending: false }).order("id", { ascending: false }).then(must),
     journalMedia(projectId).catch(function () { return []; }),
-    nameBook(),
+    listBook(),
   ]);
   return (rows || []).filter(function (r) { return !r.deleted_at; }).map(function (r) { return toEntry(r, nameOf, files); });
 }

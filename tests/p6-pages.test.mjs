@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { swVersion } from "./sw-name.mjs";
 
 const site = (p) => readFileSync(new URL("../site/" + p, import.meta.url), "utf8");
 const OLD = "C:/DCR/DCR Internal Website/dcr-portal/";
@@ -135,13 +136,13 @@ test("My Assistant: the old page's drawing and words, Portal 2's data; drafts an
   const js = site("js/pages/my-assistant.js");
   const code = js.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.ok(!/DCR\.(api|esc|modal|confirm|getToken|requireAuth)|\/api\/portal/.test(code), "nothing of the old common.js");
-  assert.match(code, /var DRAFT_KEY = "dcr2:myAssistant\.draft\.v1";/);
-  assert.match(code, /var LANG_KEY = "dcr2:myAssistant\.lang\.v1";/);
+  assert.match(code, /var DRAFT_KEY = "dcr2:myAssistant\.draft\.v1:";/);
+  assert.match(code, /var LANG_KEY = "dcr2:myAssistant\.lang\.v1:";/);
   assert.match(code, /function account\(\) \{ return S\.me \? String\(S\.me\.id \|\| ""\) : ""; \}/);
   assert.match(code, /var esc = function \(v\) \{ return h\(v\); \};/);
   // the old GET and POST, one call each (M6 answers the old JSON)
   assert.match(code, /var d = await repo\.page\(\{ agenda: true \}\);/, "GET ?action=assistant&agenda=1");
-  assert.match(code, /var r = await repo\.page\(\{ rev: S\.data\.rev \}\);/, "GET &rev=");
+  assert.match(code, /var r = await repo\.look\(\{ rev: S\.data\.rev \}\);/, "GET &rev=");
   assert.match(code, /if \(body\.op === "say"\) return repo\.say\(b\.text, b\.clientId\);\s*return repo\.op\(body\.op, b\);/, "POST {op}");
   for (const op of ["item.add", "item.update", "item.complete", "item.delete", "memory.add", "memory.delete", "prefs.set", "read"]) {
     assert.ok(code.includes('op: "' + op + '"'), op + " is sent as the old page sent it");
@@ -181,7 +182,7 @@ test("the service worker keeps My Assistant ahead (a phone page), not the admins
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   for (const f of ["my-assistant.html", "js/pages/my-assistant.js", "js/repo/assistant.js", "js/map/assistant.js"]) assert.ok(shell.includes(f), f);
   for (const f of ["agents-console.html", "assistant-admin.html", "js/console/shell.js", "css/agents-console.css"]) assert.ok(!shell.includes(f), f);
-  assert.match(sw, /const CACHE = "dcr-portal2-v12";/);         // v12: an admin's assistant reads the company's records; v11: plans for everyone with the money hidden (IM §7.1); v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
+  assert.ok(swVersion(sw) >= 11, "the cache name: v11 or a later one (tests/sw-name.mjs)");
 });
 
 test("Guided Assist is not built (Q21 default: dropped)", () => {

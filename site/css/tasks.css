@@ -122,6 +122,11 @@
 .mt-ntext{font-size:14.5px; white-space:pre-wrap; overflow-wrap:anywhere;}
 .mt-none{color:var(--text-muted); font-size:14px; padding:4px 0 8px 16px;}
 
+/* the browser's own boxes and date signs in the page's theme */
+.te-form input, .ac-todo input, .pt-c input{color-scheme:light dark;}
+:root[data-theme="light"] .te-form input, :root[data-theme="light"] .ac-todo input, :root[data-theme="light"] .pt-c input{color-scheme:light;}
+:root[data-theme="dark"] .te-form input, :root[data-theme="dark"] .ac-todo input, :root[data-theme="dark"] .pt-c input{color-scheme:dark;}
+
 /* priority dots (the map's and the project tab's) */
 .tk-dot{display:inline-block; width:10px; height:10px; border-radius:50%; flex:none; background:var(--pri-low);}
 .tk-dot.urgent{background:var(--pri-urgent);}
@@ -130,7 +135,7 @@
 /* the new-task form (a sheet from the bottom on a phone, a dialog on a desk) */
 .tk-overlay{position:fixed; inset:0; z-index:900; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center;}
 .tk-sheet{background:var(--surface); color:var(--text); border-radius:20px 20px 0 0; width:100%; max-width:540px;
-  max-height:92vh; max-height:92dvh; display:flex; flex-direction:column; box-shadow:0 -8px 40px rgba(0,0,0,.25); overflow:hidden;}
+  max-height:92vh; max-height:min(92dvh,100%); display:flex; flex-direction:column; box-shadow:0 -8px 40px rgba(0,0,0,.25); overflow:hidden;}
 .tk-head{display:flex; align-items:flex-start; gap:10px; padding:14px 18px 12px; border-bottom:1px solid var(--border);}
 .tk-title{font-size:19px; font-weight:800; line-height:1.2;}
 /* the sheet's title takes the focus on a phone (task-form.js) so the keyboard stays shut: it is not a
@@ -138,7 +143,8 @@
 .tk-title:focus, .tk-title:focus-visible{outline:none;}
 .tk-sub{font-size:13px; color:var(--text-muted); margin-top:3px; overflow-wrap:anywhere;}
 .tk-x{width:36px; height:36px; border-radius:50%; flex:none; border:none; background:var(--surface-2); color:var(--text-muted); font-size:16px; margin-left:auto;}
-.tk-body{padding:14px 18px 6px; overflow-y:auto; -webkit-overflow-scrolling:touch; flex:1;}
+@media (pointer:coarse), (max-width:699.98px){ .tk-x{width:44px; height:44px;} }
+.tk-body{padding:14px 18px 6px; overflow-y:auto; -webkit-overflow-scrolling:touch; flex:1; scrollbar-color:var(--border) transparent;}
 .tk-lab{display:block; font-size:12px; font-weight:700; color:var(--text-muted); margin:12px 0 5px;}
 .tk-lab:first-child{margin-top:0;}
 .tk-in{width:100%; box-sizing:border-box; padding:12px; border:1px solid var(--border); border-radius:11px;
@@ -147,15 +153,40 @@ textarea.tk-in{min-height:84px; resize:vertical; line-height:1.45;}
 .tk-in:focus{outline:none; border-color:var(--acc); box-shadow:0 0 0 3px var(--tint-2);}
 .tk-row{display:flex; gap:10px;}
 .tk-row > div{flex:1; min-width:0;}
-.tk-msg{font-size:13px; margin:12px 0 4px; min-height:18px; color:var(--text-muted);}
+/* what went and has no answer yet, beside the box it came from (js/pages/kept-words.js sentHtml): Activity too */
+.kw-sent{display:flex; align-items:flex-start; gap:8px; margin:8px 0; padding:8px 10px; border:1px dashed var(--border); border-radius:10px;
+  background:var(--surface-2); color:var(--text); font-size:13.5px; line-height:1.4;}
+.kw-clock{flex:none;}
+.kw-what{flex:1; min-width:0;}
+.kw-words{max-height:4.2em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;}
+.kw-how{font-size:12.5px; color:var(--text-muted);}
+.kw-again{flex:none; align-self:center; min-height:44px; padding:0 12px; border:1px solid var(--border); border-radius:10px;
+  background:var(--surface); color:var(--text); font:inherit; font-weight:600; cursor:pointer;}
+.kw-again:hover{border-color:var(--acc, var(--accent));}
+.kw-again[aria-disabled=true]{opacity:.5; cursor:progress;}
+.kw-again:focus-visible{outline:2px solid var(--acc, var(--accent)); outline-offset:1px;}
+/* boxes that rest while what stands in them is on its way */
+.tk-body > [inert], #pjSheet .es-sheet-bd > [inert]{opacity:.6;}
+/* over the buttons, outside what scrolls: in view on a phone with its keyboard open too */
+.tk-msg{flex:none; font-size:13px; line-height:1.4; color:var(--text-muted); overflow-wrap:anywhere;}
+.tk-msg:not(:empty){padding:10px 18px 0;}
 .tk-msg.err{color:var(--warn); font-weight:600;}
 .tk-msg.ok{color:var(--ok-text); font-weight:600;}
+.tk-kept{margin:0 0 8px; font-size:12.5px; color:var(--text-muted);} .tk-kept[hidden]{display:none;}
+.tk-link{min-height:44px; padding:0 6px; border:0; background:none; color:var(--acc); font:inherit; font-weight:600; cursor:pointer;}
 .tk-foot{display:flex; gap:8px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--border);}
 .tk-foot button{min-height:48px; border-radius:12px; font-weight:800; font-size:15px; border:1px solid var(--border);}
 .tk-cancel{flex:1; background:var(--surface-2); color:var(--text);}
 .tk-go{flex:2; background:#0b6b3a; border-color:#0b6b3a !important; color:#fff;}
-.tk-go:disabled{opacity:.6;}
+.tk-go:disabled, .tk-go[aria-disabled=true]{opacity:.6;}
+.tk-go[aria-disabled=true]{cursor:progress;}
 @media (min-width:601px){
-  .tk-overlay{align-items:center; padding:20px;}
-  .tk-sheet{border-radius:16px; max-height:86vh;}
+  /* in the middle, or from the top where it does not fit (a tablet's keyboard): its own middle scrolls, never its title away */
+  .tk-overlay{align-items:flex-start; padding:20px;}
+  .tk-sheet{margin:auto; border-radius:16px; max-height:min(86vh,100%);}
 }
+/* a phone on its side with its keyboard: nothing is left for a middle, so the whole form scrolls (js/pages/task-form.js) */
+.tk-overlay.low{align-items:flex-start; padding:0; overflow-y:auto;}
+.tk-overlay.low .tk-sheet{margin:0 auto; border-radius:0; max-height:none; overflow:visible;}
+.tk-overlay.low .tk-body{flex:none; overflow:visible;}
+.tk-overlay.low .tk-msg:not(:empty){position:sticky; bottom:0; padding-bottom:8px; background:var(--surface);}

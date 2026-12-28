@@ -1,0 +1,1731 @@
+{
+  "about": "Two people saved the same row: what goes again without asking, what is asked field by field, and what each answer sends. dcrdesk/ui/pages/project/est_save.py (save_versioned, resolve), same_value and their_changes in dcrdesk/ui/pages/project/est_logic.py and ConflictDialog in dcrdesk/ui/widgets/presence.py of DCR Desktop 2 must give exactly these answers; tests/test_shared_word_cases.py reads this file, the DCR Portal 2's tests a copy of it. No SQL merges: the database only refuses a save whose version is not the row's and hands back the row. equal: are two values the same, for the save and for the window: one rule since 2.38.2, but for an empty list, which is nothing to the window ('same_in_the_window', only where it differs). merge: 'base' = the row the edit started from, 'changes' = the fields a person changed, 'now' = the row as somebody else saved it. The save counts first: a change that is there already goes no further ('already saved'); when they changed none of the rest, it goes again on now's version ('sent again', 'sends'); else a window opens ('ask'): 'asks' field by field, 'kept_without_asking' = mine they did not touch, 'they_also_changed' = only told. The window never names, asks about, keeps or sends id, version, created_at, created_by, updated_at, updated_by, deleted_at, prices and items; among 'they_also_changed' stands no name that ends in _name either, and no field that 'base' does not hold. 'theirs_sends' and 'mine_sends' = what its two buttons send on now's version, 'choices' = one choice for each field (one not named stays mine); null = nothing is sent. rounds: 'answers' = what each send gets (null = saved, else somebody was first and 'now' is the row), 'picks' = what is pressed in each window; expected: everything sent, the windows, and the end. After a refusal the row it brought is the new base; the fourth refusal ends it. 'note' marks an answer of today that may surprise. Made-up values only.",
+  "equal": [
+    {"name": "nothing and an empty text", "a": null, "b": "", "same": true},
+    {"name": "nothing and nothing", "a": null, "b": null, "same": true},
+    {"name": "nothing and 0", "a": null, "b": 0, "same": false},
+    {"name": "an empty text and 0", "a": "", "b": 0, "same": false},
+    {"name": "an empty text and a space", "a": "", "b": " ", "same": false},
+    {"name": "nothing and no", "a": null, "b": false, "same": false},
+    {"name": "yes and yes", "a": true, "b": true, "same": true},
+    {"name": "yes and no", "a": true, "b": false, "same": false},
+    {"name": "yes and the word true", "a": true, "b": "true", "same": false},
+    {"name": "a number and the same number as text with zeros", "a": 4, "b": "4.000", "same": true},
+    {"name": "0 and 0.00 as text", "a": 0, "b": "0.00", "same": true},
+    {"name": "a sum in doubles and what it should be", "a": 0.30000000000000004, "b": 0.3, "same": true},
+    {"name": "less than a billionth apart", "a": 1, "b": 1.0000000005, "same": true},
+    {"name": "two billionths apart", "a": 1, "b": 1.000000002, "same": false},
+    {"name": "one thousandth apart", "a": 12.345, "b": 12.346, "same": false},
+    {"name": "a number and an amount as text", "a": 1200, "b": "$1,200.00", "same": true},
+    {"name": "a number below 0 and the same in brackets", "a": -12.5, "b": "(12.50)", "same": true},
+    {"name": "a number and a text that is no number", "a": 12, "b": "twelve", "same": false},
+    {"name": "an id as number and as text", "a": 7, "b": "7", "same": true},
+    {"name": "two texts of the same number", "a": "4", "b": "4.000", "same": false},
+    {"name": "two texts of a number with a leading 0", "a": "06", "b": "6", "same": false},
+    {"name": "two texts, one an amount", "a": "$1,200", "b": "1200", "same": false},
+    {"name": "spaces around a text", "a": " Roof ", "b": "Roof", "same": true},
+    {"name": "spaces inside a text", "a": "Main  Level", "b": "Main Level", "same": false},
+    {"name": "a next-line character at the end", "a": "Roof\u0085", "b": "Roof", "same": true},
+    {
+      "name": "a byte order mark at the end",
+      "a": "Roof\ufeff",
+      "b": "Roof",
+      "same": false,
+      "note": "JavaScript's trim() takes it away; here it is a letter."
+    },
+    {"name": "a line end at the end", "a": "Nail the walls.\n", "b": "Nail the walls.", "same": true},
+    {"name": "the two kinds of line end inside a text", "a": "a\r\nb", "b": "a\nb", "same": false},
+    {"name": "capitals", "a": "roof", "b": "Roof", "same": false},
+    {"name": "a composed and a split accent", "a": "Café", "b": "Cafe\u0301", "same": false},
+    {
+      "name": "two ways to write a moment",
+      "a": "2026-10-08T07:00:00+00:00",
+      "b": "2026-10-08T00:00:00-07:00",
+      "same": false,
+      "note": "Texts, not moments."
+    },
+    {"name": "the same list", "a": ["a", "b"], "b": ["a", "b"], "same": true},
+    {"name": "a list in another order", "a": ["a", "b"], "b": ["b", "a"], "same": false},
+    {"name": "an empty list and nothing", "a": [], "b": null, "same": false, "same_in_the_window": true},
+    {"name": "the same form with its parts in another order", "a": {"a": 1, "b": 2}, "b": {"b": 2, "a": 1}, "same": true},
+    {"name": "yes and 1", "a": true, "b": 1, "same": true},
+    {"name": "no and 0", "a": false, "b": 0, "same": true},
+    {"name": "yes and 1 as text", "a": true, "b": "1", "same": false}
+  ],
+  "merge": [
+    {
+      "name": "they changed another field: mine goes again without asking",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 5,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"labor_area": 120}}
+    },
+    {
+      "name": "only the version moved",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"labor_area": 120}}
+    },
+    {
+      "name": "both changed the same field: asked",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 120}
+      }
+    },
+    {
+      "name": "they saved the same value: nothing to do",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "flag": true},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": "120.000",
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": true,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "already saved"}
+    },
+    {
+      "name": "half of mine is there already: only the rest goes again",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "flag": true},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 120,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"flag": true}}
+    },
+    {
+      "name": "one field clashes, one does not: the other goes whatever is pressed",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "description": "Nail and strap the walls."},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": ["description"],
+        "they_also_changed": [],
+        "theirs_sends": {"description": "Nail and strap the walls."},
+        "mine_sends": {"description": "Nail and strap the walls.", "labor_area": 120},
+        "choices": [
+          {"pick": {"labor_area": "theirs"}, "sends": {"description": "Nail and strap the walls."}},
+          {"pick": {"labor_area": "mine"}, "sends": {"description": "Nail and strap the walls.", "labor_area": 120}}
+        ]
+      }
+    },
+    {
+      "name": "two fields clash: one choice for each",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "labor_days": 6, "flag": true},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 5,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area", "labor_days"],
+        "kept_without_asking": ["flag"],
+        "they_also_changed": [],
+        "theirs_sends": {"flag": true},
+        "mine_sends": {"flag": true, "labor_area": 120, "labor_days": 6},
+        "choices": [
+          {"pick": {"labor_area": "theirs", "labor_days": "mine"}, "sends": {"flag": true, "labor_days": 6}},
+          {"pick": {"labor_area": "mine", "labor_days": "theirs"}, "sends": {"flag": true, "labor_area": 120}},
+          {"pick": {"labor_area": "theirs", "labor_days": "theirs"}, "sends": {"flag": true}},
+          {"pick": {}, "sends": {"flag": true, "labor_area": 120, "labor_days": 6}}
+        ]
+      }
+    },
+    {
+      "name": "one clashes, one they set to the same value as I",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "labor_days": 6},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 6,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": ["labor_days"],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 120}
+      }
+    },
+    {
+      "name": "what else they changed is named, not asked",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 5,
+        "group_name": "Walls",
+        "flag": true,
+        "notes": "Call first",
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": ["labor_days", "flag", "notes"],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 120}
+      }
+    },
+    {
+      "name": "a new group of theirs is not named",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Roof",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 120}
+      },
+      "note": "Every field whose name ends in _name is left out of that sentence, group_name too."
+    },
+    {
+      "name": "the group: both moved the line",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"group_name": "Roof"},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Attic",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["group_name"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"group_name": "Roof"}
+      }
+    },
+    {
+      "name": "I emptied it, they changed it",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"description": null},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail them.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["description"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"description": null}
+      }
+    },
+    {
+      "name": "they emptied it, I changed it",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"description": "Strap them."},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["description"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"description": "Strap them."}
+      }
+    },
+    {
+      "name": "both emptied it: null and an empty text are the same",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"description": null},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "already saved"}
+    },
+    {
+      "name": "they typed 0 where nothing was: a change",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": null,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 0,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 120}
+      }
+    },
+    {
+      "name": "they typed 0 where nothing was and I typed 0 too",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": null,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 0},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 0,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "already saved"}
+    },
+    {
+      "name": "nothing became an empty text: no change of theirs",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"notes": "Call first"},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": "",
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"notes": "Call first"}}
+    },
+    {
+      "name": "the same number written otherwise is no change of theirs",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": "100.000",
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"labor_area": 120}}
+    },
+    {
+      "name": "only spaces around the text changed: no change of theirs",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"description": "Strap them."},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls. ",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"description": "Strap them."}}
+    },
+    {
+      "name": "a clash beside spaces that changed around another text: the window asks about the clash only",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "description": "Strap them."},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls. ",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": ["description"],
+        "they_also_changed": [],
+        "theirs_sends": {"description": "Strap them."},
+        "mine_sends": {"labor_area": 120, "description": "Strap them."}
+      }
+    },
+    {
+      "name": "I set it back to what it was, they changed it: asked",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 100},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 100}
+      }
+    },
+    {
+      "name": "a field the row I started from does not hold: what is there counts as theirs",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"material_qty": 5},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00",
+        "material_qty": 3
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["material_qty"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"material_qty": 5}
+      }
+    },
+    {
+      "name": "a field neither row holds",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"material_qty": 5},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "sent again", "sends": {"material_qty": 5}}
+    },
+    {
+      "name": "no became nothing: a change of theirs",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"flag": true},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": null,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {"outcome": "ask", "asks": ["flag"], "kept_without_asking": [], "they_also_changed": [], "theirs_sends": null, "mine_sends": {"flag": true}},
+      "note": "No and nothing are two values."
+    },
+    {
+      "name": "two texts that are the same number are two texts: the window asks",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "9",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"name": "10.0"},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "10",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00"
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["name"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"name": "10.0"}
+      }
+    },
+    {
+      "name": "what is never named: who made the row and when, whether it is deleted, its lines and prices, any field whose name ends in _name, and a field the row I started from does not hold",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00",
+        "created_at": "2026-10-01T10:00:00+00:00",
+        "created_by": "u-1",
+        "deleted_at": null,
+        "prices": {"version": 1},
+        "items": [1],
+        "vendor_name": "Demo Drywall Co."
+      },
+      "changes": {"labor_area": 120},
+      "now": {
+        "id": 7,
+        "version": 4,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 110,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-2",
+        "updated_at": "2026-10-08T17:05:00+00:00",
+        "created_at": "2026-10-01T10:00:01+00:00",
+        "created_by": "u-3",
+        "deleted_at": "2026-10-08T17:30:00+00:00",
+        "prices": {"version": 2},
+        "items": [1, 2],
+        "vendor_name": "Sampleton Drywall",
+        "material_area": 50
+      },
+      "expected": {
+        "outcome": "ask",
+        "asks": ["labor_area"],
+        "kept_without_asking": [],
+        "they_also_changed": [],
+        "theirs_sends": null,
+        "mine_sends": {"labor_area": 120}
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "name": "nobody was first",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [null],
+      "picks": [],
+      "expected": {"sent": [{"on_version": 3, "changes": {"labor_area": 120}}], "windows": [], "end": "saved"}
+    },
+    {
+      "name": "the window closed with Cancel: not saved",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "flag": true},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        }
+      ],
+      "picks": ["cancel"],
+      "expected": {
+        "sent": [{"on_version": 3, "changes": {"labor_area": 120, "flag": true}}],
+        "windows": [{"asks": ["labor_area"], "kept_without_asking": ["flag"], "they_also_changed": []}],
+        "end": "not saved"
+      }
+    },
+    {
+      "name": "theirs kept, and nothing of mine is left: nothing is sent",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        }
+      ],
+      "picks": ["theirs"],
+      "expected": {
+        "sent": [{"on_version": 3, "changes": {"labor_area": 120}}],
+        "windows": [{"asks": ["labor_area"], "kept_without_asking": [], "they_also_changed": []}],
+        "end": "theirs kept"
+      }
+    },
+    {
+      "name": "theirs kept for one field, the other of mine is saved",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "flag": true},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        null
+      ],
+      "picks": ["theirs"],
+      "expected": {
+        "sent": [{"on_version": 3, "changes": {"labor_area": 120, "flag": true}}, {"on_version": 4, "changes": {"flag": true}}],
+        "windows": [{"asks": ["labor_area"], "kept_without_asking": ["flag"], "they_also_changed": []}],
+        "end": "saved"
+      }
+    },
+    {
+      "name": "somebody is first a second time: compared with the row of the first time, so it is not asked again",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 5,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": "Call first",
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        null
+      ],
+      "picks": ["mine"],
+      "expected": {
+        "sent": [
+          {"on_version": 3, "changes": {"labor_area": 120}},
+          {"on_version": 4, "changes": {"labor_area": 120}},
+          {"on_version": 5, "changes": {"labor_area": 120}}
+        ],
+        "windows": [{"asks": ["labor_area"], "kept_without_asking": [], "they_also_changed": []}],
+        "end": "saved"
+      }
+    },
+    {
+      "name": "the second time they changed my field once more: asked again",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 5,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 115,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        null
+      ],
+      "picks": ["mine", "mine"],
+      "expected": {
+        "sent": [
+          {"on_version": 3, "changes": {"labor_area": 120}},
+          {"on_version": 4, "changes": {"labor_area": 120}},
+          {"on_version": 5, "changes": {"labor_area": 120}}
+        ],
+        "windows": [
+          {"asks": ["labor_area"], "kept_without_asking": [], "they_also_changed": []},
+          {"asks": ["labor_area"], "kept_without_asking": [], "they_also_changed": []}
+        ],
+        "end": "saved"
+      }
+    },
+    {
+      "name": "a field given up in the first window does not come back in the second",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120, "labor_days": 6},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 5,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 5,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 111,
+            "labor_guys": 2,
+            "labor_days": 7,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        null
+      ],
+      "picks": [{"labor_area": "theirs"}, "mine"],
+      "expected": {
+        "sent": [
+          {"on_version": 3, "changes": {"labor_area": 120, "labor_days": 6}},
+          {"on_version": 4, "changes": {"labor_days": 6}},
+          {"on_version": 5, "changes": {"labor_days": 6}}
+        ],
+        "windows": [
+          {"asks": ["labor_area", "labor_days"], "kept_without_asking": [], "they_also_changed": []},
+          {"asks": ["labor_days"], "kept_without_asking": [], "they_also_changed": ["labor_area"]}
+        ],
+        "end": "saved"
+      }
+    },
+    {
+      "name": "first without asking, then a clash",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 5,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 110,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        null
+      ],
+      "picks": ["mine"],
+      "expected": {
+        "sent": [
+          {"on_version": 3, "changes": {"labor_area": 120}},
+          {"on_version": 4, "changes": {"labor_area": 120}},
+          {"on_version": 5, "changes": {"labor_area": 120}}
+        ],
+        "windows": [{"asks": ["labor_area"], "kept_without_asking": [], "they_also_changed": []}],
+        "end": "saved"
+      }
+    },
+    {
+      "name": "refused four times: given up, not saved",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 5,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 6,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 7,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        }
+      ],
+      "picks": [],
+      "expected": {
+        "sent": [
+          {"on_version": 3, "changes": {"labor_area": 120}},
+          {"on_version": 4, "changes": {"labor_area": 120}},
+          {"on_version": 5, "changes": {"labor_area": 120}},
+          {"on_version": 6, "changes": {"labor_area": 120}}
+        ],
+        "windows": [],
+        "end": "not saved"
+      }
+    },
+    {
+      "name": "refused three times, then saved",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [
+        {
+          "now": {
+            "id": 7,
+            "version": 4,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 5,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        {
+          "now": {
+            "id": 7,
+            "version": 6,
+            "name": "Shear walls",
+            "description": "Nail the walls.",
+            "labor_area": 100,
+            "labor_guys": 2,
+            "labor_days": 4,
+            "group_name": "Walls",
+            "flag": false,
+            "notes": null,
+            "assigned_contact_id": null,
+            "updated_by": "u-2",
+            "updated_at": "2026-10-08T17:05:00+00:00"
+          }
+        },
+        null
+      ],
+      "picks": [],
+      "expected": {
+        "sent": [
+          {"on_version": 3, "changes": {"labor_area": 120}},
+          {"on_version": 4, "changes": {"labor_area": 120}},
+          {"on_version": 5, "changes": {"labor_area": 120}},
+          {"on_version": 6, "changes": {"labor_area": 120}}
+        ],
+        "windows": [],
+        "end": "saved"
+      }
+    },
+    {
+      "name": "the row is not there any more: not saved",
+      "base": {
+        "id": 7,
+        "version": 3,
+        "name": "Shear walls",
+        "description": "Nail the walls.",
+        "labor_area": 100,
+        "labor_guys": 2,
+        "labor_days": 4,
+        "group_name": "Walls",
+        "flag": false,
+        "notes": null,
+        "assigned_contact_id": null,
+        "updated_by": "u-1",
+        "updated_at": "2026-10-08T17:00:00+00:00"
+      },
+      "changes": {"labor_area": 120},
+      "answers": [{"now": null}],
+      "picks": [],
+      "expected": {"sent": [{"on_version": 3, "changes": {"labor_area": 120}}], "windows": [], "end": "not saved"}
+    }
+  ]
+}

@@ -105,7 +105,8 @@ async function main() {
     const sw = await d.until("navigator.serviceWorker.getRegistration().then(r => r && r.active ? r.active.state : null)", 8000).catch(() => null);
     check("service worker registered and active", sw === "activated" || sw === "activating", sw);
     const caches = await d.eval("caches.keys()");
-    check("caches: only " + SW_CACHE, JSON.stringify(caches) === JSON.stringify([SW_CACHE]), JSON.stringify(caches));
+    // (and the worker's notes: which version each open page runs, PORTAL-PARITY §6.4)
+    check("caches: only " + SW_CACHE + " and the worker's notes", JSON.stringify(caches.filter((n) => n !== "dcr-portal2-loads")) === JSON.stringify([SW_CACHE]), JSON.stringify(caches));
     await d.goto(base + "/index.html?email=x%40example.com&next=dashboard.html", 1200);   // a query on a kept page
     const kept = await d.eval("caches.open('" + SW_CACHE + "').then(c => c.keys()).then(l => l.map(r => r.url))");
     check("service worker: no kept address carries a query string (never a typed sign-in)", kept.length > 5 && kept.every((u) => !/\?/.test(u)),

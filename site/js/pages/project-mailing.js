@@ -1,8 +1,10 @@
-/* Project tab Mailing (MODULES §3 "Mailing"): mailto: drafts (quote, follow-up, blank) that open in
+/* Project tab E-mail (once "Mailing"; MODULES §3 "Mailing"): mailto: drafts (quote, follow-up, blank) that open in
    the person's own mail app, and a contact search (rpc search, the contacts list). The old "E-mail
-   notes" field is not carried (Q23). Nothing is sent from here. */
+   notes" field is not carried (Q23). Nothing is sent from here. The project's own words stand here, and in the drafts,
+   as this person may see them (map/shown-words.js "project"). */
 
 import { searchContacts } from "../repo/search.js";
+import { callHref } from "../map/phone.js";
 
 function company() {
   const c = (typeof window !== "undefined" && window.DCR2_CONFIG) || {};
@@ -28,14 +30,21 @@ export function drafts(p, co) {
   };
 }
 
+/** A phone as it is written, dialling its first number; the words alone when nothing in them can be called. */
+function phoneLink(phone, esc) {
+  const to = phone ? callHref(phone) : "";
+  return to ? '<a href="' + esc(to) + '">' + esc(phone) + "</a>" : esc(phone || "");
+}
+
 export function render(ctx, host) {
-  const p = ctx.project, esc = ctx.esc;
+  const esc = ctx.esc, hide = ctx.words("project"), p = Object.assign({}, ctx.project);
+  ["projectName", "projectAddress", "projectCity", "projectClientName", "projectEmailAddress", "projectPhoneNumber"].forEach(function (k) { p[k] = hide(p[k]); });
   const d = drafts(p, company());
   host.innerHTML =
     '<div class="pj-sec"><h3>Client</h3><div class="pj-client">' +
       "<b>" + esc(p.projectClientName || "—") + "</b><br>" +
       (p.projectEmailAddress ? '<a href="mailto:' + esc(p.projectEmailAddress) + '">' + esc(p.projectEmailAddress) + "</a><br>" : "") +
-      (p.projectPhoneNumber ? '<a href="tel:' + esc(String(p.projectPhoneNumber).replace(/[^\d+]/g, "")) + '">' + esc(p.projectPhoneNumber) + "</a>" : "") +
+      phoneLink(p.projectPhoneNumber, esc) +
     "</div>" +
     '<div class="pj-links" style="margin-top:10px">' +
       '<a class="pj-btn pj-btn-sm" href="' + esc(d.quote) + '">✉️ Quote email</a>' +
@@ -62,7 +71,7 @@ export function render(ctx, host) {
           const trades = Array.isArray(c.trades) && c.trades.length ? c.trades.map(function (t) { return t.name; }).join(", ") : (c.trade || "");
           return "<tr><td><b>" + esc(c.name || "") + '</b><br><span class="pj-sub">' + esc([c.company, trades, c.city].filter(Boolean).join(" · ")) + "</span></td>" +
             "<td>" + (c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") +
-            '<br><span class="pj-sub">' + (c.phone ? '<a href="tel:' + esc(String(c.phone).replace(/[^\d+]/g, "")) + '">' + esc(c.phone) + "</a>" : "") + "</span></td></tr>";
+            '<br><span class="pj-sub">' + phoneLink(c.phone, esc) + "</span></td></tr>";
         }).join("") + "</tbody></table></div>" : '<span class="pj-sub">No matches.</span>';
       } catch (e) {
         if (my !== seq) return;

@@ -23,7 +23,7 @@
    reads map/plan-library.js heldSaveWords / heldLandedWords: reviews MR2-1, R3-FLOW-1); it is never downloaded over, and
    Remove says first that it is not in OneDrive yet. Every plan name is shown as typed (D2). */
 
-import { boot, el, esc, confirmBox } from "./shell.js";
+import { boot, el, esc, confirmBox, maskFor } from "./shell.js";
 import { planFilesFor, deviceWord, saveBackFor, PLAN_SAVE_BACK, PLANS_CLOSED } from "../map/plans.js";
 import { folderLabel, fmtSize, fmtAgo, statusText, readyFresh, progressOf, progressHtml, saveTextFor, sendBar, hasLocal, purgeText } from "../map/plan-library.js";
 import { handoffProblem, lastReady, iosHomeRefused, usesFrame, IOS_HOME } from "../plan-handoff.js";
@@ -201,7 +201,8 @@ function paintPictures() {
 }
 
 async function render() {
-  state.rows = await L.list();
+  const mask = maskFor(state.me);                            // (the project's title is kept with a plan: an older copy as typed)
+  state.rows = (await L.list()).map(function (r) { return Object.assign({}, r, { projectTitle: mask(r.projectTitle) }); });
   paintTool();
   paintNet();
   await paintBar();

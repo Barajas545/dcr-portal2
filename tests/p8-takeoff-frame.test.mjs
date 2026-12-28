@@ -12,8 +12,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import vm from "node:vm";
+import { swWorld } from "./sw-engine.mjs";
 import * as V from "../tools/vendor-takeoff.mjs";
+import { swVersion } from "./sw-name.mjs";
 
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
 const TAKEOFF = join(SITE, "takeoff");
@@ -299,41 +300,17 @@ test("TAKEOFF_DIR serves a candidate copy at /takeoff/ (tools/e2e-boot1.mjs --wh
 
 /* ── the portal's service worker (site/sw.js v5) ─────────────────────────────────────────────────────────────── */
 
-/** site/sw.js in a node vm with Cache Storage in memory (as tests/core-sw.test.mjs runs it), at `scope`. */
+/** site/sw.js at `scope` (tests/sw-engine.mjs). */
 function portalWorker(scope) {
-  const SRC = read("sw.js");
-  const ORIGIN = new URL(scope).origin;
-  const stores = new Map();
-  const handlers = {};
-  const calls = [];
-  const keyOf = (r) => (typeof r === "string" ? r : r.url);
-  const cacheOf = (name) => {
-    if (!stores.has(name)) stores.set(name, new Map());
-    const m = stores.get(name);
-    return { async put(r, res) { m.set(keyOf(r), res); }, async match(r) { return m.get(keyOf(r)); },
-      async keys() { return Array.from(m.keys()).map((url) => ({ url })); }, async delete(r) { return m.delete(keyOf(r)); } };
-  };
-  const caches = { async open(n) { return cacheOf(n); }, async keys() { return Array.from(stores.keys()); }, async delete(n) { return stores.delete(n); },
-    async match(r) { for (const n of stores.keys()) { const v = await cacheOf(n).match(r); if (v) return v; } return undefined; } };
-  const response = (url) => ({ ok: true, type: url.startsWith(ORIGIN) ? "basic" : "cors", url, clone() { return response(url); } });
-  const self = { location: new URL(ORIGIN + "/sw.js"), registration: { scope, showNotification: async () => {} },
-    clients: { claim: async () => {}, matchAll: async () => [] }, skipWaiting() {}, addEventListener(t, fn) { handlers[t] = fn; } };
-  const ctx = { self, caches, URL, Promise, console, fetch: async (r) => { calls.push(keyOf(r)); return response(keyOf(r)); } };
-  vm.runInContext(SRC, vm.createContext(ctx));
-  async function fire(type, event) {
-    let done = Promise.resolve();
-    const ev = Object.assign({ waitUntil(p) { done = p; }, respondWith(p) { done = p; ev.responded = true; } }, event);
-    handlers[type](ev);
-    await done;
-    await new Promise((r) => setTimeout(r, 5));
-    return !!ev.responded;
-  }
-  return { stores, calls, fire, get: (url, mode, method) => fire("fetch", { request: { url, method: method || "GET", mode: mode || "no-cors" } }) };
+  const w = swWorld({ scope });
+  const sw = w.start();
+  return { stores: w.stores, calls: w.net.calls, fire: async (type, event) => (await sw.fire(type, event)).responded,
+    get: async (url, mode, method) => (await sw.get(url, mode, { request: { url, method: method || "GET", mode: mode || "no-cors" } })).responded };
 }
 
 test("site/sw.js v5: the takeoff copy is never answered, kept or precached by the portal's worker (its own worker, scope takeoff/, does); everything else as before", async () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v12";$/m);         // v12: an admin's assistant reads the company's records; v11 (plans for everyone signed in, IM step 5), v6 (the shoot schedule), v7 and v8 (the photo files), v9 (the job's place), v10 (adding and removing shoots) keep the frame
+  assert.ok(swVersion(sw) >= 11, "the cache name: v11 or a later one (tests/sw-name.mjs)");
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   assert.ok(!shell.some((f) => /^takeoff\//.test(f)), "no takeoff file in the portal's list");
   // the pass-through comes before anything else the fetch handler decides

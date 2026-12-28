@@ -171,7 +171,7 @@ async function load(quiet) {
   const sat = state.sat, fri = addDays(state.sat, 6);
   try {
     const [entries, weeks] = await Promise.all([
-      tsRepo.list(sat, fri),
+      state.ctx.list(sat, fri),
       tsRepo.weeks(sat, fri).then(function (w) { return { ok: w }; }, function (e) { return { err: e }; }),
     ]);
     if (seq !== state.seq) return;          // a newer week was asked for meanwhile
@@ -448,7 +448,7 @@ function openForm(entry, preset) {
     const k = kindNode.value;
     const leave = isLeave(k);
     const text = el("pmFormProject").value.trim();
-    const keepLegacy = !!(entry && !leave && entry.projectId == null && entry.legacyProject && text === entry.legacyProject);
+    const keepLegacy = !!(entry && !leave && entry.projectId == null && entry.legacyProject && text === projectBoxText(entry, state.opts));
     const shown = !leave && el("pmFormSchedWrap").style.display !== "none";
     const v = sched.values();
     const f = { employeeId: el("pmFormEmp").value || null, date: el("pmFormDate").value, kind: k,

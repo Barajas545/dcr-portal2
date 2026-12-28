@@ -12,6 +12,7 @@ import * as journalRepo from "../repo/journal.js";
 import * as filesRepo from "../repo/files.js";
 import { ymd, longDay } from "../map/pacific.js";
 import { SIGNED_GALLERY_S } from "../map/files.js";
+import { shownProject as projectAs } from "../map/projects.js";
 
 const state = { project: null, rows: [], urls: {}, mask: function (t) { return t; } };
 
@@ -41,7 +42,7 @@ function entryHtml(r) {
       (x.desc ? "<figcaption>" + esc(m(x.desc)) + "</figcaption>" : "") + "</figure>";
   }).join("");
   const facts = [];
-  if (r.journalWeather) facts.push(esc(r.journalWeather));
+  if (r.journalWeather) facts.push(esc(m(r.journalWeather)));
   if (r.journalCrewSize) facts.push(r.journalCrewSize + " on site");
   if (r.journalHours) facts.push(r.journalHours + " hours");
   return '<div class="dr-e"><div class="dr-e-top">' +
@@ -54,8 +55,11 @@ function entryHtml(r) {
     (pics ? '<div class="dr-pics">' + pics + "</div>" : "") + "</div>";
 }
 
+/** The project's own words as this person may see them, on the sheet and in the mail. */
+function shownProject() { return projectAs(state.project, state.mask); }
+
 function render(from, to) {
-  const p = state.project || {};
+  const p = shownProject();
   const rows = state.rows.filter(function (r) { return inRange(r, from, to); })
     .sort(function (a, b) { return String(a.journalDate).localeCompare(String(b.journalDate)) || Number(a.id) - Number(b.id); });
   document.title = "DCR Daily Report — " + (p.internalIDNumber || "") + " " + from;
@@ -108,7 +112,7 @@ export function mailBody(p, rows, from, to, company) {
 }
 
 function mailIt(from, to) {
-  const p = state.project || {};
+  const p = shownProject();
   const rows = state.rows.filter(function (r) { return inRange(r, from, to); }).map(function (r) {
     // everything typed goes through the mask: the headline, the write-up and the captions (the mail
     // draft falls back to the first caption when an entry has no text)

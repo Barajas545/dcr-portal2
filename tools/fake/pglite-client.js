@@ -122,6 +122,7 @@
         if (prop === "catch") return (rej) => go().catch(rej);
         if (prop === "finally") return (f) => go().finally(f);
         if (typeof prop === "symbol") return undefined;
+        if (prop === "abortSignal") return () => proxy;                        // (repo/_db.js atMost: how long the page waits is no part of the question)
         return (...args) => { chain.push([prop, args]); return proxy; };
       },
     });

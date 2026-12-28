@@ -15,19 +15,24 @@
    portal" chip folds them away (remembered per device).
 
    Live changes land in place: a re-draw keeps where each lane (and the page) was scrolled, and a
-   burst of changes is drawn once. */
+   burst of changes is drawn once.
+
+   The panel is one, the log entry somebody writes in it is a project's: its words stay with that project
+   when another one is opened, and what became of an entry is said at its own box - with another project
+   open, or none, in a message that names it (DCR Desktop 2 docs/PORTAL-PARITY.md §6.3, §6.4). */
 
 import { boot, el, esc, toast, confirmBox, errorText, can, maskFor, qs, setQs, store } from "./shell.js";
 import * as projectsRepo from "../repo/projects.js";
 import * as activityRepo from "../repo/activity.js";
 import * as filesRepo from "../repo/files.js";
-import { nameBook } from "../repo/people.js";
+import { nameBook, onNames } from "../repo/people.js";
 import { VIEWS, viewOf, buildBoard, summaryText, mergeRow } from "./board-model.js";
 import { STATUS_ORDER, statusLabel } from "../map/status.js";
-import { projectTitle, addressLine } from "../map/projects.js";
+import { projectTitle, addressLine, shownProject } from "../map/projects.js";
 import { ymd, fmtShort, fmtDay, fmtWhen } from "../map/pacific.js";
 import { foldText, checkHtml, doneHtml } from "../map/activity.js";
 import { wireTicks } from "./note-ticks.js";
+import { noteOnce } from "./kept-words.js";
 import { openNewProject, isOpen as isNewOpen } from "./new-project.js";
 
 const SHOW_OLD_KEY = "dcr2:board.showOld";
@@ -38,7 +43,9 @@ const state = {
   showOld: store.get(SHOW_OLD_KEY, "1") === "1",
   keep: new Set(),          // ids being moved: never folded as "old" mid-move
   dragging: false, loadSeq: 0, clickTimer: null, clickId: null, unwatch: [],
-  thumbs: {}, logSeq: 0,
+  thumbs: {}, logSeq: 0, newest: null,
+  entries: {},              // the log entry that is written, by project
+  sending: new Set(),       // the projects whose entry is on its way
 };
 
 function findProject(id) {
@@ -102,7 +109,8 @@ function render() {
   el("bdOldCount").textContent = String(b.oldCount);
 }
 
-function cardHtml(p, col) {
+function cardHtml(row, col) {
+  const p = shownProject(row, state.mask);                 // its words as this person may see them
   const sel = String(p.id) === String(state.selectedId) ? " selected" : "";
   const flag = p.checkScopeAndProjectFeatures ? ' <span class="bd-flag" title="Has a scope">⚑</span>' : "";
   const old = p.dormant && !state.keep.has(String(p.id)) ? ' <span class="bd-old" title="Imported from the old portal; not changed since">old portal</span>' : "";
@@ -126,11 +134,13 @@ function selectProject(id) {
   render();
   el("bdPanel").classList.add("open");
   paintPanel(p);
+  paintEntry();
   loadThumb(p);
   loadLogs(p.id);
 }
 
-function paintPanel(p) {
+function paintPanel(row) {
+  const p = shownProject(row, state.mask);
   el("bdOpenProject").href = "project.html?id=" + encodeURIComponent(p.id);
   el("bdPTitle").textContent = projectTitle(p);
   el("bdPSub").textContent = addressLine(p, ", ");
@@ -149,6 +159,16 @@ function paintPanel(p) {
   }
   el("bdAddLogWrap").hidden = !state.canLog;
 }
+
+/** The panel's box for a log entry, with this project's own words, and its line. */
+function paintEntry() {
+  const out = state.sending.has(state.selectedId);
+  el("bdAddLog").value = state.entries[state.selectedId] || "";
+  el("bdAddLogGo").disabled = out;
+  msg("", out ? "Saving…" : "");
+}
+/** A project's name in a message, as this person may see it. */
+function named(id) { return projectTitle(shownProject(findProject(id), state.mask)) || "the other project"; }
 
 function closePanel() {
   el("bdPanel").classList.remove("open");
@@ -176,6 +196,7 @@ async function loadLogs(id) {
   try {
     const lines = await activityRepo.forProject(id, { limit: activityRepo.PANEL_LIMIT, mask: state.mask });
     if (my !== state.logSeq || String(state.selectedId) !== String(id)) return;
+    state.newest = { of: String(id), line: lines.reduce(function (n, l) { return Math.max(n, Number(l.id) || 0); }, 0) };
     if (!lines.length) { box.innerHTML = '<div class="bd-note">No log entries yet.</div>'; return; }
     box.innerHTML = lines.map(function (l) {
       const f = foldText(l.logDescription);
@@ -185,7 +206,7 @@ async function loadLogs(id) {
         '<div class="bd-log-date">' + esc(fmtWhen(l.logDate)) + "</div>" +
         '<div class="bd-log-text" data-full="' + (f.more ? esc(l.logDescription) : "") + '">' + esc(f.short) + "</div>" +
         (f.more ? '<button type="button" class="bd-more" data-more="1">more</button>' : "") + doneHtml(l, esc) +
-        (l.logUserName ? '<div class="bd-log-user">— ' + esc(l.logUserName) + "</div>" : "") + "</div>";
+        (l.logUserName || l.createdBy ? '<div class="bd-log-user">— ' + esc(l.logUserName || "Someone") + "</div>" : "") + "</div>";
     }).join("");
   } catch (e) {
     if (my !== state.logSeq) return;
@@ -214,7 +235,10 @@ async function changeStatus(id, newStatus, opts) {
     state.keep.delete(String(id));
     render();
     if (String(state.selectedId) === String(id)) { paintPanel(moved); loadLogs(id); }
-    if (opts && opts.panel) msg("ok", "✓ Status updated (logged)");
+    if (opts && opts.panel) {
+      if (String(state.selectedId) === String(id)) msg("ok", "✓ Status updated (logged)");
+      else toast(named(id) + ": the status is " + statusLabel(newStatus) + " now.", "ok");
+    }
     return true;
   } catch (e) {
     state.keep.delete(String(id));
@@ -235,26 +259,37 @@ async function changeStatus(id, newStatus, opts) {
     state.projects = state.projects.map(function (x) { return String(x.id) === String(id) ? before : x; });
     render();
     toast("Could not move the project: " + errorText(e), "error");
-    if (opts && opts.panel) msg("err", errorText(e));
+    if (opts && opts.panel && String(state.selectedId) === String(id)) msg("err", errorText(e));
     return false;
   }
 }
 
+/** (The box still holds it: the same words are looked for first, and never written twice.) */
+const MAYBE_NOTE = "No answer came: it may have been saved. “Save entry” looks first, and saves it only if it is not there.";
 async function addLogEntry() {
-  const id = state.selectedId;
-  const text = el("bdAddLog").value.trim();
+  const id = state.selectedId, box = el("bdAddLog");
+  const text = box.value.trim();
   if (!id || !text) { msg("err", "Write something first."); return; }
+  if (state.sending.has(id)) return;
+  state.sending.add(id);
   msg("", "Saving…");
   el("bdAddLogGo").disabled = true;
+  // (another project may be open by the time the answer comes: its box, its button and its line are not this entry's)
+  const here = function () { return state.selectedId === id; }, top = state.newest && state.newest.of === id ? state.newest.line : 0;
+  const over = function () { state.sending.delete(id); if (here()) el("bdAddLogGo").disabled = false; };
   try {
-    await activityRepo.addNote(id, text);
-    el("bdAddLog").value = "";
+    await noteOnce(state.me, id, text, { after: top, say: function (w) { if (here()) msg("", w); } });
+    over();
+    if (String(state.entries[id] || "").trim() === text) delete state.entries[id];
+    if (!here()) { toast("Your log entry on " + named(id) + " is saved.", "ok"); return; }
+    if (box.value.trim() === text) box.value = "";
     msg("ok", "✓ Log entry saved");
     loadLogs(id);
   } catch (e) {
-    msg("err", errorText(e));
+    over();
+    const why = e.maybe ? MAYBE_NOTE : e.not ? e.message : errorText(e);
+    if (here()) msg("err", why); else toast("Your log entry on " + named(id) + ": " + why + " It is still in its box there.", "error");
   }
-  el("bdAddLogGo").disabled = false;
 }
 
 /* New Project: the shared dialog (new-project.js) creates it, makes its OneDrive folder and opens its page */
@@ -357,6 +392,7 @@ function wire() {
     const ok = await changeStatus(state.selectedId, el("bdStatusSel").value, { panel: true });
     if (!ok && el("bdPMsg").textContent === "Updating…") msg("", "");
   });
+  el("bdAddLog").addEventListener("input", function () { if (state.selectedId) state.entries[state.selectedId] = this.value; });
   el("bdAddLogGo").addEventListener("click", addLogEntry);
   el("bdNewBtn").addEventListener("click", openNew);
   document.addEventListener("keydown", function (e) {
@@ -436,6 +472,7 @@ async function init() {
   state.canLog = can(state.me, "activity");
   state.mask = maskFor(state.me);
   el("bdNewBtn").hidden = !state.canWrite;
+  onNames(function () { if (state.selectedId) loadLogs(state.selectedId); });          // (its lines were drawn before the names came)
   wire();
   await load(false);
   startLive();

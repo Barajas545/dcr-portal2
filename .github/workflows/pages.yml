@@ -25,6 +25,8 @@ jobs:
           node-version: 22
       - name: Unit tests (pure modules, the demo fake, the site guard)
         run: node --test
+      - name: What was not tested here
+        run: node tools/ready.mjs --not-run-here
       - name: Nothing from the demo mode is published
         run: |
           if grep -rIl -e "__dev/" -e "fake-supabase" -e "DCR2Fake" -e "DCR2Demo" site/; then

@@ -20,9 +20,10 @@
     <script src="js/config.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" crossorigin="anonymous"></script>
     <style>
-      :root{--acc:#2f80d8; --acc-2:#1f6fc8; --tint:rgba(47,128,216,0.12); --tint-2:rgba(47,128,216,0.22);
-        --gold:#d6a13a; --ok:#2fa679; --err:#d9614f;}
-      .pj{max-width:1160px; margin:0 auto; padding:14px 16px 60px;}
+      /* the page, and beside it on a wide window the open section (js/pages/side-panel.js) */
+      .pj-shell{display:flex; align-items:flex-start;}
+      .pj{flex:1 1 0; min-width:0; max-width:1160px; margin:0 auto; padding:14px 16px 60px;}
+      .pj-roomy .pj{max-width:1440px;}                          /* the tabs with wide tables */
       /* header */
       .pj-head{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;}
       .pj-thumb{width:92px; height:60px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2);
@@ -35,11 +36,39 @@
       .pj-thumbbtn.del{right:auto; left:-6px; font-size:12px;}
       .pj-thumbbtn:disabled{opacity:.5; cursor:default;}
       .pj-thumb.busy{opacity:.55;}
-      .pj-title{font-size:19px; font-weight:800; color:var(--text); line-height:1.25;}
+      .pj-thumb.over{border-color:var(--acc); box-shadow:0 0 0 3px var(--tint-2);}
+      .pj-thumb:focus-visible{outline:2px solid var(--acc); outline-offset:2px;}
+      .pj-name{flex:1 1 260px; min-width:0;}
+      .pj-title{font-size:19px; font-weight:800; color:var(--text); line-height:1.25; overflow-wrap:anywhere;}
       .pj-sub{font-size:12.5px; color:var(--text-muted); margin-top:2px;}
-      .pj-status{display:inline-block; padding:3px 11px; border-radius:14px; font-size:12px; font-weight:700;
+      .pj-name .pj-sub{overflow-wrap:anywhere;}
+      .pj-name .pj-sub a{color:inherit; text-decoration:underline; text-decoration-color:color-mix(in srgb, currentColor 45%, transparent); text-underline-offset:3px;}
+      .pj-name .pj-sub a:hover{color:var(--acc); text-decoration-color:currentColor;}
+      .pj-name .pj-sub b{color:var(--text); font-weight:600;}
+      .pj-dot{color:var(--text-muted); padding:0 2px;}
+      .pj-line{display:flex; align-items:center; gap:8px; margin-top:5px; min-width:0;}
+      .pj-status{display:inline-block; padding:3px 11px; border-radius:14px; font-size:12px; font-weight:700; flex:0 0 auto;
         background:var(--tint); color:var(--st,var(--acc)); border:1px solid var(--st,var(--acc));}
+      .pj-status:empty{display:none;}
       .pj-status select{background:none; border:none; color:inherit; font:inherit; cursor:pointer; padding:0; width:auto; box-shadow:none;}
+      .pj-status option{color:var(--text); background:var(--surface);}
+      .pj-snote{font-size:12.5px; color:var(--text); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+      .pj-snote[hidden]{display:none;}
+      .pj-tags{display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:5px;}
+      .pj-tags:empty{display:none;}
+      .pj-chiptag{font-size:11px; font-weight:600; padding:1px 8px; border-radius:10px; color:var(--tag); border:1px solid currentColor;}
+      .pj-dates{font-size:11.5px; color:var(--text-muted);}
+      .pj-acts{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+      /* Call, Directions, Add photo: a phone's (from 700 px the client's line and "＋ Add" have them) */
+      @media (min-width:700px){ .pj-acts .pj-go{display:none !important;} }
+      /* a wide page (beside a section it is narrower than the window): two lines at the right of the names */
+      .pj-headbox{container-type:inline-size;}
+      @container (min-width:860px){
+        .pj-head{display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-rows:auto 1fr; gap:8px 14px; align-items:start;}
+        .pj-thumbbox, .pj-name{grid-row:1 / 3;} .pj-here{grid-column:3; align-self:center;} .pj-switch{grid-column:4; justify-self:end;}
+        .pj-acts{grid-column:3 / 5; grid-row:2; justify-content:flex-end;}
+      }
+      .pj-dots{font-size:17px; line-height:1; font-weight:800; min-width:42px; text-align:center;}
       .pj-switch input{padding:8px 12px; font-size:13px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); width:210px;}
       .pj-switch input:focus{outline:none; border-color:var(--acc);}
       .pj-btn{padding:8px 14px; font-size:13px; font-weight:600; border-radius:8px; cursor:pointer;
@@ -55,7 +84,8 @@
       .pj-btn-sm{padding:5px 10px; font-size:12px;}
       .pj-msg{font-size:12.5px; min-height:16px;}
       .pj-msg.ok{color:var(--ok);} .pj-msg.err{color:var(--err);}
-      .pj-here{display:flex; gap:0; align-items:center;}
+      .pj-here{display:flex; gap:0; align-items:center; background:none; border:0; padding:4px; border-radius:18px; cursor:pointer;}
+      .pj-here:focus-visible{outline:2px solid var(--acc);}
       .pj-here[hidden]{display:none;}
       .pj-av{position:relative; width:28px; height:28px; border-radius:50%; color:#fff; font-size:11px; font-weight:800;
         display:inline-flex; align-items:center; justify-content:center; border:2px solid var(--surface); margin-left:-6px;}
@@ -66,14 +96,102 @@
       .pj-editing{background:rgba(214,161,58,.16); border:1px solid var(--gold); color:var(--text); border-radius:9px; padding:7px 12px; font-size:13px; margin-bottom:10px;}
       .pj-editing[hidden]{display:none;}
 
-      /* tabs */
-      .pj-tabs{display:flex; gap:4px; border-bottom:2px solid var(--border); margin:8px 0 16px; overflow-x:auto; scrollbar-width:none;}
+      /* tabs: they keep to the top of a phone while the page scrolls, and fade where there is more to the side */
+      .pj-tabline{display:flex; align-items:stretch; margin:8px 0 16px; box-shadow:inset 0 -2px var(--border);}
+      .pj-tabs{flex:0 1 auto; min-width:0; display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; min-height:44px;}
+      .pj-tabs::-webkit-scrollbar{display:none;}
       .pj-tab{padding:9px 15px; font-size:13.5px; font-weight:600; color:var(--text-muted); background:none; border:none;
-        border-bottom:2px solid transparent; margin-bottom:-2px; cursor:pointer; white-space:nowrap;}
+        border-bottom:2px solid transparent; cursor:pointer; white-space:nowrap; flex:0 0 auto;}
       .pj-tab:hover{color:var(--text);}
+      .pj-tab:focus-visible{outline:2px solid var(--acc); outline-offset:-3px; border-radius:6px;}
       .pj-tab.active{color:var(--acc); border-bottom-color:var(--acc);}
+      /* the soft edges stay where the row's edges are while it is pushed along; the row itself stays opaque */
+      .pj-tabs::before, .pj-tabs::after{content:""; position:sticky; z-index:1; flex:0 0 34px; pointer-events:none; opacity:0;}
+      .pj-tabs::before{left:-8px; margin-right:-38px; background:linear-gradient(to right,var(--bg) 20%,transparent);}
+      .pj-tabs::after{right:-8px; margin-left:-38px; background:linear-gradient(to left,var(--bg) 20%,transparent);}
+      .pj-tabs.more-l::before, .pj-tabs.more-r::after{opacity:1;}
+      /* the sections' buttons at the end of the row; a dot: words wait in it that nobody sent */
+      .pj-sides{flex:0 0 auto; margin-left:auto; display:flex; align-items:center; gap:6px; padding:0 0 4px 12px;}
+      .pj-sides[hidden]{display:none;}
+      .pj-sidebtn{position:relative; padding:6px 12px; font-size:12.5px; font-weight:600; border-radius:16px; border:1px solid var(--border);
+        background:var(--surface); color:var(--text-muted); cursor:pointer; white-space:nowrap;}
+      .pj-sidebtn:hover{color:var(--text);}
+      .pj-sidebtn[aria-expanded=true]{background:var(--tint-2); border-color:var(--acc); color:var(--acc);}
+      [data-side]{position:relative;}
+      [data-side][data-dot]::after{content:""; position:absolute; top:3px; right:3px; width:9px; height:9px; border-radius:50%;
+        background:var(--gold); border:1.5px solid var(--surface);}
       .pj-pane{display:none;}
       .pj-pane.active{display:block;}
+      .pj-pane:focus{outline:none;}
+      .pj-parts{margin-bottom:14px;}
+      .pj-part[hidden]{display:none;}
+      .pj-moved{display:flex; gap:10px; align-items:center; background:var(--tint); border:1px solid var(--border); border-radius:9px;
+        padding:8px 12px; margin:0 0 10px; font-size:13px; line-height:1.45; color:var(--text);}
+      .pj-moved[hidden]{display:none;}
+      .pj-moved span{flex:1;}
+      /* an answer that takes its time, and one that did not come */
+      .pj-slow{display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--surface-2); border-left:3px solid var(--gold);
+        border-radius:0 8px 8px 0; padding:8px 12px; margin:0 0 12px; font-size:13px; color:var(--text);}
+      .pj-fail{display:flex; flex-direction:column; gap:12px; align-items:center;}
+
+      /* a section: beside the page, over it from the right, or the whole phone above its bar (map/project-tabs.js frameOf) */
+      .ps{display:flex; flex-direction:column; background:var(--surface); color:var(--text); min-height:0;}
+      .ps[hidden], .ps-shade[hidden]{display:none;}
+      .ps[data-frame=beside]{position:sticky; top:calc(var(--dcr-assist-h,0px) + var(--pj-top,58px)); flex:0 0 var(--ps-w,400px); width:var(--ps-w,400px);
+        height:calc(100vh - var(--dcr-assist-h,0px) - var(--pj-top,58px)); height:calc(100dvh - var(--dcr-assist-h,0px) - var(--pj-top,58px)); border-left:1px solid var(--border);}
+      .ps[data-frame=drawer]{position:fixed; top:var(--dcr-assist-h,0px); right:0; bottom:var(--dcr-keys,0px); width:min(var(--ps-w,400px),calc(100vw - 56px)); z-index:42;
+        border-left:1px solid var(--border); box-shadow:-8px 0 32px rgba(0,0,0,.22); animation:psIn .16s ease-out; padding-top:env(safe-area-inset-top);}
+      .ps-shade{position:fixed; inset:0; z-index:41; background:rgba(10,14,20,.28);}
+      .ps[data-frame=sheet]{position:fixed; top:var(--dcr-assist-h,0px); left:0; right:0; z-index:42; bottom:calc(56px + env(safe-area-inset-bottom)); padding-top:env(safe-area-inset-top);}
+      .tb-away .ps[data-frame=sheet]{bottom:var(--dcr-keys,0px);}
+      .ps-full{overflow:hidden;}
+      @keyframes psIn{from{transform:translateX(24px); opacity:.4;} to{transform:none; opacity:1;}}
+      .ps-head{display:flex; align-items:center; gap:4px; padding:6px 8px 0 12px; border-bottom:1px solid var(--border); flex:0 0 auto;}
+      .ps-tabs{display:flex; gap:2px; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none;}
+      .ps-tab{padding:9px 12px; min-height:40px; font-size:13.5px; font-weight:600; color:var(--text-muted); background:none; border:0; border-bottom:2px solid transparent; cursor:pointer; white-space:nowrap;}
+      .ps-tab.on{color:var(--acc); border-bottom-color:var(--acc);}
+      .ps-tab:focus-visible, .ps-b:focus-visible{outline:2px solid var(--acc); outline-offset:-3px; border-radius:6px;}
+      .ps-b{flex:0 0 auto; width:36px; height:36px; border:0; border-radius:8px; background:none; color:var(--text-muted); font-size:14px; line-height:1; cursor:pointer;}
+      .ps-b:hover{background:var(--surface-2); color:var(--text);}
+      .ps-b[hidden]{display:none;}
+      .ps-b[aria-pressed=true]{background:var(--tint-2);} .ps-b[data-ps=pin][aria-pressed=false]{filter:grayscale(1); opacity:.7;}
+      .ps-body{flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px 12px calc(20px + env(safe-area-inset-bottom)); background:var(--bg); scrollbar-color:var(--border) transparent;}
+      .ps[data-frame=sheet] .ps-body{padding-bottom:20px;}
+      .ps-pane{display:none;} .ps-pane.on{display:block;}
+      @media (prefers-reduced-motion:reduce){ .ps{animation:none !important;} }
+
+      /* the thumb's bar at the foot of a phone (js/pages/thumb-bar.js) */
+      .tb{display:none;}
+      @media (max-width:699.98px){
+        .tb{position:fixed; left:0; right:0; bottom:0; z-index:43; display:flex; background:var(--surface); border-top:1px solid var(--border); padding-bottom:env(safe-area-inset-bottom);}
+        .tb[hidden], .tb-away .tb, .tb-b[hidden]{display:none;}
+        .tb-b{position:relative; flex:1 1 0; min-width:0; min-height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+          background:none; border:0; padding:5px 2px 4px; color:var(--text-muted); font-size:11px; font-weight:600; cursor:pointer;}
+        .tb-b svg{width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;}
+        .tb-b.on{color:var(--acc);}
+        .tb-b:focus-visible{outline:2px solid var(--acc); outline-offset:-3px; border-radius:8px;}
+        .tb-b.plus svg{background:var(--acc); color:#fff; border-radius:9px; padding:3px; width:29px; height:29px; margin:-3px 0;}
+        .tb-b[data-dot]::after{top:7px; right:calc(50% - 20px);}
+
+        .pj-page .topbar{position:relative; top:auto; z-index:25;}       /* it goes with the page: the tabs take its place */
+        .pj{padding-bottom:calc(76px + env(safe-area-inset-bottom));}
+        /* under the clock of a phone whose page fills the screen: the tabs stop below it, and nothing shows through beside it */
+        .pj-page::before{content:""; position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); z-index:20; background:var(--bg);}
+        .pj-tabline{position:sticky; top:max(var(--dcr-assist-h,0px),env(safe-area-inset-top)); z-index:20; background:var(--bg); margin-left:-16px; margin-right:-16px; padding:0 8px;}
+        .pj-tab{min-height:44px;}
+        .pj-sides{display:none;}
+        /* the header: picture, number and name, status; one row of three; the rest is behind "⋯" */
+        .pj-name{flex:1 1 0;}
+        .pj-name #pjSub a{min-height:0; pointer-events:none; text-decoration:none;}      /* "Directions" is the finger's */
+        .pj-head{gap:10px 12px; margin-bottom:4px;}
+        .pj-line{flex-wrap:wrap; gap:4px 8px;} .pj-snote{flex:1 1 100%;}
+        .pj-client1, .pj-tags, .pj-switch, .pj-here, #pjOldPortal, #pjPm, #pjAdd{display:none !important;}
+        .pj-acts{display:contents;}
+        .pj-dots{order:1; align-self:flex-start;}
+        .pj-head::after{content:""; order:2; flex:0 0 100%; height:0; margin-top:-10px;}      /* the three stand in a row of their own */
+        .pj-acts .pj-go:not([hidden]){order:3; display:inline-flex; flex:1 1 auto; align-items:center; justify-content:center; padding:8px 8px;}
+        .pj-acts .pj-plans:not([hidden]){order:3; flex:1 1 auto;} .pj-acts .pj-plans .pj-btn{flex:1; padding:8px 8px; white-space:nowrap;}
+      }
 
       /* overview */
       .pj-sec{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px;}
@@ -146,6 +264,9 @@
       .pj-search{padding:7px 11px; font-size:13px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); width:100%; max-width:420px;}
       .pj-log{background:var(--surface); border:1px solid var(--border); border-radius:9px; padding:9px 12px; margin-bottom:8px;}
       .pj-log.sys{border-style:dashed;}
+      .pj-log.pj-log-hit{border-color:var(--acc, #2f80d8); box-shadow:0 0 0 3px rgba(47,128,216,0.18); scroll-margin-top:120px;}
+      .pj-log-found{margin-bottom:12px;}
+      .pj-log-found h3{margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted);}
       .pj-log-date{font-size:10.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase;}
       .pj-log-text{font-size:13px; color:var(--text); margin-top:3px; white-space:pre-wrap; word-break:break-word;}
       .pj-log-user{font-size:10.5px; color:var(--text-muted); margin-top:3px;}
@@ -198,63 +319,167 @@
       @media (max-width:640px){ .od-bar .pj-btn{min-height:40px;} .od-to select{max-width:100%;} }
 
       /* modals */
-      .pj-overlay{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:70; padding:14px;}
+      .pj-overlay{position:fixed; inset:var(--dcr-assist-h,0px) 0 var(--dcr-keys,0px); background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:70; padding:14px;}
       .pj-overlay.open{display:flex;}
       .pj-modal{background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:14px; width:100%; max-width:540px;
-        max-height:90vh; overflow-y:auto; padding:20px; box-shadow:0 8px 32px rgba(0,0,0,.4);}
+        max-height:90vh; overflow-y:auto; scrollbar-color:var(--border) transparent; padding:20px; box-shadow:0 8px 32px rgba(0,0,0,.4);}
       .pj-modal h3{margin:0 0 14px; font-size:16px;}
       .pj-modal-actions{display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:14px;}
       .pj-glow{animation:pjglow 1.2s ease-out;}
       @keyframes pjglow{from{box-shadow:0 0 0 3px rgba(214,161,58,.7);} to{box-shadow:none;}}
-      /* tasks (the old Tasks tab: Pending / Completed / All, the tick, a row opens its updates) */
+      /* one chip row and one "⋯" for both lists beside the page */
       .pj-bar{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:12px;}
       .pj-chip{padding:6px 13px; border-radius:16px; font-size:12.5px; font-weight:600; border:1px solid var(--border);
         background:var(--surface); color:var(--text-muted); cursor:pointer; min-height:34px;}
       .pj-chip.on{background:var(--tint-2); border-color:var(--acc); color:var(--acc);}
-      .pt-tbl th{padding:8px 10px; text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); border-bottom:1px solid var(--border);}
-      .pt-tbl tr:first-child td{border-top:1px solid var(--border);}
-      .pt-tbl tbody tr.pt-row:first-child td{border-top:none;}
-      /* the table's cells wrap (the site's td rule cuts every cell to one line of 320 px) */
-      .pt-tbl td{white-space:normal; max-width:none; overflow:visible; text-overflow:clip;}
-      .pt-tbl td.pt-req{white-space:nowrap;}
-      .pt-c{width:34px;} .pt-c input{width:20px; height:20px; accent-color:var(--ok); margin:0; cursor:pointer;}
+      .pj-chip i{font-style:normal; font-weight:500; opacity:.8;}
+      .row-dots{flex:0 0 auto; width:30px; height:26px; margin:-4px -6px -4px auto; padding:0; border:0; border-radius:7px; background:none;
+        color:var(--text-muted); font-size:16px; line-height:1; cursor:pointer;}
+      .pj-btn[aria-disabled=true]{opacity:.5; cursor:progress;}
+      .row-dots:hover, .row-dots[aria-expanded=true]{background:var(--surface-2); color:var(--text);}
+      .row-dots:focus-visible{outline:2px solid var(--acc); outline-offset:-2px;}
+      @media (hover:hover) and (pointer:fine){
+        .row-dots{opacity:0;}
+        .pj-log:hover .row-dots, .pt-row:hover .row-dots, .row-dots:focus-visible, .row-dots[aria-expanded=true]{opacity:1;}
+      }
+
+      /* Activity (project-log.js) */
+      .ac-box{margin-bottom:12px;}
+      .ac-box .pj-ta{display:block; min-height:58px; resize:vertical; line-height:1.4; font-family:inherit; font-size:13.5px;}
+      .ac-box .pj-ta:focus{outline:none; border-color:var(--acc); box-shadow:0 0 0 2px var(--tint-2);}
+      .ac-row{display:flex; align-items:center; gap:8px; margin-top:7px;}
+      .ac-row #lgSave{margin-left:auto;}
+      .ac-todo{display:inline-flex; align-items:center; gap:7px; margin:0; font-size:13px; font-weight:600; color:var(--text); cursor:pointer;}
+      .ac-todo input{width:17px; height:17px; margin:0; accent-color:var(--acc);}
+      .ac-msg{min-height:0; margin:6px 0 0;} .ac-msg:empty{display:none;}
+      .ac-filter{margin-bottom:12px;}
+      .ac-chips{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;}
+      .ac-filter .pj-search{max-width:none; box-sizing:border-box;}
+      .ac-day{margin:0 0 14px;}
+      .ac-day h3, .pt-h{margin:0 0 7px; font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted);}
+      .ac-day h3 span{font-weight:600; text-transform:none; letter-spacing:0;}
+      .ac-day h3 i, .pt-h i{font-style:normal; font-weight:700; margin-left:5px; padding:1px 7px; border-radius:9px; background:var(--surface-2); border:1px solid var(--border);}
+      .ac-head{display:flex; align-items:baseline; gap:8px;}
+      .ac-head .pj-log-user{margin:0; font-size:12px; font-weight:700; color:var(--text); overflow-wrap:anywhere;}
+      .ac-head .pj-log-date{text-transform:none; font-size:11.5px; font-weight:500;}
+      .ac-head .row-dots{align-self:center;}
+      .ac-move{display:block; line-height:1.9;} .ac-move > span:not(.ac-st){color:var(--text-muted);}
+      .ac-st{display:inline-block; padding:1px 9px; border-radius:10px; border:1px solid var(--c, var(--border)); font-size:11.5px; font-weight:700; line-height:1.5; color:var(--text);}
+      .ac-st::before{content:""; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background:var(--c, var(--border));}
+      .pj-log.sys .pj-log-text{color:var(--text-muted);}
+      .pj-log.sys .pj-log-text .ac-st{color:var(--text);}
+      .ac-foot{display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center; padding:4px 0 10px; font-size:12px; color:var(--text-muted);}
+
+      /* Open tasks (project-tasks.js): cards, not a table - it stands beside the page or fills a phone, never wider */
+      .pt-sp{flex:1;}
+      .pt-tk .pj-bar{gap:6px;}
+      .pt-h{margin-top:16px;} #tkList > .pt-h:first-child{margin-top:0;}
+      .pt-row{display:grid; grid-template-columns:30px 1fr auto; gap:0 6px; align-items:start; background:var(--surface); border:1px solid var(--border);
+        border-radius:10px; padding:10px 12px; margin-bottom:8px;}
+      .pt-row.needs{border-left:3px solid var(--err);}
+      .pt-row.pt-todo{position:relative; display:flex; padding-top:9px;}
+      .pt-todo .pt-t{flex:1;}
+      .pt-row .row-dots{margin:-2px -6px 0 0;}
+      .pt-c input{width:20px; height:20px; accent-color:var(--ok); margin:0; cursor:pointer;}
       .pt-tick{display:inline-flex; align-items:center; justify-content:center; min-width:30px; min-height:30px; margin:-5px 0 0 -5px; cursor:pointer;}
-      .pt-open{display:inline-flex; align-items:center; gap:7px; background:none; border:0; padding:0; color:var(--text); font:inherit;
-        font-weight:600; text-align:left; cursor:pointer; overflow-wrap:anywhere;}
+      .pt-t{min-width:0;}
+      .pt-open{display:block; width:100%; background:none; border:0; padding:0; color:var(--text); font:inherit; font-size:14px;
+        font-weight:650; text-align:left; cursor:pointer; overflow-wrap:anywhere;}
       .pt-open:hover{color:var(--acc);}
+      .pt-open:focus-visible{outline:2px solid var(--acc); outline-offset:2px; border-radius:4px;}
       .pt-row.done .pt-open{color:var(--text-muted); text-decoration:line-through;}
-      .pt-when{display:block;} .pt-when.warn{color:var(--err); font-weight:600;}
-      .pt-more td{background:var(--surface-2);}
-      .pt-more .mt-n{background:var(--surface); border:1px solid var(--border);}   /* the count on the panel's grey */
-      .pt-more .mt-desc{margin:0 0 10px; white-space:pre-wrap;}
+      .pt-line{margin-top:3px; font-size:12px; color:var(--text-muted); overflow-wrap:anywhere;}
+      .pt-pri{display:inline-block; padding:1px 8px; border-radius:9px; font-size:11px; font-weight:700; color:var(--pri-low); border:1px solid currentColor;}
+      .pt-pri.high, .pt-pri.medium{color:var(--pri-medium);} .pt-pri.urgent{color:var(--pri-urgent);}
+      .pt-who.warn{color:var(--err); font-weight:600;}
+      .pt-when, .pt-words{display:block;} .pt-when.warn{color:var(--err); font-weight:600;}
+      .pt-kept{display:block; margin-top:5px; font-size:12px; color:var(--text);} .pt-kept::before{content:"● "; color:var(--gold);}
+      .pt-note{margin:2px 0 12px;}
+      .pt-waits{display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding:9px 12px; border:1px solid var(--gold); border-radius:10px;
+        background:var(--surface); font-size:13px;}
+      .pt-waits span{flex:1 1 180px; overflow-wrap:anywhere;}
+      .pt-more{grid-column:1/-1; margin-top:9px; padding-top:9px; border-top:1px solid var(--border);}
+      .pt-more .mt-n{background:var(--surface-2); border:1px solid var(--border);}
+      .pt-more .mt-desc{margin:0 0 10px; white-space:pre-wrap; overflow-wrap:anywhere;}
       .pt-more .mt-h3{margin:4px 0 8px;}
-      .tk-notes{padding:4px 0 6px;}
+      .pt-facts{margin:0 0 10px;}
+      .tk-notes{padding:0 0 2px;}
       .tk-add{margin-top:10px;}
       .tk-add .tk-in{min-height:64px;}
-      @media (max-width:640px){
-        .pt-tbl thead{display:none;}
-        .pt-tbl tr.pt-row{display:grid; grid-template-columns:44px 1fr; gap:0 6px; padding:8px 4px; border-top:1px solid var(--border);}
-        .pt-tbl tr.pt-row td{border:0; padding:2px 4px;}
-        .pt-tbl tr.pt-row .pt-c{grid-row:1 / span 3;}
-        .pt-tbl .pt-cat:empty, .pt-tbl .pt-req{display:none;}
-        .pt-tbl .pt-cat, .pt-tbl .pt-who{font-size:12px; color:var(--text-muted);}
-        .pt-tbl tr.pt-more{display:block;} .pt-tbl tr.pt-more td{display:block; border:0; width:auto;}
-        .pt-tbl tr.pt-more td:first-child{display:none;}
-        /* a finger's targets (44 px), as on My Tasks */
-        .pt-c{width:auto;}
-        .pt-tick{min-width:44px; min-height:44px; margin:-10px 0 0 -4px;}
-        .pt-c input{width:24px; height:24px;}
-        .pt-open{display:flex; width:100%; min-height:44px;}
-        .pt-tk .pj-bar .pj-btn, .pt-tk .tk-add .pj-btn{min-height:44px;}
+      /* a finger's targets (44 px), as on My Tasks */
+      @media (pointer:coarse), (max-width:699.98px){
+        .pt-row{grid-template-columns:44px 1fr auto; padding:6px 8px;}
+        .pt-row.pt-todo{padding:10px 8px;}
+        .pt-tick{min-width:44px; min-height:44px; margin:0 0 0 -4px;}
+        .pt-mark{display:inline-flex; align-items:center; justify-content:center; width:36px; height:44px;}
+        .pt-c input{width:26px; height:26px;}
+        .pt-open{min-height:44px; padding:10px 0 0; font-size:15px;}
+        .pt-line, .pt-row .pj-sub{font-size:13px;}
+        .row-dots{width:44px; height:44px; font-size:20px;}
+        .pt-row .row-dots{margin:0 -6px 0 0;} .pt-todo .row-dots{margin:-10px -6px -10px 0;}
+        .pj-log{padding:8px 10px;} .ac-head{min-height:26px;} .ac-head .row-dots{margin:-9px -8px -9px auto;}
+        .pj-log-text{font-size:15px;} .ac-head .pj-log-user{font-size:13.5px;} .ac-head .pj-log-date{font-size:12.5px;}
+        .ac-box .pj-ta{font-size:16px;}
+        .ac-todo{min-height:44px;} .ac-todo input{width:24px; height:24px;}
+        /* the chips of a phone slide sideways in one row */
+        .ac-chips, .pt-tk .pj-bar{flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-left:-12px; margin-right:-12px; padding:0 12px;}
+        .ac-chips::-webkit-scrollbar, .pt-tk .pj-bar::-webkit-scrollbar{display:none;}
+        .ac-chips .pj-chip, .pt-tk .pj-bar > *{flex:0 0 auto; white-space:nowrap;}
+        .pt-tk .pj-bar .pt-sp{display:none;}
+        .pt-tk .pj-bar .pj-btn, .pt-tk .tk-add .pj-btn, .pt-waits .pj-btn{min-height:44px;}
         .pt-tk .pj-more{display:inline-flex; align-items:center; min-height:44px; font-size:14px;}
+        .ps-tab{min-height:44px;} .ps-b{width:44px; height:44px;} .pj-sidebtn{min-height:44px; border-radius:22px;}
+        .pj-name .pj-sub a{display:inline-flex; align-items:center; min-height:44px;}
+        .pj-dots{display:inline-flex; align-items:center; justify-content:center;}
       }
-      @media (max-width:700px){ .pj-switch input{width:150px;} .pj-title{font-size:17px;} }
+      @media (max-width:699.98px){ .pj-title{font-size:17px;} }
+      /* a phone's Activity: the box stands at the foot of the sheet, above the keyboard, and the lines run above it */
+      .ps[data-frame=sheet] #pane-activity.on{display:flex; flex-direction:column; min-height:calc(100% + 20px);}
+      .ps[data-frame=sheet] #pane-activity .ac-list{flex:1;}
+      .ps[data-frame=sheet] #pane-activity .ac-box{order:9; position:sticky; bottom:-20px; z-index:3; margin:8px -12px -20px; padding:8px 12px; background:var(--surface);
+        border-top:1px solid var(--border); box-shadow:0 -6px 16px rgba(0,0,0,.08);}
+      .ps[data-frame=sheet] #pane-activity .ac-box .pj-ta{min-height:44px; padding:10px 11px;}
+      @media (max-width:1100px){ .pj-switch input{width:190px;} }
+      /* a finger: every target 44 px, every box 16 px (an iPhone zooms the page into a box with anything smaller) */
+      @media (pointer:coarse), (max-width:699.98px){
+        .pj-btn, .pj-chip, button.pj-tag, a.pj-tag, .pj-search{min-height:44px;}
+        .pj a.pj-btn, .ps a.pj-btn, .pj-modal .pj-btn{display:inline-flex; align-items:center; justify-content:center;}
+        .pj a.pj-btn[hidden]{display:none;}
+        .pj input:not([type=checkbox]):not([type=radio]):not([type=file]), .pj select, .pj textarea, .ps input:not([type=checkbox]):not([type=radio]), .ps select, .ps textarea,
+        .pj-modal input:not([type=checkbox]):not([type=radio]), .pj-modal textarea{font-size:16px; min-height:44px;}
+        .pj-status select{min-height:42px;}
+        .pj-status{padding:0 12px;} .pj-status:not(:has(select)){padding:5px 12px;}
+        .pj-check{min-height:44px;} .pj-check input{width:22px; height:22px;}
+        .pj-more, .pj-crumb a{display:inline-flex; align-items:center; min-height:44px; min-width:44px;}
+        .pj-file{min-height:52px;} .pj-file .pj-dl{min-width:44px; min-height:44px;}
+        .pj-jrn-x{width:44px; height:44px; top:0; right:0;}
+        .pj-thumbbtn::after{content:""; position:absolute; inset:-9px;}   /* the finger's target is larger than the mark */
+        .pj-here{min-width:44px; min-height:44px; justify-content:center;}
+        /* a long press on a row opens its menu (rows.js): the phone does not mark the words under the finger as well */
+        .pj-log, .pt-row{-webkit-touch-callout:none; -webkit-user-select:none; user-select:none;}
+        .pj-log a, .pt-row a, .pt-row input, .pt-row textarea{-webkit-touch-callout:default; -webkit-user-select:auto; user-select:auto;}
+        /* the words of an opened card are there to be read, marked and copied */
+        .pt-row .pt-more, .pt-row .pt-more *{-webkit-touch-callout:default; -webkit-user-select:text; user-select:text;}
+      }
+      /* on paper: the page alone, over the whole sheet. (The estimates, the report and the time card have pages of their own.) */
+      @media print{
+        .ps, .ps-shade, .tb, .pj-sides, .pj-acts, .pj-switch, .pj-here, .pj-thumbbtn, .pj-moved, .pj-editing, .pj-page .dcr2-toasts, .topbar .top-actions, .topbar .dcr-nav, .topbar .dcr2-menu-btn{display:none !important;}
+        .ps-full, .ps-full body{overflow:visible !important;}
+        .pj-shell{display:block;}
+        .pj, .pj-roomy .pj{max-width:none; margin:0; padding:10px 0 0;}
+        .pj-page::before{display:none;}
+        .pj-page .topbar, .pj-tabline{position:static;}
+        .pj-tabs{overflow:visible; flex-wrap:wrap;}
+      }
     </style>
   </head>
-  <body>
+  <body class="pj-page">
     <div class="topbar" id="dcr2Topbar"></div>
 
+    <div class="pj-shell">
     <div class="pj">
+      <!-- drawn by js/pages/project-head.js -->
+      <div class="pj-headbox">
       <div class="pj-head">
         <div class="pj-thumbbox">
           <div class="pj-thumb" id="pjThumb">…</div>
@@ -262,22 +487,30 @@
           <button class="pj-thumbbtn del" id="pjThumbDel" type="button" hidden title="Take the picture off" aria-label="Take the project picture off">✕</button>
           <input type="file" id="pjThumbIn" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" hidden />
         </div>
-        <div style="flex:1;min-width:200px">
+        <div class="pj-name" id="pjName">
           <div class="pj-title" id="pjTitle">Loading…</div>
+          <div class="pj-line"><span class="pj-status" id="pjStatus"></span><span class="pj-snote" id="pjStatusNote" hidden></span></div>
           <div class="pj-sub" id="pjSub"></div>
+          <div class="pj-sub pj-client1" id="pjClient" hidden></div>
+          <div class="pj-tags" id="pjTags"></div>
         </div>
-        <span class="pj-status" id="pjStatus"></span>
-        <div class="pj-here" id="pjHere" hidden aria-label="Who else has this project open"></div>
+        <button class="pj-here" id="pjHere" type="button" hidden aria-haspopup="dialog"></button>
         <div class="pj-switch">
           <input id="pjJump" list="pjJumpList" placeholder="Jump to project…" autocomplete="off" aria-label="Jump to another project" />
           <datalist id="pjJumpList"></datalist>
         </div>
-        <a class="pj-btn" id="pjOldPortal" href="#" target="_blank" rel="noopener" hidden
-          title="This project came from the old portal: its old estimates, money and documents are there">Old portal ↗</a>
-        <span class="pj-plans" id="pjPlans" data-plans-style="button" hidden></span>
-        <a class="pj-btn" id="pjPm" href="pm.html" title="The progress chart: every stage, estimate item and quote of this project">📊 Progress chart</a>
-        <button class="pj-btn" id="pjSave" type="button" title="This page saves by itself — use this only to save right now">💾 Save now</button>
-        <button class="pj-btn" id="pjNew" type="button" hidden title="Create another project (the database gives its number)">＋ New project</button>
+        <div class="pj-acts">
+          <a class="pj-btn pj-go" id="pjCall" href="#" hidden>Call</a>
+          <a class="pj-btn pj-go" id="pjWay" href="#" target="_blank" rel="noopener" hidden>Directions</a>
+          <button class="pj-btn pj-go" id="pjPhoto" type="button" hidden>Add photo</button>
+          <a class="pj-btn" id="pjOldPortal" href="#" target="_blank" rel="noopener" hidden
+            title="This project came from the old portal: its old estimates, money and documents are there">Old portal ↗</a>
+          <span class="pj-plans" id="pjPlans" data-plans-style="button" hidden></span>
+          <a class="pj-btn" id="pjPm" href="pm.html" title="The progress chart: every stage, estimate item and quote of this project">📊 Progress chart</a>
+          <button class="pj-btn" id="pjAdd" type="button" hidden aria-haspopup="menu" aria-expanded="false" title="Photo, video, voice note, site note, journal entry, note, task">＋ Add</button>
+          <button class="pj-btn pj-dots" id="pjMore" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More for this project" title="More: copy, refresh, day report, picture, keys">⋯</button>
+        </div>
+      </div>
       </div>
       <div style="display:flex;gap:12px;align-items:center;min-height:18px;margin-bottom:6px">
         <span class="dcr-live" id="pjMsg"></span>
@@ -285,63 +518,22 @@
       </div>
       <div class="pj-editing" id="pjEditing" hidden role="status"></div>
 
-      <div class="pj-tabs" id="pjTabs" role="tablist">
-        <button class="pj-tab active" data-tab="overview" type="button" role="tab">Overview</button>
-        <button class="pj-tab" data-tab="estimate" type="button" role="tab">Estimate</button>
-        <button class="pj-tab" data-tab="takeoffs" type="button" role="tab">Takeoffs</button>
-        <button class="pj-tab" data-tab="log" type="button" role="tab">Log</button>
-        <button class="pj-tab" data-tab="journal" type="button" role="tab">Journal</button>
-        <button class="pj-tab" data-tab="mailing" type="button" role="tab">Mailing</button>
-        <button class="pj-tab" data-tab="files" type="button" role="tab">Files</button>
-        <button class="pj-tab" data-tab="tasks" type="button" role="tab">Tasks</button>
-        <button class="pj-tab" data-tab="expenses" type="button" role="tab" hidden>Expenses</button>
-        <button class="pj-tab" data-tab="payments" type="button" role="tab" hidden>Payments</button>
-      </div>
+      <!-- said once: the tabs' new names (project.js) -->
+      <div class="pj-moved" id="pjMoved" hidden role="note"><span></span> <button type="button" class="pj-btn pj-btn-sm">OK</button></div>
+      <!-- the project itself does not come: the page says so here and offers "Try again" (pages/patience.js) -->
+      <div id="pjWait"></div>
 
-      <div class="pj-pane active" id="pane-overview" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-estimate" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-takeoffs" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-log" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-journal" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-mailing" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-files" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-tasks" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-expenses" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-      <div class="pj-pane" id="pane-payments" role="tabpanel"><div class="pj-empty">Loading…</div></div>
-    </div>
-
-    <!-- voice note: record, live transcript where available, review, save to Site Notes -->
-    <div class="pj-overlay" id="recModal" role="dialog" aria-modal="true" aria-labelledby="recH">
-      <div class="pj-modal" style="max-width:460px">
-        <h3 id="recH">🎙 Voice note</h3>
-        <div style="text-align:center;margin:6px 0 12px">
-          <div id="recTimer" style="font-size:30px;font-weight:700;color:var(--text)">0:00</div>
-          <div class="pj-sub" id="recState">Ready to record</div>
-        </div>
-        <textarea id="recTranscript" class="pj-ta" rows="5" readonly placeholder="The transcript appears here while you talk."></textarea>
-        <div class="pj-sub" id="recHint" style="margin-top:5px"></div>
-        <label class="pj-check"><input type="checkbox" id="recSaveTx" checked> Save the transcript as a text file too</label>
-        <div class="pj-msg err" id="recMsg" role="alert"></div>
-        <div class="pj-modal-actions">
-          <button class="pj-btn" id="recCancel" type="button">Cancel</button>
-          <button class="pj-btn pj-btn-primary" id="recBtn" type="button">● Start recording</button>
-        </div>
+      <!-- the tabs, their panes, the sections and the phone's bar are drawn by project.js from map/project-tabs.js: only what
+           this person may see -->
+      <div class="pj-tabline">
+        <div class="pj-tabs" id="pjTabs" role="tablist" aria-label="Parts of this project"></div>
+        <div class="pj-sides" id="pjSides" role="group" aria-label="Beside the page"></div>
       </div>
+      <div id="pjPanes"><div class="pj-pane active" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview"><div class="pj-empty">Loading…</div></div></div>
     </div>
-
-    <!-- text note: saved as a .txt into Documents / Site Notes -->
-    <div class="pj-overlay" id="noteModal" role="dialog" aria-modal="true" aria-labelledby="noteH">
-      <div class="pj-modal">
-        <h3 id="noteH">📝 Site note</h3>
-        <div class="pj-f"><label for="noteTitle">Title (optional)</label><input id="noteTitle" /></div>
-        <div class="pj-f" style="margin-top:8px"><label for="noteBody">Note</label><textarea id="noteBody" rows="7"></textarea></div>
-        <div class="pj-msg err" id="noteMsg" role="alert"></div>
-        <div class="pj-modal-actions">
-          <button class="pj-btn" id="noteCancel" type="button">Cancel</button>
-          <button class="pj-btn pj-btn-primary" id="noteSave" type="button">⬆ Save to Site Notes</button>
-        </div>
-      </div>
+    <aside class="ps" id="pjSide" hidden></aside>
     </div>
+    <nav class="tb" id="pjBar" aria-label="Places" hidden></nav>
 
     <script type="module" src="js/pages/project.js"></script>
   </body>

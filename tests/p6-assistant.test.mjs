@@ -13,10 +13,18 @@ import { available, person, clientAs, loadFake } from "./pages-engine.mjs";
 import { useClient } from "../site/js/repo/_db.js";
 import * as repo from "../site/js/repo/assistant.js";
 import { assistantBadge, localStamp, refusalText, itemFields, companyOn, shownChat, lookingOf, twiceIds, openHref, tableCard, cellText, tapCard, updateKey,
-  lookLog, plainLine, plainWords, mailDraft, MAILTO_MAX, COMPANY } from "../site/js/map/assistant.js";
+  lookLog, plainLine, plainWords, mailDraft, MAILTO_MAX, COMPANY, keptLine, keptBlock, keptSame } from "../site/js/map/assistant.js";
 
 const skip = !available && "the demo database (tools/fake) is not here";
 const NOW = new Date("2026-10-21T17:30:00Z");        // 10:30 am in the company's zone
+
+/* checked against app.clean_line and app.clean_block of the real migration when they were written */
+test("typed words as the database keeps them, to look a change up by", () => {
+  assert.deepEqual([" Call the  yard ", "a\tb\r\nc\u00a0 d", "\u0007x", null].map(keptLine), ["Call the yard", "a b c d", "x", ""]);
+  assert.deepEqual(["green one ", "\n a \r\n\r\n\r\n\r\nb\tc\t\n\n", "a\u2028b\u0007", undefined].map(keptBlock), ["green one", "a\n\nb c", "a\nb", ""]);
+  assert.deepEqual([keptSame("text", "Call the yard", "Call the  yard "), keptSame("notes", "a\nb", "a \nb\n"), keptSame("notes", "a b", "a  b"), keptSame("remind", null, ""),
+    keptSame("remind", 30, "30"), keptSame("due", "", "2026-12-28")], [true, true, false, true, true, false]);
+});
 
 test("the home page's badge: answers not read yet (red), else what is due today (dim); nothing for an assistant that is off", () => {
   assert.deepEqual(assistantBadge({ linked: true, enabled: true, unread: 2, dueToday: 3 }), { text: "2 new", cls: "warn" });

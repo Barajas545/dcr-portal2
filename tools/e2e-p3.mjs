@@ -96,6 +96,15 @@ async function main() {
     "; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   const modalOk = (p) => p.eval("(() => { const b = document.getElementById('dcrMoYes'); if (b) b.click(); return !!b; })()");
 
+  /** What can't go any more stands in a box, to copy (pages/kept-words.js): its words; the box is closed. */
+  async function shownBox(p) {
+    await p.until("/was not sent/.test((document.querySelector('#dcrModalHost.open, #dcrModalHost .dcr-mo.open') || {}).innerText || '')", 8000);
+    const words = await p.eval("document.querySelector('#dcrModalHost textarea').value");
+    await p.eval("document.getElementById('dcrMoNo').click(); true");
+    await p.until("!document.querySelector('.dcr-mo.open')", 4000);
+    return words;
+  }
+
   /** A whole-page screenshot at the device's width (the map: the screen). */
   async function shoot(p, name, device, dark, full) {
     if (SHOTS === "none") return;
@@ -187,7 +196,7 @@ async function main() {
         // the project's Tasks tab, desk
         await open(p, "/project.html?id=" + SANDBOX + "&tab=tasks", "!!document.querySelector('#pane-tasks #tkBar') && document.querySelector('#pane-tasks #tkBar').children.length > 0");
         await sleep(400);
-        const tab = await p.eval("({ add: !!document.getElementById('tkAddBtn'), rows: document.querySelectorAll('#pane-tasks tr.pt-row').length, ticks: document.querySelectorAll('#pane-tasks [data-tk]').length })");
+        const tab = await p.eval("({ add: !!document.getElementById('tkAddBtn'), rows: document.querySelectorAll('#pane-tasks .pt-row:not(.pt-todo)').length, ticks: document.querySelectorAll('#pane-tasks [data-tk]').length })");
         check(role + ": the project's Tasks tab (" + tab.rows + " open); New task " + (CREATES[role] ? "offered" : "not offered") + (role === "viewer" ? "; no tick" : ""),
           tab.add === CREATES[role] && (role !== "viewer" || tab.ticks === 0), JSON.stringify(tab));
         await bothThemes(p, "project_tasks_" + role, "desktop");
@@ -252,11 +261,12 @@ async function main() {
       await click(f, "#mtSend");
       await f.until("/No signal/.test(document.getElementById('mtStatus').textContent)", 6000);
       const kept = await f.eval("JSON.parse(localStorage.getItem('dcr2:taskDraft:" + PEOPLE.field + ":" + shoot1 + "'))");
-      check("field: no signal — 'kept on this phone', the draft holds the words and the send's key", kept && kept.t === "Framing photos half done, the rest after lunch" && /^p2-/.test(kept.key || ""), JSON.stringify(kept));
+      check("field: no signal — kept on this phone as sent, with the send's key, and beside the box, which is free", kept && kept.t === "" && kept.sent.t === "Framing photos half done, the rest after lunch" && /^p2-/.test(kept.sent.id || "") &&
+        (await f.eval("document.getElementById('mtText').value === '' && /Framing photos half done/.test(document.getElementById('mtSent').innerText)")), JSON.stringify(kept));
       await shoot(f, "nosignal_field", "phone", false, false);
       await f.eval("DCR2Demo.setOffline(false); true");
       await sleep(600);
-      await f.eval("(async () => { const m = await import('/js/repo/tasks.js'); await m.addNote({ id: " + shoot1 + " }, 'Framing photos half done, the rest after lunch', " + JSON.stringify(kept.key) + "); return true; })()");
+      await f.eval("(async () => { const m = await import('/js/repo/tasks.js'); await m.addNote({ id: " + shoot1 + " }, 'Framing photos half done, the rest after lunch', " + JSON.stringify(kept.sent.id) + "); return true; })()");
       await click(f, "#mtSend");
       await f.until("/Saved/.test(document.getElementById('mtStatus').textContent)", 6000);
       const same = await db(f, "R.task_notes.filter(n => n.task_id === " + shoot1 + " && n.text === 'Framing photos half done, the rest after lunch').length");
@@ -281,8 +291,8 @@ async function main() {
       await setVal(f, "mtText", "South side measured too");
       await f.eval("DCR2Demo.engine.rpc({ uid: " + JSON.stringify(PEOPLE.manager) + " }, 'complete_task', { p_id: " + quiet + ", p_note: 'Finished from the office.' }); true");
       await f.until("/already complete/.test(document.getElementById('mtNotice').innerText)", 8000);
-      const n1 = await text(f, "#mtNotice");
-      check("live: finished elsewhere while open — closed, 'already complete', the words typed shown", /South side measured too/.test(n1) && !(await f.eval("document.getElementById('mtDetail').classList.contains('open')")), n1);
+      const n1 = await shownBox(f);
+      check("live: finished elsewhere while open — closed, 'already complete', the words typed shown to copy", /South side measured too/.test(n1) && !(await f.eval("document.getElementById('mtDetail').classList.contains('open')")), n1);
       await bothThemes(f, "finished_elsewhere_field", "phone");
       // no live event at all: the database refuses the update, the words come back
       const garage = TASK["Sheathing on the garage"];
@@ -291,8 +301,8 @@ async function main() {
       await setVal(f, "mtText", "Garage sheathing finished");
       await click(f, "#mtSend");
       await f.until("/already complete/.test(document.getElementById('mtNotice').innerText)", 8000);
-      const n2 = await text(f, "#mtNotice");
-      check("refused: a note on a task done meanwhile (23514 'already complete') — nothing added, the words shown back", /Garage sheathing finished/.test(n2) &&
+      const n2 = await shownBox(f);
+      check("refused: a note on a task done meanwhile (23514 'already complete') — nothing added, the words shown to copy", /Garage sheathing finished/.test(n2) &&
         (await db(f, "R.task_notes.filter(n => n.task_id === " + garage + " && /Garage sheathing finished/.test(n.text)).length")) === 0, n2);
       await shoot(f, "refused_field", "phone", false, false);
       // handed to someone else while open
@@ -337,15 +347,15 @@ async function main() {
         ob[0].subject === "New Request - Photos & Video -  - Photograph the hold-downs" && ob[0].body.includes("my-tasks.html?task=" + made.id), JSON.stringify(ob));
       check("lead: the push function's drain took the notice (push_sent_at)", !!(ob[0] && ob[0].push_sent_at), JSON.stringify(ob[0] && ob[0].push_sent_at));
       // the project's tab: tick, untick, a note
-      await open(l, "/project.html?id=" + SANDBOX + "&tab=tasks", "document.querySelectorAll('#pane-tasks tr.pt-row').length > 0");
+      await open(l, "/project.html?id=" + SANDBOX + "&tab=tasks", "document.querySelectorAll('#pane-tasks .pt-row:not(.pt-todo)').length > 0");
       const insp = TASK["Schedule the framing inspection"];
       await l.eval("document.querySelector('#pane-tasks [data-tk=\"" + insp + "\"]').click(); true");
-      await l.until("/Marked complete/.test(document.getElementById('tkMsg').textContent)", 6000);
+      await l.until("/^Done — .*Undo/.test((document.querySelector('#dcr2Toasts .dcr2-toast:last-child') || {}).textContent || '')", 6000);
       check("project tab: the tick completes it (complete_task)", (await db(l, "R.tasks.find(t => t.id === " + insp + ").status")) === "done");
       await l.eval("document.querySelector('#pane-tasks [data-tf=all]').click(); true");
       await l.until("!!document.querySelector('#pane-tasks [data-tk=\"" + insp + "\"]') && document.querySelector('#pane-tasks [data-tk=\"" + insp + "\"]').checked", 6000);
       await l.eval("document.querySelector('#pane-tasks [data-tk=\"" + insp + "\"]').click(); true");
-      await l.until("/Open again/.test(document.getElementById('tkMsg').textContent)", 6000);
+      await l.until("/is open again.*Undo/.test((document.querySelector('#dcr2Toasts .dcr2-toast:last-child') || {}).textContent || '')", 6000);
       check("project tab: unticking opens it again (a versioned PATCH)", (await db(l, "R.tasks.find(t => t.id === " + insp + ").status")) === "open");
       await l.eval("document.querySelector('#pane-tasks [data-open=\"" + insp + "\"]').click(); true");
       await l.until("!!document.querySelector('#pane-tasks [data-note]')", 4000);
@@ -392,7 +402,10 @@ async function main() {
       await click(m, "#tmD1Move");
       await m.until("document.getElementById('tmPinCtl').style.display === 'flex'", 4000);
       await sleep(800);
-      const at = await m.eval("(() => { const r = document.querySelector('.tm-pin[data-pin=\"" + SANDBOX + "\"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+      const at = await m.eval("(() => { const r = document.querySelector('.tm-pin[data-pin=\"" + SANDBOX + "\"]').getBoundingClientRect(); " +
+        // (another project's pin may lie over its middle: taken where it is on top, as a person would)
+        "for (const fy of [0.5, 0.25, 0.75, 0.12, 0.88]) for (const fx of [0.5, 0.25, 0.75, 0.12, 0.88]) { const x = r.left + r.width * fx, y = r.top + r.height * fy, n = document.elementFromPoint(x, y); " +
+        "if (n && n.closest('.tm-pin[data-pin=\"" + SANDBOX + "\"]')) return { x, y }; } return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
       await m.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
       await m.call("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
       for (let i = 1; i <= 8; i++) await m.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x + i * 12, y: at.y + i * 6, button: "left", buttons: 1 });
@@ -497,26 +510,26 @@ async function main() {
       const hold = TASK["Order hold-downs ($1,240 at the yard)"];
       const pid = await db(ad, "R.tasks.find(t => t.id === " + hold + ").project_id");
       const measure = "(() => { const d = document.querySelector('#pane-tasks .mt-desc'), h = document.querySelector('#pane-tasks .tk-notes .mt-h3'), n = h && h.querySelector('.mt-n');" +
-        " const td = document.querySelector('#pane-tasks tr.pt-more td:last-child'), tbl = document.querySelector('#pane-tasks table.pt-tbl'), cs = (x) => x ? getComputedStyle(x) : {};" +
+        " const td = document.querySelector('#pane-tasks .pt-more'), tbl = td && td.closest('.pt-row'), cs = (x) => x ? getComputedStyle(x) : {};" +
         " const lh = parseFloat(cs(d).lineHeight) || 20; const box = (x) => x ? (r => ({ w: Math.round(r.width), h: Math.round(r.height) }))(x.getBoundingClientRect()) : null;" +
         " return { ws: cs(d).whiteSpace, lines: d ? Math.round(d.getBoundingClientRect().height / lh) : 0, cut: d ? d.scrollWidth > d.clientWidth + 1 : true," +
-        " tt: cs(h).textTransform, pill: cs(n).backgroundColor, cell: cs(td).backgroundColor, tdw: td ? Math.round(td.getBoundingClientRect().width) : 0, tblw: tbl ? Math.round(tbl.getBoundingClientRect().width) : 0," +
+        " tt: cs(h).textTransform, pill: cs(n).backgroundColor, cell: cs(tbl).backgroundColor, tdw: td ? Math.round(td.getBoundingClientRect().width) : 0, tblw: tbl ? Math.round(tbl.getBoundingClientRect().width) : 0," +
         " open: box(document.querySelector('#pane-tasks .pt-open')), tick: box(document.querySelector('#pane-tasks .pt-tick')), send: box(document.querySelector('#pane-tasks [data-send]'))," +
         " more: box(document.querySelector('#pane-tasks .pj-more')), add: box(document.getElementById('tkAddBtn')), hscroll: document.documentElement.scrollWidth > document.documentElement.clientWidth }; })()";
       for (const [w, phone] of [[390, true], [1280, false]]) {
         await ad.size(w, phone ? 844 : 900, phone);
-        await open(ad, "/project.html?id=" + pid + "&tab=tasks", "document.querySelectorAll('#pane-tasks tr.pt-row').length > 0");
+        await open(ad, "/project.html?id=" + pid + "&tab=tasks", "document.querySelectorAll('#pane-tasks .pt-row:not(.pt-todo)').length > 0");
         await ad.eval("document.querySelector('#pane-tasks [data-open=\"" + hold + "\"]').click(); true");
         await ad.until("!!document.querySelector('#pane-tasks .mt-desc')", 4000);
         await sleep(300);
         const m = await ad.eval(measure);
-        check("review: project tab at " + w + " px — the description wraps (pre-wrap, " + m.lines + " lines, nothing cut), UPDATES uppercase, the count pill visible, the panel spans the table",
-          m.ws === "pre-wrap" && m.lines >= 2 && !m.cut && m.tt === "uppercase" && m.pill !== m.cell && m.tdw >= m.tblw - (phone ? 4 : 60) && !m.hscroll, JSON.stringify(m));
+        check("review: project tab at " + w + " px — the description wraps (pre-wrap, " + m.lines + " lines, nothing cut), UPDATES uppercase, the count pill visible, the panel spans the card",
+          m.ws === "pre-wrap" && m.lines >= 2 && !m.cut && m.tt === "uppercase" && m.pill !== m.cell && m.tdw >= m.tblw - 30 && !m.hscroll, JSON.stringify(m));
         if (phone) {
           const big = (b) => b && b.h >= 44;
           check("review: project tab on a 390 px phone — the task's title, the tick, Send update, Open in My Tasks and ＋ New task are 44 px tall at least",
             big(m.open) && big(m.tick) && m.tick.w >= 44 && big(m.send) && big(m.more) && big(m.add), JSON.stringify([m.open, m.tick, m.send, m.more, m.add]));
-          await ad.eval("document.querySelector('#pane-tasks tr.pt-more').scrollIntoView({ block: 'center' }); true");
+          await ad.eval("document.querySelector('#pane-tasks .pt-more').scrollIntoView({ block: 'center' }); true");
           await shoot(ad, "final_project_tab_imported_admin", "phone", false, false);
           await shoot(ad, "final_project_tab_imported_admin", "phone", true, false);
         } else {
@@ -527,14 +540,14 @@ async function main() {
       const shootT = TASK["Shoot the framing progress"];
       const spid = await db(ad, "R.tasks.find(t => t.id === " + shootT + ").project_id");
       await ad.size(390, 844, true);
-      await open(ad, "/project.html?id=" + spid + "&tab=tasks", "document.querySelectorAll('#pane-tasks tr.pt-row').length > 0");
+      await open(ad, "/project.html?id=" + spid + "&tab=tasks", "document.querySelectorAll('#pane-tasks .pt-row:not(.pt-todo)').length > 0");
       await ad.eval("document.querySelector('#pane-tasks [data-tf=all]').click(); true");
       await ad.until("!!document.querySelector('#pane-tasks [data-open=\"" + shootT + "\"]')", 4000);
       await ad.eval("document.querySelector('#pane-tasks [data-open=\"" + shootT + "\"]').click(); true");
       await ad.until("!!document.querySelector('#pane-tasks .mt-desc')", 4000);
       const sd = await ad.eval(measure);
       check("review: the shoot's brief on the project tab (phone) is all there (" + sd.lines + " lines)", sd.ws === "pre-wrap" && sd.lines >= 3 && !sd.cut, JSON.stringify(sd));
-      await ad.eval("document.querySelector('#pane-tasks tr.pt-more').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); true");
+      await ad.eval("document.querySelector('#pane-tasks .pt-more').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); true");
       await shoot(ad, "final_project_tab_shoot_desc_admin", "phone", false, false);
       await ad.size(1280, 900, false);
     }, ad);

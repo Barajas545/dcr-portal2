@@ -1022,7 +1022,9 @@ async function main() {
       await dk.until("document.querySelectorAll('#shList .sh-plan').length >= 3", 5000);
       check("By job: each plan with its job dates (Firm)", /Framing start .* · Firm/.test(await text(dk, "#shList")));
       // P6 (SE §1.4): each job's 48 px picture left of it (the neutral tile without one) and its address line under it
-      await dk.until("Array.from(document.querySelectorAll('#shList .sh-plan-hd img.sh-pic')).some((i) => i.complete && i.naturalWidth > 0)", 8000);
+      // (this job's own picture: they come one by one, and the one of A000T8 may be there first)
+      await dk.until("Array.from(document.querySelectorAll('#shList .sh-plan')).some((s) => { const i = s.querySelector('.sh-plan-hd img.sh-pic'); " +
+        "return /^A000T9 /.test(s.querySelector('.sh-plan-t b').textContent) && !!i && i.complete && i.naturalWidth > 0; })", 8000);
       const hd = await dk.eval("Array.from(document.querySelectorAll('#shList .sh-plan')).map((s) => { const p = s.querySelector('.sh-plan-hd .sh-pic'); const b = p.getBoundingClientRect(); " +
         "const a = s.querySelector('.sh-plan-addr'); return { job: s.querySelector('.sh-plan-t b').textContent, img: p.localName === 'img', w: Math.round(b.width), h: Math.round(b.height), " +
         "addr: a ? a.textContent : '' }; })");

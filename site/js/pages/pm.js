@@ -27,11 +27,12 @@
 import { boot, el, esc, toast, confirmBox, errorText, maskFor, qs, setQs, store, D } from "./shell.js";
 import * as pmRepo from "../repo/pm.js";
 import * as projectsRepo from "../repo/projects.js";
-import * as activityRepo from "../repo/activity.js";
 import * as filesRepo from "../repo/files.js";
+import { noteOnce } from "./kept-words.js";
 import * as C from "../pm-chart.js";
 import { seesPrices, seesMoney, canFlag, canFollowUp, canStatus, canNote, QUOTE_STATUS_LABELS, FLAG_LABELS, FLAG_NOTE_MAX, followUpMail } from "../map/pm.js";
 import { STATUS_ORDER, statusLabel } from "../map/status.js";
+import { shownProject } from "../map/projects.js";
 import { ymd } from "../map/pacific.js";
 import { fmtSize, SIGNED_DOC_S } from "../map/files.js";
 
@@ -87,7 +88,7 @@ function rederive() {
 async function renderPicker() {
   const root = el("pmRoot");
   root.innerHTML = '<div class="pm-empty">Loading projects…</div>';
-  const projects = await projectsRepo.loadProjects();
+  const projects = (await projectsRepo.loadProjects()).map(function (p) { return shownProject(p, state.mask); });      // (the search looks at these words too)
   let last = null;
   try { last = JSON.parse(store.get(lastKey(), "null") || "null"); } catch (e) { last = null; }
   const lastP = last ? projects.find(function (p) { return String(p.id) === String(last.id); }) : null;
@@ -272,7 +273,7 @@ function tasksPanel() {
   }
   return '<div class="pm-tk" id="pmTasksPanel"><button type="button" class="tk-hd" id="pmTkHd" aria-expanded="' + (open ? "true" : "false") + '">📋 Project tasks — ' +
     pend.length + " pending · " + (tasks.length - pend.length) + " done <span>" + (open ? "▾" : "▸") + "</span></button>" +
-    '<div style="padding:0 14px 6px"><a class="pm-sub" href="project.html?id=' + esc(state.pid) + '&amp;tab=tasks">Open the Tasks tab →</a></div>' + body + "</div>";
+    '<div style="padding:0 14px 6px"><a class="pm-sub" href="project.html?id=' + esc(state.pid) + '&amp;side=tasks">Open tasks of this project →</a></div>' + body + "</div>";
 }
 function taskRow(t) {
   return '<div class="tk-row' + (t.done ? " done" : "") + '"><span class="tk-ic">' + (t.done ? "✓" : t.urgent ? "⚑" : "◌") + "</span>" +
@@ -342,7 +343,7 @@ function render() {
     : "";
   const empty = !m.lanes.length
     ? '<div class="pm-empty">No estimate items yet — items are added to the estimates in DCR Desktop 2, and each becomes a track here.' +
-      ' <a href="project.html?id=' + esc(state.pid) + '&amp;tab=estimate">Open the Estimate tab</a></div>'
+      ' <a href="project.html?id=' + esc(state.pid) + '&amp;tab=estimates">Open the Estimates tab</a></div>'
     : "";
   const kinds = {};
   m.aNodes.concat(m.bNodes).forEach(function (d) { kinds[d.kind] = 1; });
@@ -488,6 +489,10 @@ function openPopover(anchor, n) {
 }
 
 /* ── item drawer ── */
+/** What stands in an item's note box and is not in the log yet, as long as the page is open: another item may be opened,
+    or the chart read again, while it is typed or sent. */
+const notes = {}, noteOut = new Set();             // noteOut: of these the ones on their way
+const noteKey = function (key) { return state.pid + ":" + key; };
 function laneOf(key) { return state.model ? state.model.lanes.find(function (l) { return l.key === key; }) || null : null; }
 const KIND_SECTION = { quote: "quotes", price: "fin", award: "quotes", cost: "costs", income: "costs" };
 
@@ -582,7 +587,7 @@ function renderDrawer() {
     return '<div class="pm-ln"' + (x.done ? ' style="opacity:.65"' : "") + "><span>" + (x.done ? "✓ " : x.urgent ? "⚑ " : "◌ ") + "<b>" + esc(x.title) + "</b>" +
       (x.assignee ? ' <span class="pm-sub">· ' + esc(x.assignee) + "</span>" : "") + (x.description ? '<div class="pm-sub">' + esc(x.description) + "</div>" : "") + "</span></div>";
   }).join("") : '<div class="pm-sub">No tasks for this item.</div>') +
-    '<div style="margin-top:6px"><a class="pm-sub" href="project.html?id=' + esc(state.pid) + '&amp;tab=tasks">Open the Tasks tab →</a></div>';
+    '<div style="margin-top:6px"><a class="pm-sub" href="project.html?id=' + esc(state.pid) + '&amp;side=tasks">Open tasks of this project →</a></div>';
 
   const docsSec = itemFiles.length ? itemFiles.map(function (f) {
     return '<div class="pm-file">' + (f.storage === "cloud" && f.path
@@ -603,16 +608,16 @@ function renderDrawer() {
       (f && f.state === "complete" ? '<button class="btn btn-ghost btn-sm" type="button" data-flag="clear">Un-mark complete</button>' : '<button class="btn btn-ghost btn-sm" type="button" data-flag="complete">✓ Mark item complete</button>') +
       "</div>" : "") +
     (canNote(state.me) ? '<div class="pm-h">Quick note (goes to the project log)</div><div class="pm-note-row">' +
-      '<input id="pmNote" maxlength="1000" placeholder="e.g. rebar inspection passed" aria-label="Quick note">' +
-      '<button class="btn btn-sm" type="button" id="pmNoteSave">Add</button></div>' : "") +
-    '<div class="pm-msg" id="pmNoteMsg" role="status"></div>';
+      '<input id="pmNote" maxlength="1000" placeholder="e.g. rebar inspection passed" aria-label="Quick note" value="' + esc(notes[noteKey(l.key)] || "") + '">' +
+      '<button class="btn btn-sm" type="button" id="pmNoteSave"' + (noteOut.has(noteKey(l.key)) ? " disabled" : "") + ">Add</button></div>" : "") +
+    '<div class="pm-msg" id="pmNoteMsg" role="status">' + (noteOut.has(noteKey(l.key)) ? "Saving…" : "") + "</div>";
 
   d.innerHTML =
     '<div class="dh" style="border-left:4px solid var(--gc' + (l.colorSlot || 0) + ')"><div style="flex:1;min-width:0">' +
       '<div class="pm-dt">' + esc(l.name) + "</div>" +
       '<div class="pm-sub">' + esc([l.estimateName, l.groupName].filter(Boolean).join(" · ")) +
         (l.assignees.length ? " · " + esc(l.assignees.map(function (a) { return a.name; }).join(", ")) : " · unassigned") + "</div>" +
-      '<a class="pm-sub" href="project.html?id=' + esc(state.pid) + '&amp;tab=estimate">See it in the Estimate tab →</a>' +
+      '<a class="pm-sub" href="project.html?id=' + esc(state.pid) + '&amp;tab=estimates">See it in the Estimates tab →</a>' +
     "</div>" +
     '<button class="btn btn-ghost btn-sm" type="button" id="pmCopyLink" title="Copy the link to this item" aria-label="Copy the link to this item">🔗</button>' +
     '<button class="btn btn-ghost btn-sm" type="button" id="pmDrawerX" aria-label="Close">✕</button></div>' +
@@ -681,23 +686,34 @@ function wireDrawer(l) {
   d.querySelectorAll("[data-flag]").forEach(function (b) {
     b.addEventListener("click", function () { flagAction(l, b.dataset.flag); });
   });
-  const save = el("pmNoteSave");
+  const save = el("pmNoteSave"), mine = noteKey(l.key);
+  if (save) el("pmNote").addEventListener("input", function () { notes[mine] = this.value; });
   if (save) save.addEventListener("click", async function () {
     const v = String(el("pmNote").value || "").trim();
-    if (!v) return;
+    if (!v || noteOut.has(mine)) return;
+    noteOut.add(mine);
     save.disabled = true;
+    // (by the time the answer comes the drawer may be drawn anew, or show another item: that one's box, button and line
+    // are not this note's)
+    const here = function () { return state.drawerKey !== null && noteKey(state.drawerKey) === mine; };
+    const over = function () { noteOut.delete(mine); const b = here() ? el("pmNoteSave") : null; if (b) b.disabled = false; };
+    const say = function (w, ok) { const m = here() ? el("pmNoteMsg") : null; if (m) { m.textContent = w; m.classList.toggle("ok", !!ok); } return !!m; };
+    say("Saving…");
     try {
       // the item's name as the project log keeps it: the database's scrub rule for every role (map/pm.js logName) -
       // never an amount typed into the name, never this person's display mask stored for everyone (P5 check 5)
       const it = (state.payload.items || []).find(function (x) { return x.key === l.key; });
-      await activityRepo.addNote(state.pid, "[" + ((it && it.logName) || "item") + "] " + v);
-      el("pmNote").value = "";
-      const m = el("pmNoteMsg");
-      if (m) { m.textContent = "✓ Added to the project log"; m.classList.add("ok"); }
+      await noteOnce(state.me, state.pid, "[" + ((it && it.logName) || "item") + "] " + v, { say: say });
+      over();
+      if (String(notes[mine] || "").trim() === v) delete notes[mine];
+      const box = here() ? el("pmNote") : null;
+      if (box && box.value.trim() === v) box.value = "";
+      if (!say("✓ Added to the project log", true)) toast("Your note on “" + l.name + "” is in the project log.", "ok");
     } catch (e) {
-      const m = el("pmNoteMsg");
-      if (m) { m.textContent = errorText(e); m.classList.remove("ok"); }
-    } finally { save.disabled = false; }
+      over();
+      const why = e.maybe ? "No answer came: it may have been saved. “Add” looks first, and adds it only if it is not there." : e.not ? e.message : errorText(e);
+      if (!say(why)) toast("Your note on “" + l.name + "”: " + why + " It is still in its box there.", "error");
+    }
   });
 }
 

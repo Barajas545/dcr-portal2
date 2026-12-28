@@ -17,6 +17,8 @@ import * as projectsRepo from "../repo/projects.js";
 import * as estRepo from "../repo/estimates.js";
 import { estimateSheetHtml } from "./est-render.js";
 import { pickForPrint, counts, moneyShown, wordsFor } from "../map/estimates.js";
+import { shownProject } from "../map/projects.js";
+import { shownWords } from "../map/shown-words.js";
 import { companyToday, companyInfo } from "../common2.js";
 
 const state = { project: null, all: [], which: "all", prices: false };   // prices: what the database decided
@@ -34,7 +36,8 @@ function render() {
     return;
   }
   const show = moneyShown(state.prices && !el("rpNoPrices").checked, list);
-  const out = estimateSheetHtml(state.project, list, {
+  // (a copy without prices: the project's own words are shown as every other word on it, map/shown-words.js)
+  const out = estimateSheetHtml(shownProject(state.project, shownWords("project", show)), list, {
     show, detailed: !el("rpSimple").checked, notes: el("rpNotes").checked, company: co(), date: companyToday(),
   });
   el("rpSheet").innerHTML = out.html;
@@ -64,7 +67,7 @@ async function init() {
   el("rpPrint").addEventListener("click", function () { window.print(); });
   const pid = qs("id");
   if (!pid || !/^\d{1,18}$/.test(pid)) { el("rpSheet").innerHTML = '<div class="rp-loading">No project selected.</div>'; return; }
-  el("rpBack").href = "project.html?id=" + encodeURIComponent(pid) + "&tab=estimate";
+  el("rpBack").href = "project.html?id=" + encodeURIComponent(pid) + "&tab=estimates";
   const want = qs("est");
   state.which = want && /^\d{1,18}$/.test(want) ? want : "all";
   // the switches a person without prices never sees: their copy is the worksite copy, full stop

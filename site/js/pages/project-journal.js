@@ -21,7 +21,9 @@
    still on its way can be taken off (✕) before it uploads.
 
    Amounts (Q28, on screen only): for people without the prices switch an entry or a caption with an
-   amount is shown masked and never put into an editable field (✎ is refused for it).
+   amount is shown masked and never put into an editable field (✎ is refused for it). An entry that was
+   opened while this person still saw prices, or a colleague's words this device took in, closes when the
+   journal is drawn (closePriced); what this person types themselves stays in the form as typed.
 
    The list: entries newest first, each with its photos (signed URLs, up to an hour), captions,
    facts, author; Edit / Delete for the author or a lead, manager, admin. */
@@ -34,11 +36,14 @@ import { SIGNED_GALLERY_S, SIGNED_DOC_S } from "../map/files.js";
 import { can } from "./shell.js";
 import * as uploads from "./uploads.js";
 import * as J from "./journal-sync.js";
+import { failHtml, readWell, makeReads, readAnew } from "./patience.js";
+import { showWords } from "./kept-words.js";
 
 const st = {
   host: null, ctx: null, rows: [], pending: [], pushTimer: null, retryTimer: null,
-  urls: {}, seq: 0, reloadTimer: null, progress: {}, wired: false, painted: false,
+  urls: {}, reloadTimer: null, progress: {}, wired: false, painted: false,
 };
+const reads = makeReads();
 
 const INPUTS = { date: "jrDate", cat: "jrCat", wx: "jrWx", crew: "jrCrew", hrs: "jrHrs", title: "jrTitle", body: "jrBody", follow: "jrFollow" };
 const FIELD_WORDS = { date: "date", cat: "kind of entry", wx: "weather", crew: "people on site", hrs: "hours worked",
@@ -47,14 +52,14 @@ const FIELD_WORDS = { date: "date", cat: "kind of entry", wx: "weather", crew: "
 function who(ctx) { return ctx.me ? String(ctx.me.id) : "anon"; }
 function readDraft(ctx) { return J.read(who(ctx), ctx.pid); }
 function writeDraft(ctx, d) { J.write(who(ctx), ctx.pid, d); }
-function hasAmount(ctx, t) { return !!t && ctx.mask(String(t)) !== String(t); }
+function hasAmount(ctx, t) { return !!t && ctx.words("journal")(String(t)) !== String(t); }
 
 function canEditEntry(ctx, e) {
   return can(ctx.me, "all_journal") || (can(ctx.me, "journal") && ctx.me && String(e.createdBy) === String(ctx.me.id));
 }
 /** May this person open the entry in the form? Not when it holds an amount hidden from them. */
 function editable(ctx, e) {
-  return canEditEntry(ctx, e) && (ctx.prices || (!hasAmount(ctx, e.title) && !hasAmount(ctx, e.journalEntry)));
+  return canEditEntry(ctx, e) && (ctx.prices || ![e.title, e.journalEntry, e.journalWeather].some(function (t) { return hasAmount(ctx, t); }));
 }
 function canCaption(ctx, m) {
   return can(ctx.me, "all_files") || (can(ctx.me, "files") && ctx.me && String(m.createdBy) === String(ctx.me.id));
@@ -77,7 +82,7 @@ function mediaHtml(ctx, e) {
         (m.video ? '<span class="pj-jrn-play">▶</span>' : "") + "</div>" +
       (editCap
         ? '<input class="pj-jrn-cap" data-cap="' + esc(m.fileId) + '" placeholder="Describe this photo…" value="' + esc(m.desc) + '" aria-label="Caption">'
-        : (m.desc ? "<figcaption>" + esc(ctx.mask(m.desc)) + "</figcaption>" : "")) +
+        : (m.desc ? "<figcaption>" + esc(ctx.words("journal")(m.desc)) + "</figcaption>" : "")) +
       "</figure>";
   }).join("") + "</div>";
 }
@@ -91,15 +96,15 @@ function entryHtml(ctx, e) {
     '<div class="pj-jrn-top"><b>' + esc(fmtDay(e.journalDate)) + "</b>" +
       '<span class="pj-tag on">' + esc(e.journalCategory) + "</span>" +
       (e.journalFollowUp ? '<span class="pj-tag pj-jrn-flag">⚑ Follow up</span>' : "") +
-      '<span class="pj-sub pj-jrn-who">' + esc(e.journalAuthor || "") + "</span>" +
+      '<span class="pj-sub pj-jrn-who">' + esc(e.journalAuthor || (e.createdBy ? "Someone" : "")) + "</span>" +
       (mine ? (open
         ? '<button class="pj-btn pj-btn-sm" type="button" data-jrn-edit="' + esc(e.id) + '" title="Edit this entry" aria-label="Edit this entry">✎</button>'
         : '<button class="pj-btn pj-btn-sm" type="button" disabled title="This entry has an amount hidden for you: it is changed in DCR Desktop 2 by someone who sees prices" aria-label="Edit this entry (not available)">✎</button>') +
         '<button class="pj-btn pj-btn-sm" type="button" data-jrn-del="' + esc(e.id) + '" title="Delete this entry" aria-label="Delete this entry">🗑</button>' : "") +
     "</div>" +
-    (e.title ? '<div class="pj-jrn-h">' + esc(ctx.mask(e.title)) + "</div>" : "") +
-    (e.journalEntry ? '<div class="pj-jrn-body">' + esc(ctx.mask(e.journalEntry)) + "</div>" : "") +
-    (facts.length ? '<div class="pj-sub pj-jrn-meta">' + facts.map(esc).join(" · ") + "</div>" : "") +
+    (e.title ? '<div class="pj-jrn-h">' + esc(ctx.words("journal")(e.title)) + "</div>" : "") +
+    (e.journalEntry ? '<div class="pj-jrn-body">' + esc(ctx.words("journal")(e.journalEntry)) + "</div>" : "") +
+    (facts.length ? '<div class="pj-sub pj-jrn-meta">' + facts.map(ctx.words("journal")).map(esc).join(" · ") + "</div>" : "") +
     mediaHtml(ctx, e) + "</div>";
 }
 
@@ -185,7 +190,8 @@ function carriedOf(d) {
 function formDraft(ctx) {
   let d = readDraft(ctx) || {};
   if (d.captionsOnly) d = { carried: carriedOf(d) };
-  return Object.assign(d, formFields(), document.getElementById("jrForm") ? { media: pendingMedia() } : {});
+  // pr: was it typed by somebody who sees prices? Read when it is drawn again (closePriced)
+  return Object.assign(d, formFields(), document.getElementById("jrForm") ? { media: pendingMedia() } : {}, { pr: !!ctx.prices });
 }
 
 function status(kind) {
@@ -301,9 +307,10 @@ function paintClash(ctx, d) {
   const c = (d && d.conflicts) || {};
   box.innerHTML = Object.keys(c).map(function (f) {
     const mine = c[f];
+    // their own words, as typed (docs/PORTAL-PARITY.md §5.4)
     const shown = typeof mine === "boolean" ? (mine ? "ticked" : "not ticked") : String(mine == null ? "" : mine);
     return '<div class="pj-clash">' + ctx.esc("Someone else changed the " + (FIELD_WORDS[f] || f) +
-      " of this entry while you were writing — theirs is shown. Yours was “" + (ctx.prices ? shown : ctx.mask(shown)) + "”.") +
+      " of this entry while you were writing — theirs is shown. Yours was “" + shown + "”.") +
       ' <button type="button" class="pj-btn pj-btn-sm" data-mine="' + ctx.esc(f) + '">Use mine</button></div>';
   }).join("");
 }
@@ -471,6 +478,7 @@ function afterClose(ctx, still) {
   ctx.setEditing(false);
   // the form is drawn again even with the focus in it (the Finish button): the old text must go,
   // or the next key would start a second entry with it
+  reads.past();
   load(ctx, true).then(function () {
     if (!still) { msg("ok", "✓ Entry saved"); return; }
     msg("", still + (still === 1 ? " file is" : " files are") + (navigator.onLine === false
@@ -521,13 +529,37 @@ async function delEntry(id) {
     const was = d && String(d.id) === String(id);
     if (was) { writeDraft(ctx, { carried: carriedOf(d) }); st.pending = []; }
     ctx.toast("Journal entry deleted", "ok");
+    reads.past();
     load(ctx, was);
   } catch (err) { ctx.toast(ctx.errorText(err), "error"); }
+}
+
+/** A person without prices never has an amount of the database in the form or on this device. The kept draft of an entry
+    may hold one (journal-sync.js holdsAmounts, which also closes those of other projects). The form closes and the entry stands in the
+    list, masked; what was not saved is shown once, without amounts, to copy. */
+function closePriced(ctx) {
+  if (ctx.prices || !ctx.canJournal) return;
+  const d = readDraft(ctx);
+  if (!J.holdsAmounts(d)) return;
+  const left = J.changes(d), hide = d.pr === false ? String : ctx.words("journal");       // (own words: as typed)
+  const words = Object.keys(left).map(function (c) {
+    const f = J.FIELD[c], v = left[c];
+    return (FIELD_WORDS[f] || f) + ": " + (typeof v === "boolean" ? (v ? "yes" : "no") : v === null || v === "" ? "nothing" : hide(String(v)));
+  });
+  if (d.localKey && !d.bound) uploads.bindEntry(d.localKey, d.id).catch(function () { /* the queue keeps them */ });
+  writeDraft(ctx, { carried: carriedOf(d) });
+  st.pending = [];
+  ctx.setEditing(false);
+  if (words.length) {
+    showWords({ title: "This was not saved", message: "This journal entry holds an amount, and your account does not show prices: it can't be changed here. " +
+      "Copy what you typed if you still need it: it is not kept on this device any more.", words: [{ what: "Journal entry", text: words.join("\n") }] });
+  } else ctx.toast("The journal entry you had open holds an amount hidden for you — it is in the list below.", "info");
 }
 
 /* ── paint + load ───────────────────────────────────────────────────── */
 function paint(ctx) {
   const host = st.host;
+  closePriced(ctx);
   let draft = readDraft(ctx) || {};
   if (draft.captionsOnly) draft = {};                      // a new, empty form (the captions stay kept)
   if (!st.pending.length && Array.isArray(draft.media)) {
@@ -610,10 +642,12 @@ async function applyCaptions(ctx) {
 
 /** Read the journal and draw it. force: draw the form again even while someone has focus in it. */
 async function load(ctx, force) {
-  const my = ++st.seq;
+  const my = reads.next();
   try {
     const rows = await journalRepo.list(ctx.pid);
-    if (my !== st.seq) return;
+    if (reads.late(my)) return;
+    reads.drew(my);
+    readWell(st.host);
     st.rows = rows;
     await applyCaptions(ctx);
     const form = st.host.querySelector("#jrForm");
@@ -630,12 +664,12 @@ async function load(ctx, force) {
       if (J.needsSync(d) || (cur && Number(cur.version) > Number(d.version || 0))) push(cur ? { current: cur } : undefined);
     }
   } catch (e) {
-    if (my !== st.seq) return;
+    if (!reads.last(my)) return;
     if (st.painted && document.getElementById("jrList")) { staleNote(ctx, e); return; }
     // nothing on screen yet: the form from this device's draft anyway, so writing goes on offline
     paint(ctx);
     const list = document.getElementById("jrList");
-    if (list) list.innerHTML = '<div class="pj-empty">' + ctx.esc(ctx.errorText(e)) + "</div>";
+    if (list) list.innerHTML = failHtml(ctx, e);
     if (ctx.canJournal && J.needsSync(readDraft(ctx))) push();
   }
 }
@@ -716,9 +750,19 @@ export function render(ctx, host) {
   return load(ctx);
 }
 
+/** Reads the tab again ("Try again"); never over somebody's typing. */
+export function read(ctx) { return load(ctx); }
+
+/** An entry's words that are not saved yet, to copy when the project is gone. */
+export function typed(ctx) {
+  const d = readDraft(ctx);
+  if (!d || d.captionsOnly || (d.id && !J.needsSync(d))) return [];
+  return [{ what: "Journal entry", text: [d.title, d.body].filter(Boolean).join("\n") }];
+}
+
 /** A change arrived (live): read again, once per burst; never under someone's typing. */
 export function reload(ctx) {
   if (!st.host) return;
   clearTimeout(st.reloadTimer);
-  st.reloadTimer = setTimeout(function () { load(ctx); }, 400);
+  st.reloadTimer = setTimeout(function () { readAnew(st.host, !st.painted, function () { return load(ctx); }); }, 400);
 }

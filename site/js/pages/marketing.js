@@ -17,6 +17,7 @@ import * as repo from "../repo/marketing.js";
 import {
   readsMarketing, writesMarketing, seesPrice, FILTERS, FLAGS, groups, totals, projectLabel, resolveProject, fmtMoney, GENERAL,
 } from "../map/marketing.js";
+import { shownProject } from "../map/projects.js";
 import { ymd, fmtDay } from "../map/pacific.js";
 import { fill, valueOf } from "../map/masked-form.js";
 
@@ -208,9 +209,10 @@ async function load(quiet) {
   try {
     const d = await repo.loadMarketing({ prices: state.prices });
     state.tasks = d.tasks;
-    state.projects = (d.projects || []).slice().sort(function (a, b) { return String(b.internalIDNumber || "").localeCompare(String(a.internalIDNumber || ""), "en", { numeric: true }); });
+    const shown = (d.projects || []).map(function (p) { return shownProject(p, state.mask); });
+    state.projects = shown.slice().sort(function (a, b) { return String(b.internalIDNumber || "").localeCompare(String(a.internalIDNumber || ""), "en", { numeric: true }); });
     state.byId = {};
-    (d.projects || []).forEach(function (p) { state.byId[String(p.id)] = p; });
+    shown.forEach(function (p) { state.byId[String(p.id)] = p; });
     render();
   } catch (e) {
     if (quiet === true && state.tasks.length) return;

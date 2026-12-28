@@ -1,7 +1,7 @@
 /* The printable project Expense Report (port of the old report-expenses.html / .js — itself the web port of
    ProjectExpenseAnalisisPrint; BLUEPRINT 3.3.11 "Printed expense report", MODULES §6).
 
-   Prints the same view the project's Expenses tab shows: the tab's Print link carries its filter on the query
+   Prints the same view the project's Money tab shows under Costs: the tab's Print link carries its filter on the query
    string (group, range, from, to, q, sort, dir, plus the already resolved pa / pb window, so a relative period
    cannot shift on the way here), and ALL of the filter semantics live in js/expense-filter.js — never
    re-implemented here, or the sheet would stop matching the screen. Opened without those keys (a bookmark) it
@@ -11,10 +11,11 @@
    subcontractors + labour, equipment and other in their own column and not in Cost, billed-out money not on
    this sheet. Financials only: anyone else is told so and nothing is read. */
 
-import { boot, el, esc, errorText, qs, seesPrices, D } from "./shell.js";
+import { boot, el, esc, errorText, qs, seesPrices, maskFor, D } from "./shell.js";
 import * as EF from "../expense-filter.js";
 import * as repo from "../repo/ledger.js";
 import { getProject } from "../repo/projects.js";
+import { shownProject } from "../map/projects.js";
 import { seesLedger } from "../map/ledger.js";
 import { ymd, fmtDay } from "../map/pacific.js";
 
@@ -81,13 +82,13 @@ async function init() {
   F = EF.fromQuery(new URLSearchParams(location.search)) || EF.defaults();
   const today = ymd(new Date());
   // Back is set before the read: the empty, no-match and error paths all lead back to the same view
-  el("rpBack").href = EF.hrefWith("project.html", { id: pid, tab: "expenses" }, F, false, today);
+  el("rpBack").href = EF.hrefWith("project.html", { id: pid, tab: "money", part: "costs" }, F, false, today);
   if (!seesLedger(me)) {
     el("rpSheet").innerHTML = '<div class="rp-loading">This report shows money: it needs the financials switch. Nothing was read.</div>';
     return;
   }
   try {
-    // the line's words as the Expenses tab shows them (its group filter is the line's label)
+    // the line's words as the Costs show them (its group filter is the line's label)
     const [p, all] = await Promise.all([getProject(pid), repo.projectExpenses(pid, { prices: seesPrices(me) })]);
     if (!all.length) { el("rpSheet").innerHTML = '<div class="rp-loading">This project has no expense records.</div>'; return; }
     const rows = EF.sort(EF.filter(all, F, today), F);
@@ -96,7 +97,7 @@ async function init() {
         esc(EF.label(F, today)) + "</div></div>";
       return;
     }
-    render(p, rows, all.length, today);
+    render(shownProject(p, maskFor(me)), rows, all.length, today);
   } catch (e) {
     el("rpSheet").innerHTML = '<div class="rp-loading">' + esc(errorText(e) || "Could not load the expenses.") + "</div>";
   }

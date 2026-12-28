@@ -9,7 +9,8 @@ import { available, freshEngine, person, clientAs } from "./pages-engine.mjs";
 import { useClient } from "../site/js/repo/_db.js";
 import * as edit from "../site/js/repo/estimate-edit.js";
 import { estimateCardsHtml, estimateSheetHtml } from "../site/js/pages/est-render.js";
-import { itemFormHtml, estimateFormHtml, groupFormHtml, newGroupFormHtml, conflictHtml, sheetHtml, liveLineHtml, nameRows, NAME_ROWS } from "../site/js/pages/est-sheet.js";
+import { itemFormHtml, estimateFormHtml, groupFormHtml, newGroupFormHtml, liveLineHtml, nameRows, NAME_ROWS } from "../site/js/pages/est-sheet.js";
+import { conflictHtml, sheetHtml } from "../site/js/pages/sheet.js";
 import * as M from "../site/js/map/estimate-edit.js";
 import { moneyShown } from "../site/js/map/estimates.js";
 
@@ -207,7 +208,7 @@ test("the Estimate tab: the editor is a lazy import (never in a crew phone's off
   const phone = css.split("@media (max-width:640px)").slice(-1)[0];
   assert.match(phone, /\.es-sheet\{padding:0; align-items:stretch;\}/);
   assert.match(phone, /\.es-sheet-card\{max-width:none; max-height:none; min-height:100%;[^}]*overflow:visible;\}/, "the whole screen; the footer can stick");
-  assert.match(css, /\.es-sheet\{position:fixed; inset:0;/);
+  assert.match(css, /\.es-sheet\{position:fixed; inset:var\(--dcr-assist-h,0px\) 0 var\(--dcr-kb,0px\);/, "the whole screen: under Guided Assist, above the keyboard");
   assert.match(css, /\.es-sheet-ft\{position:sticky; bottom:0;/, "Save stays in view");
   assert.match(css, /\.es-f2\{display:grid; grid-template-columns:1fr 1fr; gap:8px;\}/);
   assert.match(css, /\.es-sheet \.es-act\{min-height:44px;\}/);

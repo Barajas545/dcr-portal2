@@ -81,13 +81,13 @@ async function main() {
     await p.dark(false);
   }
   const noScroll = (p) => p.eval("document.documentElement.scrollWidth <= innerWidth + 1");
-  const editorReady = "!!document.querySelector('#pane-estimate.active.es-editor .es-card') && !!document.getElementById('esNewEst')";
-  const readOnlyReady = "!!document.querySelector('#pane-estimate.active .es-card') && /view only/.test((document.querySelector('#pane-estimate .es-count') || {}).innerText || '')";
+  const editorReady = "!!document.querySelector('#pane-estimates.active.es-editor .es-card') && !!document.getElementById('esNewEst')";
+  const readOnlyReady = "!!document.querySelector('#pane-estimates.active .es-card') && /view only/.test((document.querySelector('#pane-estimates .es-count') || {}).innerText || '')";
   const sheetOpen = "!!document.querySelector('#esSheet:not([hidden]) .es-sheet-card')";
   // closed, and the write and its read finished (the tab is not busy)
-  const sheetClosed = "!!document.getElementById('esSheet') && document.getElementById('esSheet').hidden && document.getElementById('pane-estimate').getAttribute('aria-busy') !== 'true'";
+  const sheetClosed = "!!document.getElementById('esSheet') && document.getElementById('esSheet').hidden && document.getElementById('pane-estimates').getAttribute('aria-busy') !== 'true'";
   const click = (p, sel) => p.eval("(() => { const n = document.querySelector(" + J(sel) + "); if (!n) throw new Error('no ' + " + J(sel) + "); n.click(); return true; })()");
-  const openItem = (p, words) => p.eval("(() => { const r = Array.from(document.querySelectorAll('#pane-estimate tr[data-act=item]')).find(t => t.innerText.indexOf(" + J(words) + ") !== -1); " +
+  const openItem = (p, words) => p.eval("(() => { const r = Array.from(document.querySelectorAll('#pane-estimates tr[data-act=item]')).find(t => t.innerText.indexOf(" + J(words) + ") !== -1); " +
     "if (!r) throw new Error('no item ' + " + J(words) + "); r.click(); return true; })()");
   const type = (p, sel, value) => p.eval("(() => { const n = document.querySelector(" + J(sel) + "); if (!n) throw new Error('no ' + " + J(sel) + "); n.value = " + J(value) +
     "; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
@@ -110,7 +110,7 @@ async function main() {
     await attempt("estimator (no prices), phone: the editor, not one amount", async () => {
       await m.goto(base + "/project.html?id=" + PID + "&tab=estimate", 300);
       await m.until(editorReady, 15000);
-      const st = await m.eval("(() => { const p = document.getElementById('pane-estimate'); return { money: " + DOLLARS + ".test(p.innerHTML), " +
+      const st = await m.eval("(() => { const p = document.getElementById('pane-estimates'); return { money: " + DOLLARS + ".test(p.innerHTML), " +
         "count: p.querySelector('.es-count').innerText, edits: p.querySelectorAll('[data-act=est]').length, addMain: !!p.querySelector('[data-act=add][data-est=\"1\"]'), " +
         "scrubbed: /\\[amount\\]/.test(p.innerText), groups: Array.from(p.querySelector('.es-card').querySelectorAll('.pj-grp td')).map(t => t.innerText.trim()) }; })()");
       check("estimator, phone: the editor's controls, quantities only, no amount in the page", !st.money && /quantities only/.test(st.count) && st.edits === 4 && st.scrubbed, J(st));
@@ -138,7 +138,7 @@ async function main() {
       await type(m, "#ef_labor_days", "4");
       await click(m, "#esSave");
       await m.until(sheetClosed, 8000);
-      await m.until("document.getElementById('pane-estimate').innerText.indexOf('2 guys × 4 days') !== -1", 8000);
+      await m.until("document.getElementById('pane-estimates').innerText.indexOf('2 guys × 4 days') !== -1", 8000);
       check("estimator, phone: saved, and the card says 2 guys × 4 days", true);
     }, m);
     await attempt("estimator, phone: words that quote an amount are refused before anything is sent; leaving asks Save changes? first", async () => {
@@ -195,7 +195,7 @@ async function main() {
       await m.until("document.getElementById('dcrModalHost') && document.getElementById('dcrModalHost').classList.contains('open')", 4000);
       await m.eval("(() => { const i = document.getElementById('dcrMoF0'); i.value = 'Web blocking at the stairs'; return true; })()");
       await modalYes(m);
-      await m.until("document.getElementById('pane-estimate').innerText.indexOf('CO #3 — Web blocking at the stairs') !== -1", 8000);
+      await m.until("document.getElementById('pane-estimates').innerText.indexOf('CO #3 — Web blocking at the stairs') !== -1", 8000);
       check("estimator, phone: the new change order got the next number (CO #3)", true);
       const eid = await m.eval("DCR2Demo.engine.rows.estimates.find(e => e.name === 'Web blocking at the stairs').id");
       const card = "document.querySelector('.es-card[data-est=\"" + eid + "\"]')";
@@ -224,7 +224,7 @@ async function main() {
       await shoot(m, "item_name_two_lines_estimator", "phone", false);
       await click(m, "#esSave");
       await m.until(sheetClosed, 8000);
-      await m.until("document.getElementById('pane-estimate').innerText.indexOf('Blocking at the stair stringers') !== -1", 8000);
+      await m.until("document.getElementById('pane-estimates').innerText.indexOf('Blocking at the stair stringers') !== -1", 8000);
       const row = await m.eval("(() => { const i = DCR2Demo.engine.rows.estimate_items.find(x => /^Blocking at the stair stringers/.test(x.name)); const p = DCR2Demo.engine.rows.estimate_item_prices.find(x => x.item_id === i.id); return [i.group_name, i.name, i.item_type, p.labor_rate]; })()");
       check("estimator, phone: the item in the new group, its two lines kept, a labor item, the project's rate on its price row",
         J(row) === J(["Stairs", "Blocking at the stair stringers\nboth sides, 16\" o.c.", "labor", 90]), J(row));
@@ -241,7 +241,7 @@ async function main() {
       await type(m, "#ef_group_name", "Stair blocking");
       await click(m, "#esSheet [data-act=rename]");
       await m.until(sheetClosed, 8000);
-      await m.until("Array.from(document.querySelectorAll('#pane-estimate .pj-grp td')).some(t => t.innerText.trim() === 'Stair blocking')", 8000);
+      await m.until("Array.from(document.querySelectorAll('#pane-estimates .pj-grp td')).some(t => t.innerText.trim() === 'Stair blocking')", 8000);
       check("estimator, phone: the group renamed", true);
       // a second group, left empty, deleted from its sheet
       await click(m, "[data-act=addgrp][data-est=\"" + eid + "\"]");
@@ -322,7 +322,7 @@ async function main() {
       await m.until("(() => { const i = DCR2Demo.engine.rows.estimate_items.find(x => x.name === 'Rail posts' && !x.deleted_at); return i.group_name !== 'Beta'; })()", 8000);
       const g3 = await groupOf("Rail posts");
       check("estimator, phone: Move to group - into Stair blocking, the group picked (its old gid is Zeta's now)", g3 === "Stair blocking", g3);
-      await m.until(sheetOpen + " && document.getElementById('pane-estimate').getAttribute('aria-busy') !== 'true'", 8000);
+      await m.until(sheetOpen + " && document.getElementById('pane-estimates').getAttribute('aria-busy') !== 'true'", 8000);
       await click(m, ".es-x");
       await m.until(sheetClosed, 4000);
     }, m);
@@ -375,7 +375,7 @@ async function main() {
     await attempt("estimator with prices: the price boxes and the live total; Approved offered", async () => {
       await q.goto(base + "/project.html?id=" + PID + "&tab=estimate", 300);
       await q.until(editorReady, 15000);
-      check("estimator with prices: the money on the cards", await q.eval(DOLLARS + ".test(document.getElementById('pane-estimate').innerText)"));
+      check("estimator with prices: the money on the cards", await q.eval(DOLLARS + ".test(document.getElementById('pane-estimates').innerText)"));
       await openItem(q, "Deck framing 12x16");
       await q.until(sheetOpen, 5000);
       const boxes = await q.eval("['labor_rate','labor_unit_price','labor_markup_pct','material_unit_price','material_markup_pct','notes'].every(k => !!document.querySelector('#esItemForm [name=' + k + ']'))");
@@ -414,7 +414,7 @@ async function main() {
       await attempt(key + ": the read-only tab", async () => {
         await r.goto(base + "/project.html?id=" + PID + "&tab=estimate", 300);
         await r.until(readOnlyReady, 15000);
-        const st = await r.eval("(() => { const p = document.getElementById('pane-estimate'); return { acts: p.querySelectorAll('[data-act]').length, add: !!document.getElementById('esNewEst'), " +
+        const st = await r.eval("(() => { const p = document.getElementById('pane-estimates'); return { acts: p.querySelectorAll('[data-act]').length, add: !!document.getElementById('esNewEst'), " +
           "editor: p.classList.contains('es-editor'), money: " + DOLLARS + ".test(p.innerHTML) }; })()");
         check(key + ": view only - no edit control, the editor never loaded", st.acts === 0 && !st.add && !st.editor && !st.money, J(st));
         const loaded = await r.eval("performance.getEntriesByType('resource').some(e => /project-estimate-edit\\.js|estimate-edit\\.js|est-sheet\\.js/.test(e.name))");

@@ -1,6 +1,7 @@
 /* The web estimate editor's sheets (owner 2026-10-24: Q12 reversed; pages/project-estimate-edit.js mounts them): the
-   item, the estimate and the group, and the conflict panel. Pure string builders — no DOM, no network
-   (tests/p7-est-edit-pages.test.mjs draws them for each kind of person).
+   item, the estimate and the group. Pure string builders — no DOM, no network (tests/p7-est-edit-pages.test.mjs draws
+   them for each kind of person). The sheet they stand in, its Save row and the conflict panel are every form's now
+   (pages/sheet.js, PORTAL-PARITY §4.0).
 
    The rules they draw (DCR Desktop 2's item editor and Estimates tab; migration 20261028000100):
    * a person without prices gets NO price box at all (never a disabled one: there is no amount to show), no notes and
@@ -156,7 +157,7 @@ export function itemFormHtml(item, opts) {
         '</select><button type="button" class="es-act" data-act="toEst"' + attr("disabled", approved) + ">Move</button></div>" : "") +
       "</div>";
   }
-  return h + '<div class="es-err" id="esSheetErr" role="alert"></div></form>';
+  return h + "</form>";
 }
 
 /** The estimate sheet: name, description, the terms (prices only), the status; archive / restore, duplicate (prices
@@ -186,7 +187,7 @@ export function estimateFormHtml(est, opts) {
     (prices ? '<button type="button" class="es-act" data-act="duplicate">Duplicate</button>' : "") +
     '<button type="button" class="es-act es-danger" data-act="delete"' + attr("disabled", approved) + attr("title", approved ? "Approved: someone who sees prices deletes it." : null) + ">Delete</button>" +
     "</div></div>";
-  return h + '<div class="es-err" id="esSheetErr" role="alert"></div></form>';
+  return h + "</form>";
 }
 
 export const DELETE_GROUP_HINT = "Move or delete its items first.";
@@ -218,7 +219,7 @@ export function groupFormHtml(group, opts) {
     (g.name ? '<button type="button" class="es-act es-danger" data-act="gdelete"' + attr("disabled", !!noDelete) + attr("title", noDelete) + ">Delete group</button>" : "") +
     "</div></div>";
   if (locked || orderLocked) h += '<p class="es-sheet-sub">🔒 A group here quotes an amount: someone who sees prices renames, reorders or deletes those groups.</p>';
-  return h + '<div class="es-err" id="esSheetErr" role="alert"></div></form>';
+  return h + "</form>";
 }
 
 /** The New group sheet (owner 2026-10-27): a name only - the group starts empty, its items are added with ＋ Item. */
@@ -226,29 +227,7 @@ export function newGroupFormHtml(est) {
   const e = est || {};
   return '<form class="es-form" id="esNewGrpForm" autocomplete="off" novalidate>' +
     '<p class="es-sheet-sub">' + esc(e.label || "") + ": the group starts empty; add its items with ＋ Item.</p>" +
-    box("group_name", "", { label: "Group name", max: 200 }) + '<div class="es-err" id="esSheetErr" role="alert"></div></form>';
-}
-
-/** The conflict panel: one line per field both changed; [Keep theirs] [Use mine]. lines: [{label, theirs, mine}]. */
-export function conflictHtml(lines, who) {
-  const name = who || "Someone else";
-  return '<div class="es-clash" id="esClash" role="alert"><p><b>' + esc(name) + " saved this first.</b> Pick what stays:</p><ul>" +
-    (lines || []).map(function (l) {
-      return "<li>" + esc(name) + " changed " + esc(l.label) + ": theirs <b>" + esc(l.theirs) + "</b> · yours <b>" + esc(l.mine) + "</b></li>";
-    }).join("") + '</ul><div class="es-row"><button type="button" class="es-act" data-act="keepTheirs">Keep theirs</button>' +
-    '<button type="button" class="es-act es-primary" data-act="useMine">Use mine</button></div></div>';
-}
-
-/** A sheet: its title, its body, its footer (Save / Cancel). */
-export function sheetHtml(title, body, opts) {
-  const o = opts || {};
-  return '<div class="es-sheet-bg" data-act="close"></div><div class="es-sheet-card" role="dialog" aria-modal="true" aria-labelledby="esSheetTitle">' +
-    '<div class="es-sheet-hd"><h3 id="esSheetTitle">' + esc(title) + '</h3><button type="button" class="es-x" data-act="close" aria-label="Close">✕</button></div>' +
-    '<div class="es-notice" id="esSheetNotice" hidden></div><div class="es-sheet-bd">' + body + "</div>" +
-    '<div class="es-sheet-ft">' + (o.danger ? '<button type="button" class="es-act es-danger" data-act="' + esc(o.danger.act) + '"' +
-      attr("disabled", !!o.danger.disabled) + attr("title", o.danger.title || null) + ">" + esc(o.danger.text) + "</button>" : "") +
-    '<span class="es-sp"></span><button type="button" class="es-act" data-act="close">' + esc(o.cancel || "Cancel") + "</button>" +
-    (o.save === false ? "" : '<button type="button" class="es-act es-primary" data-act="save" id="esSave">' + esc(o.save || "Save") + "</button>") + "</div></div>";
+    box("group_name", "", { label: "Group name", max: 200 }) + "</form>";
 }
 
 export { multiline };

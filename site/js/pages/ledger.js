@@ -153,7 +153,7 @@ function row(r) {
     (state.can.tag ? '<td class="ctr"><input type="checkbox" data-pick="' + esc(r.id) + '"' + (state.picked[r.id] ? " checked" : "") +
       ' aria-label="Pick this row"></td>' : "") +
     '<td class="dt">' + esc(day(r.date) || "no date") + "</td>" +
-    '<td class="proj"><a href="project.html?id=' + encodeURIComponent(r.projectId) + '&amp;tab=expenses">' + esc(r.projectLabel) + "</a></td>" +
+    '<td class="proj"><a href="project.html?id=' + encodeURIComponent(r.projectId) + '&amp;tab=money&amp;part=costs">' + esc(r.projectLabel) + "</a></td>" +
     '<td class="desc">' + esc(r.description || r.vendor || r.kindLabel) + kind +
       (r.vendor && r.description ? '<span class="vd">' + esc(r.vendor) + "</span>" : "") + basis +
       (r.group ? '<span class="vd">Line: ' + esc(r.group) + "</span>" : "") + "</td>" +
@@ -203,7 +203,7 @@ function cant() {
     "Employee spend, except where a row is <b>confirmed</b>. A name the database read from a labour row's words is a lead and says <b>inferred</b>.",
     "Labour cost from hours. No employee pay rate is stored, so hours stay hours.",
     "Card spend, until rows are tagged. Set “Paid with” on a row and this screen starts answering it.",
-    "Vendor bills. They are on The Books and on each project's Payments tab — this ledger is the job cost rows.",
+    "Vendor bills. They are on The Books and on each project's Money tab — this ledger is the job cost rows.",
     "Equipment and other rows are listed and totalled on their own; Cost is materials, subcontractors and labour.",
     "Sales tax, mileage and depreciation — none of it is recorded.",
     "Anything from QuickBooks. Nothing here talks to Intuit; The Books is where the hand-off lives.",

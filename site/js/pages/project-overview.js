@@ -35,7 +35,7 @@ function visibleFields(ctx) {
   return PROJECT_FIELDS.filter(function (f) { return !f.price || pricesShown(ctx); });
 }
 
-function hasAmount(ctx, text) { return !!text && ctx.mask(text) !== text; }
+function hasAmount(ctx, text) { return !!text && ctx.words("project")(text) !== text; }
 
 function isMasked(ctx, f, v) {
   return !ctx.prices && (f.type === "text" || f.type === "area") && hasAmount(ctx, v);
@@ -44,7 +44,7 @@ function isMasked(ctx, f, v) {
 /** DCR2.live's mask hook: the masked text of a field this person may not see, else null. */
 export function maskedText(ctx, key, value) {
   const f = fieldDef(key);
-  return f && isMasked(ctx, f, value) ? ctx.mask(value) : null;
+  return f && isMasked(ctx, f, value) ? ctx.words("project")(value) : null;
 }
 
 /** The project as the saver holds it: {id, version, <old key>: form value …} (row fields only). */
@@ -57,12 +57,14 @@ function priceRecord(p) {
   return { id: p.id, version: p.prices ? p.prices.version : undefined, projectLaborRate: fieldValue(p, "projectLaborRate") };
 }
 
+let tagWords = [];                     // the tags' own words, by the place of their buttons
+const tagOf = function (b) { return tagWords[Number(b.getAttribute("data-at"))] || ""; };
 function inputHtml(ctx, f) {
   const esc = ctx.esc;
   const v = fieldValue(ctx.project, f.key);
   const masked = isMasked(ctx, f, v);
   const dis = !ctx.canWrite || masked ? " disabled" : "";
-  const shown = masked ? ctx.mask(v) : v;
+  const shown = masked ? ctx.words("project")(v) : v;
   // the labor rate is its own record (project_prices): bound separately (data-pkey -> data-key);
   // a masked field is bound too: DCR2.live's mask hook keeps it read-only while it has an amount
   const keyAttr = (f.price ? ' data-pkey="' + f.key + '"' : ' data-key="' + f.key + '"') + (masked ? ' data-masked="' + f.key + '"' : "");
@@ -75,10 +77,13 @@ function inputHtml(ctx, f) {
   if (f.type === "tags") {
     const on = parseTags(v);
     const extra = on.filter(function (t) { return KNOWN_TAGS.indexOf(t) === -1; });
-    const chips = KNOWN_TAGS.concat(extra).map(function (t) {
+    tagWords = KNOWN_TAGS.concat(extra);
+    const chips = tagWords.map(function (t, i) {
       const isOn = on.some(function (x) { return x.toLowerCase() === t.toLowerCase(); });
-      return '<button type="button" class="pj-tag' + (isOn ? " on" : "") + (ctx.canWrite ? "" : " disabled") +
-        '" data-tag="' + esc(t) + '" aria-pressed="' + (isOn ? "true" : "false") + '"' + (ctx.canWrite ? "" : " disabled") + ">" + esc(t) + "</button>";
+      // a tag that holds an amount this person may not see: shown without it, and not taken off by them
+      const hidden = ctx.words("project")(t), may = ctx.canWrite && hidden === t;
+      return '<button type="button" class="pj-tag' + (isOn ? " on" : "") + (may ? "" : " disabled") + '" data-at="' + i +
+        '" data-tag="' + esc(hidden) + '" aria-pressed="' + (isOn ? "true" : "false") + '"' + (may ? "" : " disabled") + ">" + esc(hidden) + "</button>";
     }).join("");
     return '<div class="pj-f full"><label>' + esc(f.label) + '</label><div class="pj-tagwrap" id="pjTagWrap">' + chips + "</div>" + clash + "</div>";
   }
@@ -92,7 +97,7 @@ function inputHtml(ctx, f) {
 
 function linksHtml(ctx) {
   const p = ctx.project, esc = ctx.esc;
-  const where = [p.projectAddress, p.projectCity, p.projectState].filter(Boolean).join(", ");
+  const where = ctx.words("project")([p.projectAddress, p.projectCity, p.projectState].filter(Boolean).join(", "));
   const old = oldPortalUrl(p);
   return [
     p.projectPlansURL && /^https?:\/\//i.test(p.projectPlansURL)
@@ -118,7 +123,7 @@ export function render(ctx, host) {
         '</h3><div class="pj-grid">' + list.map(function (f) { return inputHtml(ctx, f); }).join("") + "</div></div>";
     }).join("") +
     '<div class="pj-sub">' + ctx.esc(ctx.project.internalIDNumber) + " · created " + ctx.esc(String(ctx.project.projectDate || "").slice(0, 10)) +
-      (ctx.project.folderName ? " · folder on the office PCs: " + ctx.esc(ctx.project.folderName) : "") + "</div>";
+      (ctx.project.folderName ? " · folder on the office PCs: " + ctx.esc(ctx.words("project")(ctx.project.folderName)) : "") + "</div>";
 
   host.querySelectorAll("textarea").forEach(function (ta) { grow(ta); ta.addEventListener("input", function () { grow(ta); }); });
   if (!ctx.canWrite) return;
@@ -179,7 +184,7 @@ export function render(ctx, host) {
     if (!b || b.disabled) return;
     b.classList.toggle("on");
     b.setAttribute("aria-pressed", b.classList.contains("on") ? "true" : "false");
-    const on = Array.prototype.map.call(tw.querySelectorAll(".pj-tag.on"), function (x) { return x.getAttribute("data-tag"); });
+    const on = Array.prototype.map.call(tw.querySelectorAll(".pj-tag.on"), tagOf);
     hideClash("checkTagNames");
     rowRec.set("checkTagNames", on, { now: true });       // a chip is complete the moment it is clicked
   });
@@ -201,10 +206,10 @@ async function showClash(ctx, c) {
     const box = pane && pane.querySelector('[data-clash="' + key + '"]');
     if (!box) return;
     const mineV = c.mine ? c.mine[key] : "";
-    const mine = Array.isArray(mineV) ? mineV.join(", ") : String(mineV == null ? "" : mineV);
+    // (what somebody typed themselves is shown as typed; the list of tags holds the project's other ones too)
+    const mine = Array.isArray(mineV) ? ctx.words("project")(mineV.join(", ")) : String(mineV == null ? "" : mineV);
     box.hidden = false;
-    box.innerHTML = ctx.esc(who + " changed " + (f ? f.label.toLowerCase() : "this") + " while you were typing — theirs is shown. Yours was “" +
-      (ctx.prices ? mine : ctx.mask(mine)) + "”.") + ' <button type="button" class="pj-btn pj-btn-sm" data-mine="1">Use mine</button>';
+    box.innerHTML = ctx.esc(who + " changed " + (f ? f.label.toLowerCase() : "this") + " while you were typing — theirs is shown. Yours was “" + mine + "”.") + ' <button type="button" class="pj-btn pj-btn-sm" data-mine="1">Use mine</button>';
     box.querySelector("[data-mine]").addEventListener("click", function () {
       box.hidden = true;
       const rec = f && f.price ? priceRec : rowRec;
@@ -219,7 +224,7 @@ function paintTags(key, value) {
   if (key !== "checkTagNames" || !pane) return;
   const on = parseTags(value || []).map(function (t) { return t.toLowerCase(); });
   pane.querySelectorAll("#pjTagWrap .pj-tag").forEach(function (b) {
-    const isOn = on.indexOf(b.getAttribute("data-tag").toLowerCase()) !== -1;
+    const isOn = on.indexOf(tagOf(b).toLowerCase()) !== -1;
     b.classList.toggle("on", isOn);
     b.setAttribute("aria-pressed", isOn ? "true" : "false");
   });
@@ -239,7 +244,7 @@ export function adopt(ctx, p) {
       if (f.type === "tags") { paintTags(f.key, fieldValue(p, f.key)); return; }
       const inp = pane.querySelector('[data-key="' + f.key + '"],[data-masked="' + f.key + '"]');
       const v = fieldValue(p, f.key);
-      if (inp) inp.value = isMasked(ctx, f, v) ? ctx.mask(v) : (v == null ? "" : v);
+      if (inp) inp.value = isMasked(ctx, f, v) ? ctx.words("project")(v) : (v == null ? "" : v);
     });
   }
   if (priceRec && p.prices) priceRec.baseline(priceRecord(p));
@@ -250,5 +255,11 @@ export function flush() {
   if (rowRec) all.push(rowRec.flush());
   if (priceRec) all.push(priceRec.flush());
   return Promise.all(all);
+}
+/** What stands in a field and is not saved, to copy when the project is gone (never the labor rate: an amount). */
+export function typed(ctx) {
+  const pend = (rowRec && rowRec.pend) || {};
+  return visibleFields(ctx).filter(function (f) { return !f.price && f.type !== "tags" && f.key in pend; })
+    .map(function (f) { return { what: f.label, text: String(pend[f.key] === null || pend[f.key] === undefined ? "" : pend[f.key]) }; });
 }
 export function busy() { return !!((rowRec && rowRec.busy()) || (priceRec && priceRec.busy())); }

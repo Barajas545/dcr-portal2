@@ -23,6 +23,7 @@ import { makeDom, scan, EVIL } from "./console/console-page-dom.mjs";
 import { available, freshEngine, person, clientAs } from "./pages-engine.mjs";
 import { useClient } from "../site/js/repo/_db.js";
 import { clearPeople } from "../site/js/repo/people.js";
+import { ymd, addDays } from "../site/js/map/pacific.js";
 
 const skip = !available && "the demo database (tools/fake) is not here";
 const read = (rel) => readFileSync(new URL("../site/" + rel, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -62,6 +63,15 @@ async function as(e, key) {
     can_see_prices: p.role === "admin" || !!row.can_see_prices, can_approve_payments: !!row.can_approve_payments }, asked };
 }
 function sheet() { return document.getElementById("bhSheet"); }
+/** Today as the pages have it: the office's day (Pacific), not the computer's and not London's. */
+const officeDay = () => ymd(new Date());
+/** The demo's payments lie days and weeks back: in the first days of January this year has none. One check to a
+    subcontractor is dated today, so "this year" has its row on every day the tests run. */
+function paidToday(e) {
+  const p = e.rows.payments.find((x) => x.method === "check" && (e.rows.bills.find((b) => b.id === x.bill_id) || {}).kind === "Subcontractor");
+  assert.ok(p, "the demo has a check to a subcontractor");
+  p.paid_date = officeDay();
+}
 
 /* ── the pages' own rules, read from the source ── */
 
@@ -117,6 +127,7 @@ test("S17: every innerHTML of the new pages is built from escaped words (h) or t
 
 test("Vendors as the accountant: the database's sums, the facts and colours, the 1099 worksheet with the year's threshold; a typed threshold is sent for that view only", { skip }, async () => {
   const e = await freshEngine();
+  paidToday(e);
   const { me } = await as(e, "accountant");
   vpage._test.state.me = me;
   await vpage._test.load();
@@ -125,7 +136,7 @@ test("Vendors as the accountant: the database's sums, the facts and colours, the
   assert.ok(body.querySelectorAll(".vd-row").length >= 10, "a line per vendor");
   assert.ok(AMOUNT.test(body.textContent), "amounts with the prices switch");
   assert.ok(body.querySelector(".vd-f.expired") && body.querySelector(".vd-f.soon") && body.querySelector(".vd-f.missing"), "red, gold and a missing W-9");
-  const y = new Date().getFullYear();
+  const y = Number(officeDay().slice(0, 4));
   const words = body.querySelector("#vd1099Words").textContent;
   assert.match(words, new RegExp("\\$" + (y <= 2025 ? "600" : "2,000") + " is the default for " + y + " — confirm it with the CPA\\."));
   assert.match(words, /never saved/);
@@ -215,11 +226,13 @@ test("the vendor details: saved through the sheet (an upsert at the version show
 
 test("Reports as the accountant: each report reads the database's own function or log and shows a table; names of markup are text (the CSVs: p8-reports-map)", { skip }, async () => {
   const e = await freshEngine();
+  paidToday(e);
   const { me, asked } = await as(e, "accountant");
   const S = rpage._test.state;
   S.me = me;
-  const today = new Date().toISOString().slice(0, 10);
-  S.today = today; S.asOf = today; S.from = today.slice(0, 4) + "-01-01"; S.to = today; S.year = Number(today.slice(0, 4)); S.threshold = null;
+  const today = officeDay();
+  S.today = today; S.asOf = today; S.from = addDays(today, -60); S.to = today; S.year = Number(today.slice(0, 4)); S.threshold = null;
+  // the last sixty days: the demo's requests and money changes are in them on every day of the year
   for (const [id, fn] of [["aging", "rpc:books_ap_aging"], ["vendors", "rpc:books_vendor_balances"], ["1099", "rpc:books_1099"], ["months", "rpc:books_payments_by_month"],
     ["approvals", "money_messages"], ["history", "money_events"]]) {
     S.report = id; S.rows = null; S.error = "";
@@ -255,7 +268,7 @@ test("Reports: a period picked is read at once - the rows, their sentence, the p
   const { me } = await as(e, "accountant");
   const S = rpage._test.state;
   S.me = me;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = officeDay();
   const ly = rmap.periodOf("lastyear", today), p30 = rmap.periodOf("30", today);
   S.today = today; S.asOf = today; S.preset = "lastyear"; S.from = ly.from; S.to = ly.to; S.year = null; S.threshold = null; S.group = ""; S.q = "";
   if (!document.getElementById("rpPrintHead")) { const ph = document.createElement("div"); ph.id = "rpPrintHead"; document.body.appendChild(ph); }
@@ -345,8 +358,8 @@ test("release B part 2a on its own (no reports' functions in the database yet): 
   assert.match(body.querySelector("#vd1099").textContent, /come with the next database update/);
   const S = rpage._test.state;
   S.me = me;
-  const today = new Date().toISOString().slice(0, 10);
-  S.today = today; S.asOf = today; S.from = today.slice(0, 4) + "-01-01"; S.to = today; S.year = Number(today.slice(0, 4)); S.threshold = null; S.group = ""; S.q = "";
+  const today = officeDay();
+  S.today = today; S.asOf = today; S.from = addDays(today, -60); S.to = today; S.year = Number(today.slice(0, 4)); S.threshold = null; S.group = ""; S.q = "";
   for (const id of ["aging", "vendors", "1099", "months"]) {
     S.report = id; S.rows = null; S.shown = null; S.error = "";
     rpage._test.render();
@@ -415,6 +428,7 @@ test("The Books: the QuickBooks ref typed beside \"Mark entered\" survives the p
 
 test("Vendors: the 1099 worksheet's CSV is off while another year is read, and is named for the year its rows were read for; only the latest Show is drawn", { skip }, async () => {
   const e = await freshEngine();
+  paidToday(e);
   const { me } = await as(e, "accountant");
   const S = vpage._test.state;
   Object.assign(S, { me, year: null, threshold: null, w: null, wYear: null, wBusy: false, wError: "" });

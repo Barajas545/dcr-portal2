@@ -252,6 +252,7 @@ export function toNote(n, opts) {
   if (!who && trim(n.author_name || n.author)) who = oldAuthor(n.author_name || n.author);
   return {
     id: n.id,
+    by: n.on_behalf_of || n.created_by || null,
     at: n.created_at || null,
     day: dayOf(n.created_at),
     text: mask(text(n.text)),
@@ -292,8 +293,8 @@ export function toTask(row, opts) {
     title: mask(trim(r.title)) || "(untitled task)",
     rawTitle: trim(r.title),
     description: mask(plain(r.description)),
-    category: trim(r.category),
-    subCategory: trim(pick(r, ["sub_category", "subcategory"])),
+    category: mask(trim(r.category)),
+    subCategory: mask(trim(pick(r, ["sub_category", "subcategory"]))),
     priority: priorityOf(r.priority),
     priorityLabel: PRIORITY_LABELS[priorityOf(r.priority)],
     priKey: priKey(r.priority),
@@ -311,7 +312,9 @@ export function toTask(row, opts) {
     status: status,
     done: status === "done",
     completedAt: r.completed_at || null,
+    completedBy: r.completed_by || null,
     projectId: num(r.project_id),
+    itemId: num(r.estimate_item_id),
     projectNumber: trim(pick(r, ["project_number"]) !== undefined ? r.project_number : pj.number),
     projectName: trim(pick(r, ["project_name"]) !== undefined ? r.project_name : pj.name),
     address: trim(pick(r, ["project_address", "address"]) !== undefined ? pick(r, ["project_address", "address"]) : pj.address).replace(/[\r\n]+/g, ", "),
@@ -396,17 +399,6 @@ export function dueText(t, today) {
   return "Due " + day + (t.dueTime ? " · " + timeText(t.dueTime) : "");
 }
 
-/** What should stay in the box once an update is saved: only the words that were sent leave; what
-    was typed after them while sending stays as the next draft; a change to the sent words keeps
-    the whole box, so the person can see it and decide. */
-export function leftAfterSend(now, sent) {
-  const cur = text(now).replace(/^\s+/, "");
-  if (cur.indexOf(sent) !== 0) return text(now);
-  const rest = cur.slice(sent.length);
-  if (rest && !/^[\s.,;:!?]/.test(rest)) return text(now);
-  return rest.replace(/^\s*[.,;]?\s*/, "");
-}
-
 /** A quick phrase added after what is there, never in place of it. */
 export function withPhrase(cur, p) {
   const c = text(cur).replace(/\s+$/, "");
@@ -428,6 +420,16 @@ export function photoFirst(rest) {
     return c || rest(a, b);
   };
 }
+
+/** The order of a project's Open tasks: the due day (none last), then the urgency, then the older one first (DCR
+    Desktop 2 dcrdesk/ui/pages/project/open_tasks.py). */
+export function byDue(a, b) {
+  return text(a.dueDate || "9999-12-31").localeCompare(text(b.dueDate || "9999-12-31")) || (PRI_RANK[a.priority] - PRI_RANK[b.priority]) || Number(a.id) - Number(b.id);
+}
+/** The done ones: the one finished last first. */
+export function byDoneAt(a, b) { return (Date.parse(b.completedAt) || 0) - (Date.parse(a.completedAt) || 0) || Number(b.id) - Number(a.id); }
+/** An open task whose due day is over. */
+export function overdue(t, today) { return !!t && !t.done && !!t.dueDate && t.dueDate < today; }
 
 /** Needs-an-update first (the longest quiet first), then the rest by priority. */
 export function needsFirst(list) {
@@ -503,6 +505,19 @@ export function canWork(me, t) {
   if (OWN_TASKS.indexOf(me.role) === -1) return false;
   return t.mine || t.createdByMe;
 }
+
+const isMine = function (me, id) { return !!(me && id && String(id).toLowerCase() === String(me.id).toLowerCase()); };
+/** May they change, tick off or reopen it as it stands? Stricter than canWork, as the database is ("tasks: editors or own
+    update", WITH CHECK): people with their own tasks only change one that is theirs, or one they made that has no name on
+    it. A task they made that somebody else has now takes updates from them, nothing more, until they take it back. */
+export function canChange(me, t) {
+  if (!canWork(me, t)) return false;
+  return canAssignAnyone(me) || isMine(me, t.assignedTo) || (!t.assignedTo && !!t.createdByMe);
+}
+/** May they open the Change sheet? Also over a task of theirs that somebody else has: to take it back. */
+export function canEditTask(me, t) { return canWork(me, t) && (canAssignAnyone(me) || isMine(me, t.assignedTo) || !!t.createdByMe); }
+/** May they delete it? ("tasks: editors or creator delete") */
+export function canDeleteTask(me, t) { return !!t && canWork(me, t) && (canAssignAnyone(me) || !!t.createdByMe); }
 
 /** Which lists My Tasks offers: field and view-only people have their own only (Q3); a lead their
     crew's and everyone's; the office everyone's. The database refuses a view a role may not have. */

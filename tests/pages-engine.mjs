@@ -87,6 +87,7 @@ export function clientAs(engine, uid) {
     Q.prototype[op] = function (c, v) { this.q.filters.push({ col: c, op, val: v, neg: false }); return this; };
   });
   Q.prototype.is = function (c, v) { this.q.filters.push({ col: c, op: "is", val: v === null ? "null" : String(v), neg: false }); return this; };
+  Q.prototype.or = function (tree) { this.q.filters.push({ col: "", op: "or", val: tree, neg: false }); return this; };
   Q.prototype.order = function (c, o) { this.q.orders.push({ col: c, asc: !o || o.ascending !== false, foreign: null }); return this; };
   Q.prototype.range = function (a, b) { this.q.offset = a; this.q.limit = b - a + 1; return this; };
   Q.prototype.limit = function (n) { this.q.limit = n; return this; };

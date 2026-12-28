@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { swVersion } from "./sw-name.mjs";
 
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
 const read = (rel) => readFileSync(join(SITE, rel), "utf8").replace(/\r\n/g, "\n");
@@ -36,7 +37,7 @@ test("Search: each project's plan slot sits beside its link (never inside it), f
 
 test("the project page: the header's slot beside the progress chart (on every tab), filled with this project's id; the Takeoffs tab keeps its link", () => {
   const html = read("project.html");
-  const head = html.slice(html.indexOf('<div class="pj-head">'), html.indexOf('id="pjNew"'));
+  const head = html.slice(html.indexOf('<div class="pj-head">'), html.indexOf('id="pjMore"'));
   assert.match(head, /<span class="pj-plans" id="pjPlans" data-plans-style="button" hidden><\/span>\s*<a class="pj-btn" id="pjPm"/);
   assert.match(html, /\.pj-plans\[hidden\]\{display:none;\}/);
   const js = code(read("js/pages/project.js"));
@@ -104,7 +105,7 @@ test("the offline list keeps the plan buttons' code (Search, the project page an
   const sw = read("sw.js");
   for (const f of ["js/map/plans.js", "js/pages/plan-buttons.js", "plans-library.html", "js/pages/plans-library.js", "js/plan-library.js",
     "js/plan-library-worker.js", "js/plan-handoff.js", "js/map/plan-library.js", "js/plan-pictures.js"]) assert.ok(sw.includes('"' + f + '"'), f + " is in SHELL");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v12";$/m);         // v12: an admin's assistant reads the company's records; v11: plans for everyone signed in (IM step 5); v10: adding and removing shoots; v9: the job's place and the files icon; v8: the photo files in the Office OneDrive (v7: the photo files; v6: the shoot schedule; v5: the takeoff frame; v4: check-off notes)
+  assert.ok(swVersion(sw) >= 11, "the cache name: v11 or a later one (tests/sw-name.mjs)");
 });
 
 test("the Plans Library page: offline sign-in, everyone signed in (D1), the site's policy plus the OneDrive host, one page module", () => {

@@ -20,7 +20,7 @@
 
 import { db, must, idOf, conflict, notFound, forbidden, pageAll } from "./_db.js";
 import { toPayload, seesPrices, seesMoney, cleanFlag } from "../map/pm.js";
-import { nameBook } from "./people.js";
+import { listBook } from "./people.js";
 import { ymd } from "../map/pacific.js";
 
 export const ITEM_COLS = "id, estimate_id, project_id, group_name, group_code, sort, name, description, material_description, item_type, " +
@@ -88,7 +88,7 @@ export async function load(projectId, me, opts) {
     pageAll(function (cl) { return cl.from("takeoff_rows").select("id, takeoff_id").eq("project_id", pid).order("id", { ascending: true }); }),
     c.from("current_files").select(FILE_COLS).eq("project_id", pid).eq("folder", "item").order("created_at", { ascending: false }).then(must),
     c.from("tasks").select(TASK_COLS).eq("project_id", pid).order("created_at", { ascending: false }).range(0, 999).then(must),
-    nameBook(),
+    listBook(),
     // "priced" for everyone (the same yes / no); the total only with prices - never a money column otherwise
     c.from("estimate_item_totals").select(prices ? "item_id, priced, total" : "item_id, priced").eq("project_id", pid).then(must),
     money ? Promise.all([

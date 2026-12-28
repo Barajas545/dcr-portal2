@@ -19,10 +19,10 @@ import { can, esc, toast, confirmBox, errorText } from "./shell.js";
 import * as repo from "../repo/contacts.js";
 import { avatarHtml, paintAvatars, ensureStyle } from "./avatar.js";
 import { prepare, ACCEPT } from "../thumb-prep.js";
+import { pictureFiles, isPicture } from "../picture-files.js";
 
 export const KIND_LABEL = Object.freeze({ client: "Client", subcontractor: "Subcontractor", supplier: "Supplier", service: "Service", other: "Other" });
 export const NOT_YOURS = "Only an admin, a manager or an accountant changes contacts.";
-const PICTURE_EXT = /\.(jpe?g|png|webp|gif|hei[cf])$/i;
 
 const CSS =
   ".cc-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:80;padding:14px;}" +
@@ -82,22 +82,7 @@ function host() {
   return h;
 }
 
-/** The picture files of a paste or a drop (DataTransfer): its files, or its items that are image files. */
-export function pictureFiles(dt) {
-  if (!dt) return [];
-  const out = [];
-  const isPic = (f) => !!f && (/^image\//i.test(String(f.type || "")) || PICTURE_EXT.test(String(f.name || "")));
-  Array.prototype.forEach.call(dt.files || [], (f) => { if (isPic(f)) out.push(f); });
-  if (!out.length) {
-    Array.prototype.forEach.call(dt.items || [], (it) => {
-      if (it && it.kind === "file" && /^image\//i.test(String(it.type || ""))) {
-        const f = typeof it.getAsFile === "function" ? it.getAsFile() : null;
-        if (f) out.push(f);
-      }
-    });
-  }
-  return out;
-}
+export { pictureFiles };
 
 function say(text, kind) {
   const m = $("ccMsg");
@@ -207,7 +192,7 @@ function saved(row) {
 
 async function takeFile(file) {
   if (st.busy || !st.row || !st.pictures || st.row.deleted_at) return;
-  if (!file || !(/^image\//i.test(String(file.type || "")) || PICTURE_EXT.test(String(file.name || "")))) {
+  if (!isPicture(file)) {
     say("That is not a picture: pick a JPEG, PNG, WebP or HEIC photo.", "bad");
     return;
   }

@@ -37,14 +37,16 @@ import { estimateAccess } from "../repo/estimates.js";
 import * as M from "../map/estimate-edit.js";
 import { estimateCardsHtml, contractStripHtml, esc } from "./est-render.js";
 import {
-  itemFormHtml, estimateFormHtml, groupFormHtml, newGroupFormHtml, conflictHtml, sheetHtml, liveLineHtml, nameRows, NAME_ROWS, DELETE_GROUP_HINT,
-  toGroupKey,
+  itemFormHtml, estimateFormHtml, groupFormHtml, newGroupFormHtml, liveLineHtml, nameRows, NAME_ROWS, DELETE_GROUP_HINT, toGroupKey,
 } from "./est-sheet.js";
+import { makeFrame, askSave } from "./sheet.js";
 import { moneyShown, isChangeOrder, wordsFor, estimateEditor, cleanName } from "../map/estimates.js";
 import { nameBook } from "../repo/people.js";
 import { D, store } from "./shell.js";
+import { readFailed, readWell, makeReads, readAnew } from "./patience.js";
 
-let host = null, cx = null, seq = 0, timer = null, fallback = null, nameOf = null;
+let host = null, cx = null, timer = null, fallback = null, nameOf = null, frame = null;
+const reads = makeReads();
 const state = { model: null, filter: "*", showArchived: false, sheet: null, busy: false };
 
 /* ── the tab ───────────────────────────────────────────────────────── */
@@ -55,6 +57,8 @@ export function render(ctx, el, opts) {
   host.classList.add("es-pane", "es-editor");
   host.innerHTML = '<div class="es-bar" id="esBar"></div><div id="esStrip"></div><div id="esList"><div class="pj-empty">Loading estimates…</div></div>' +
     '<div class="es-sheet" id="esSheet" hidden></div>';
+  // the phone's Back closes it too, with the same question (pages/layers.js)
+  frame = makeFrame($("esSheet"), { name: "sheet", mayClose: mayClose, closed: function () { state.sheet = null; if (cx && cx.setEditing) cx.setEditing(false); } });
   host.addEventListener("click", onClick);
   host.addEventListener("change", onChange);
   host.addEventListener("input", onInput);
@@ -62,7 +66,7 @@ export function render(ctx, el, opts) {
   host.addEventListener("submit", onSubmit);
   window.addEventListener("beforeunload", onUnload);
   nameBook().then(function (f) { nameOf = f; }, function () { /* names are a nicety */ });
-  load();
+  return load();
 }
 
 function $(id) { return document.getElementById(id); }
@@ -98,26 +102,31 @@ function toReadOnly(why) {
 
 async function load() {
   if (!host) return;
-  const my = ++seq;
+  const my = reads.next();
   try {
     const model = await repo.loadEditor(cx.pid);
-    if (my !== seq || !host) return;
+    if (reads.late(my) || !host) return;
+    reads.drew(my);
     if (!model.canEdit) { toReadOnly("Your account does not edit estimates (the Estimator switch): the tab shows them read only."); return; }
     state.model = model;
+    readWell(host);
     draw();
     adoptLive();
   } catch (e) {
-    if (my !== seq || !host) return;
+    if (!reads.last(my) || !host) return;
     if (e && e.code === "MISSING") { toReadOnly(); return; }
-    $("esList").innerHTML = '<div class="pj-empty">' + esc(errorText(e)) + "</div>";
+    readFailed(cx, host, e, state.model ? null : $("esList"));
   }
 }
+
+/** Reads the tab again (its "Try again"). */
+export function read() { return host ? load() : Promise.resolve(); }
 
 /** A change arrived (live): read again, once per burst. */
 export function reload() {
   if (!host) return;
   clearTimeout(timer);
-  timer = setTimeout(load, 300);
+  timer = setTimeout(function () { if (host) readAnew(host, !state.model, load); }, 300);
 }
 
 /** Whether a changed price row belongs to an item this tab shows. */
@@ -250,63 +259,44 @@ function markTouched(key) {
 }
 
 /* ── the sheet ─────────────────────────────────────────────────────── */
-function mountSheet(title, body, opts) {
-  const box = $("esSheet");
-  box.innerHTML = sheetHtml(title, body, opts);
-  box.hidden = false;
-  document.body.classList.add("es-sheet-open");
-  const first = box.querySelector(".es-sheet-bd input:not([disabled]), .es-sheet-bd textarea:not([disabled]), .es-sheet-bd select:not([disabled])");
-  setTimeout(function () { try { (first || box.querySelector(".es-x")).focus(); } catch (e) { /* */ } }, 20);
-}
+function mountSheet(title, body, opts) { frame.show(title, body, opts); }
 
 // the sheets with a Save: closing one with changes asks "Save changes?" (owner 2026-10-27, as DCR Desktop 2's item editor)
 const SAVE_QUESTION = { item: "This item has changes that are not saved yet.", est: "This estimate has changes that are not saved yet.",
   newgrp: "This new group is not added yet." };
 
-async function closeSheet(force) {
+/** May the sheet go? true when nothing waits in it, else a question's answer (×, Cancel, Esc, the backdrop and the
+    phone's Back ask the same one). */
+function mayClose() {
   const s = state.sheet;
-  if (!s) return;
-  const modal = D().modal;
-  if (!force && s.dirty && s.maybeAdded && cx.confirm) {
-    // no Save to offer: the item may be in the estimate already
-    const ok = await cx.confirm(MAYBE_ADDED + " What is typed here is not kept.", { title: "Close this item?", okText: "Close" });
-    if (!ok || state.sheet !== s) return;
-  } else if (!force && s.dirty && SAVE_QUESTION[s.kind] && typeof modal === "function") {
-    // Save | Don't save | Cancel: Save closes the sheet only once the save went through (a refusal, the conflict panel
-    // or a deleted row keeps it open, saying why); Cancel, Esc and the backdrop stay
-    const r = await modal({ title: "Save changes?", message: SAVE_QUESTION[s.kind], okText: "Save", altText: "Don't save", cancelText: "Cancel", fields: [] });
-    if (state.sheet !== s || (r !== true && r !== "alt")) return;
-    if (r === true) { sheetAct("save"); return; }
-  } else if (!force && s.dirty && cx.confirm) {
-    const ok = await cx.confirm("Leave without saving? What you changed in this sheet is not kept.", { title: "Unsaved changes", okText: "Leave", danger: true });
-    if (!ok || state.sheet !== s) return;
+  if (!s || !s.dirty) return true;
+  return askToClose(s).then(function (ok) { return ok && state.sheet === s; });
+}
+async function askToClose(s) {
+  // no Save to offer: the item may be in the estimate already
+  if (s.maybeAdded) return cx.confirm(MAYBE_ADDED + " What is typed here is not kept.", { title: "Close this item?", okText: "Close" });
+  if (!SAVE_QUESTION[s.kind]) {
+    return cx.confirm("Leave without saving? What you changed in this sheet is not kept.", { title: "Unsaved changes", okText: "Leave", danger: true });
   }
-  state.sheet = null;
-  const box = $("esSheet");
-  if (box) { box.hidden = true; box.innerHTML = ""; }
-  document.body.classList.remove("es-sheet-open");
-  if (cx && cx.setEditing) cx.setEditing(false);
+  // Save | Don't save | Cancel: Save closes the sheet only once the save went through (a refusal, the conflict panel
+  // or a deleted row keeps it open, saying why); Cancel, Esc and the backdrop stay
+  const r = await askSave(SAVE_QUESTION[s.kind]);
+  if (r === "save" && state.sheet === s) sheetAct("save");
+  return r === "leave";
 }
 
-function showErr(text) {
-  const n = $("esSheetErr");
-  if (n) n.textContent = text || "";
-  else if (text) toast(text, "error");
+async function closeSheet(force) {
+  if (!state.sheet) return;
+  if (!force && !(await mayClose())) return;
+  frame.hide();                       // (its step of Back goes in its own time; what opens next waits for it there)
 }
-function notice(text) {
-  const n = $("esSheetNotice");
-  if (!n) return;
-  n.hidden = !text;
-  n.textContent = text || "";
-}
+
+function showErr(text) { frame.error(text); }
+function notice(text) { frame.notice(text); }
 function setBusy(on) {
   state.busy = on;
   if (host) { host.classList.toggle("es-busy", !!on); host.setAttribute("aria-busy", on ? "true" : "false"); }
-  const box = $("esSheet");
-  if (box) box.querySelectorAll(".es-sheet-ft button, .es-moves button, .es-clash button").forEach(function (b) {
-    if (on) { b.dataset.wasDisabled = b.disabled ? "1" : ""; b.disabled = true; }
-    else if (b.dataset.wasDisabled !== undefined) { b.disabled = b.dataset.wasDisabled === "1"; delete b.dataset.wasDisabled; }
-  });
+  if (frame) frame.busy(on);
 }
 
 function sheetAct(act) {
@@ -358,6 +348,7 @@ function formValues(formId) {
 async function afterWrite(message, keepOpen) {
   if (message) toast(message, "ok");
   if (!keepOpen) await closeSheet(true);
+  reads.past();
   await load();
 }
 
@@ -726,11 +717,7 @@ function showClash(keys, theirs, mine, by) {
   const lines = keys.map(function (k) {
     return { label: M.FIELD_LABELS[k] || k, theirs: M.shownValue(k, theirs[k]), mine: M.shownValue(k, mine[k]) };
   });
-  const bd = document.querySelector("#esSheet .es-sheet-bd");
-  if (!bd) return;
-  const old = $("esClash");
-  if (old) old.remove();
-  bd.insertAdjacentHTML("afterbegin", conflictHtml(lines, firstName(by)));
+  frame.clash(lines, firstName(by));
 }
 
 async function useMine() {

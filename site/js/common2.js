@@ -16,9 +16,11 @@
 
    No inline script or handler anywhere: the pages' security policy refuses them. */
 
-import { sb, me, session, signOut, cachedMe, hasStoredSession, isNetworkError, onAuth, storedUserId, forgetSavedPlans, forgetTyped } from "./sb.js";
+import { sb, me, session, signOut, cachedMe, hasStoredSession, isNetworkError, onAuth, storedUserId, forgetSavedPlans } from "./sb.js";
+import { signedInHere, signInEnded, waitingWords } from "./kept.js";
 import { maskAmounts, fmtMoney, DASH } from "./money-mask.js";
 import { onPresence } from "./live.js";
+import { keyboardPx, onView } from "./pages/foot.js";
 
 const HAS_DOM = typeof document !== "undefined";
 const cfg = (globalThis.DCR2_CONFIG || {});
@@ -459,9 +461,10 @@ export function thisPage() {
 
 /* ── toasts and dialogs ────────────────────────────────────────────────── */
 
-/** A short message at the bottom of the screen. kind: "ok" | "error" | "info". */
+/** A short message at the bottom of the screen. kind: "ok" | "error" | "info". action: {label, run}: one button in it
+    (Undo); the message then stays 8 seconds and goes with a press of the button, not with a tap beside it. */
 export function toast(message, opts) {
-  if (!HAS_DOM) return;
+  if (typeof document === "undefined") return;
   const o = typeof opts === "string" ? { kind: opts } : (opts || {});
   let host = document.getElementById("dcr2Toasts");
   if (!host) {
@@ -469,10 +472,18 @@ export function toast(message, opts) {
     document.body.appendChild(host);
   }
   const t = el("div", { class: "dcr2-toast " + (o.kind || "info") }, String(message ?? ""));
-  host.appendChild(t);
-  const ms = o.ms || (o.kind === "error" ? 6500 : 3500);
+  const act = o.action && typeof o.action.run === "function" ? o.action : null;
   const done = () => { t.classList.add("out"); setTimeout(() => t.remove(), 250); };
-  t.addEventListener("click", done);
+  if (act) {
+    const b = el("button", { type: "button", class: "dcr2-toast-act" }, String(act.label || "Undo"));
+    let ran = false;
+    b.addEventListener("click", (e) => { e.stopPropagation(); if (ran) return; ran = true; done(); act.run(); });
+    t.classList.add("has-act");
+    t.appendChild(b);
+  }
+  host.appendChild(t);
+  const ms = o.ms || (o.kind === "error" ? 6500 : act ? 8000 : 3500);
+  if (!act) t.addEventListener("click", done);
   setTimeout(done, ms);
   return t;
 }
@@ -485,13 +496,18 @@ export function toast(message, opts) {
      await DCR2.modal({title, message, fields: […], okText})  -> {name: value}|null
    altText (optional) adds a third button between Cancel and OK that answers "alt" (Save changes?: Cancel | Don't
    save | Save); Esc and the backdrop stay null, OK stays true / the values.
-   safe (optional, a question with no field): the Cancel button has the focus first and Enter presses the button that
-   has the focus, so Enter alone keeps things as they are - DCR Desktop 2's safe_default (the shoot schedule's "Cancel
-   this change?": Keep it; photo shoot edits, cleanup 2).                                       */
+   Enter is OK - but on a button of the box it is that button (Cancel, the third one, OK), as everywhere.
+   safe (optional, a question with no field): the Cancel button has the focus first and Enter anywhere but on another
+   button is Cancel, so Enter alone keeps things as they are - DCR Desktop 2's safe_default (the shoot schedule's "Cancel
+   this change?": Keep it; photo shoot edits, cleanup 2).
+   stay (optional): what is in the box is nowhere else, so only its buttons close it: not Esc, not a tap beside it, and
+   no other question is drawn over it - that one comes after. */
 const modalStack = [];
 
 /** Every open dialog closed as with Cancel, and its words and fields gone from the page: for a page that loses the right to
-    what it shows (My Assistant, when the account is turned off). */
+    what it shows (My Assistant, when the account is turned off). One with `stay` goes too, and what waits behind it is
+    answered as with Cancel: it may show the same words. A sign-out needs none of this: the page itself goes (logout,
+    bounceToSignIn), and Back brings nothing of it (requireAuth's pageshow). */
 export function closeDialogs() {
   while (modalStack.length) modalStack[modalStack.length - 1].close();
   const host = document.getElementById("dcrModalHost");
@@ -507,8 +523,21 @@ function modalHost() {
   return host;
 }
 
+/** The control a question was asked from, to give the keyboard back to: the page may have drawn it anew meanwhile (a
+    live change), and then it is the one with the same id, or the same data- words when only one has them. */
+function sameControl(n) {
+  if (!n || n.isConnected !== false) return n;
+  if (n.id) return document.getElementById(n.id);
+  const words = Array.from(n.attributes).filter((a) => a.name.indexOf("data-") === 0);
+  if (!words.length) return null;
+  const all = document.querySelectorAll(n.localName + words.map((a) => "[" + a.name + '="' + CSS.escape(a.value) + '"]').join(""));
+  return all.length === 1 ? all[0] : null;
+}
+
 export function modal(opts) {
   const o = opts || {};
+  const under = modalStack[modalStack.length - 1];
+  if (under && under.over) return under.over.then((gone) => (gone ? null : modal(opts)));
   const fields = o.fields || [];
   return new Promise((resolve) => {
     const host = modalHost();
@@ -549,18 +578,22 @@ export function modal(opts) {
       '<button type="button" class="btn btn-sm' + (o.danger ? " dcr-mo-danger" : "") + '" id="dcrMoYes">' + h(o.okText || "OK") + "</button></div>";
 
     host.classList.add("open");
-    const entry = { done: false, close: () => close(null) };
+    let ended = null;
+    const entry = { done: false, close: () => close(null, true), over: o.stay ? new Promise((r) => { ended = r; }) : null };
     modalStack.push(entry);
 
-    function close(value) {
+    function close(value, gone) {
       if (entry.done) return;
       entry.done = true;
       modalStack.pop();
       host.classList.remove("open");
       document.removeEventListener("keydown", onKey, true);
       host.removeEventListener("click", onBackdrop);
-      try { if (lastFocus && lastFocus.focus) lastFocus.focus(); } catch (e) { /* */ }
+      stopView();
+      host.style.bottom = "";
+      try { const back = sameControl(lastFocus); if (back && back.focus) back.focus(); } catch (e) { /* */ }
       resolve(value);
+      if (ended) ended(gone === true);
     }
     function values() {
       const v = {};
@@ -574,6 +607,7 @@ export function modal(opts) {
       const v = values();
       if (o.validate) {
         const problem = await o.validate(v);
+        if (entry.done) return;                              // (closed meanwhile)
         if (problem) { document.getElementById("dcrMoErr").textContent = problem; return; }
       }
       close(fields.length ? v : true);
@@ -582,21 +616,17 @@ export function modal(opts) {
     const buttons = () => Array.prototype.slice.call(card.querySelectorAll(".dcr-mo-ft button"));
     function onKey(e) {
       if (modalStack[modalStack.length - 1] !== entry) return;
-      if (e.key === "Escape") { e.preventDefault(); close(null); }
+      if (e.key === "Escape") { e.preventDefault(); if (!o.stay) close(null); }
       else if (e.key === "Enter" && !e.shiftKey) {
-        if (e.target && e.target.tagName === "TEXTAREA") return;
+        const t = e.target || null;
+        if (t && t.tagName === "TEXTAREA") return;
         e.preventDefault();
-        // (safe) Enter answers only for the button that has the focus: OK only on OK itself, the third button "alt", and
-        // anything else keeps (Cancel, the question's words after a tap or a click on them, the page behind): DCR Desktop
-        // 2's safe_default, where Enter keeps unless the other button has the focus (step 2's fix of review round 6)
-        if (o.safe) {
-          const t = e.target || null;
-          if (t && t === card.querySelector("#dcrMoYes")) submit();
-          else if (t && t === card.querySelector("#dcrMoAlt")) close("alt");
-          else close(null);
-          return;
-        }
-        submit();
+        // the button that has the focus answers. Elsewhere (a field, the question's words after a tap on them, the page
+        // behind) Enter is OK, and with safe it keeps: DCR Desktop 2's safe_default (step 2's fix of review round 6)
+        if (t && t === card.querySelector("#dcrMoNo")) close(null);
+        else if (t && t === card.querySelector("#dcrMoAlt")) close("alt");
+        else if (o.safe && !(t && t === card.querySelector("#dcrMoYes"))) close(null);
+        else submit();
       } else if (e.key === "Tab" && o.safe) {
         const list = buttons();
         if (!list.length) return;
@@ -606,7 +636,7 @@ export function modal(opts) {
         try { list[next].focus(); } catch (err) { /* */ }
       }
     }
-    function onBackdrop(e) { if (e.target === host) close(null); }
+    function onBackdrop(e) { if (e.target === host && !o.stay) close(null); }
     document.addEventListener("keydown", onKey, true);
     host.addEventListener("click", onBackdrop);
     card.querySelector("#dcrMoYes").addEventListener("click", submit);
@@ -614,9 +644,15 @@ export function modal(opts) {
     if (no) no.addEventListener("click", () => close(null));
     const alt = card.querySelector("#dcrMoAlt");
     if (alt) alt.addEventListener("click", () => close("alt"));
+    // a phone's keyboard lies over the page: the dialog ends where it begins, its buttons in view
+    const fit = () => { host.style.bottom = keyboardPx() ? keyboardPx() + "px" : ""; }, stopView = onView(fit);
+    fit();
     const first = card.querySelector("input, textarea, select");
     setTimeout(() => {
-      if (first) { first.focus(); if (first.select) first.select(); }
+      if (first && first.tagName === "TEXTAREA") {           // sentences: written on at their end, never typed over
+        first.focus();
+        try { first.setSelectionRange(first.value.length, first.value.length); } catch (e) { /* */ }
+      } else if (first) { first.focus(); if (first.select) first.select(); }
       else (o.safe && no ? no : card.querySelector("#dcrMoYes")).focus();
     }, 20);
   });
@@ -695,7 +731,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function bounceToSignIn(extra) {
   const to = signInHref(thisPage(), hasLanded());
-  forgetTyped();                         // (the session is gone: a question typed and not sent goes as at a sign-out)
+  signInEnded();                                                  // what may stay for this person, and what goes now (kept.js)
   location.replace(to + (extra ? (to.indexOf("?") === -1 ? "?" : "&") + String(extra).replace(/^[?&]/, "") : ""));
   return hold();
 }
@@ -711,20 +747,111 @@ async function withRetry(fn) {
 
 let _authWired = false;
 
+/* On a job site a request seldom fails: it is not answered (DCR Desktop 2 docs/PORTAL-PARITY.md §6.4). The sign-in check
+   therefore waits SIGN_IN_MS for its answer and then goes on with the profile this device read last; the real answer
+   replaces it when it comes. The database decides every read and write meanwhile, whatever the page believes. */
+const SIGN_IN_MS = 2500;
+const NOBODY = Object.freeze({});
+
+/** What of a profile decides what a page shows and offers: when the kept one and the real one differ here, the page is
+    loaded again. */
+export const RIGHTS_OF = Object.freeze(["id", "role", "active", "must_change_password", "can_see_prices", "can_see_financials",
+  "can_approve_payments", "can_estimate", "can_upload_onedrive"]);
+export function sameRights(a, b) {
+  return !!a && !!b && RIGHTS_OF.every((k) => a[k] === b[k] || (typeof b[k] === "boolean" && !!a[k] === b[k]));
+}
+
+/** The first of: real's value {value}, its failure {error}, or - after ms, when there is a kept profile - {late: true}.
+    Without one it waits on and says so (waiting(true) … waiting(false)). */
+export async function firstAnswer(real, kept, ms, waiting) {
+  const answer = real.then((value) => ({ value }), (error) => ({ error }));
+  let t = null;
+  const late = new Promise((r) => { t = setTimeout(() => r({ late: true }), ms); });
+  const first = await Promise.race([answer, late]);
+  clearTimeout(t);
+  if (!first.late || kept) return first;
+  if (waiting) waiting(true);
+  const then = await answer;
+  if (waiting) waiting(false);
+  return then;
+}
+
+/** ask() again and again until it answers (5, 15, 30 seconds, then every minute; at once when the connection comes
+    back): the value. A failure that is an answer (not the connection's) rejects. */
+export async function untilAnswered(ask, steps) {
+  const waits = steps || [5000, 15000, 30000, 60000];
+  for (let i = 0; ; i++) {
+    try { return await ask(); } catch (e) { if (!isNetworkError(e)) throw e; }
+    await new Promise((go) => {
+      const w = typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null;
+      const on = () => { clearTimeout(t); if (w) w.removeEventListener("online", on); go(); };
+      const t = setTimeout(on, waits[Math.min(i, waits.length - 1)]);
+      if (w) w.addEventListener("online", on);
+    });
+  }
+}
+
+/** A line at the foot while a page has nothing to go on with yet. */
+function waitingLine(on) {
+  let n = document.getElementById("dcr2Waiting");
+  if (!on) { if (n) n.remove(); return; }
+  if (n) return;
+  n = el("div", { id: "dcr2Waiting", class: "dcr2-waiting", role: "status" },
+    el("span", {}, "The signal is weak: still waiting for an answer."),
+    el("button", { type: "button", class: "btn p2", onclick: () => location.reload() }, "Try again"));
+  (document.body || document.documentElement).appendChild(n);
+}
+
+const whoIsIt = async () => { const s = await withRetry(() => session()); return s ? withRetry(() => me()) : NOBODY; };
+
+/** An account that is turned off, has no profile or is the agents': signed out, and the sign-in page says why. */
+async function turnedAway(p) {
+  if (p && p.id && p.id === storedUserId()) await forgetSavedPlans(p.id);   // its saved plans go (never a newer sign-in's)
+  await signOut();
+  location.replace("index.html?inactive=1");
+  return hold();
+}
+const mustChange = () => location.replace("change-password.html?next=" + encodeURIComponent(thisPage()));
+
+/** The page went on with the kept profile: the real answer, whenever it comes, still decides. */
+async function checkBehind(real, kept, o) {
+  let p;
+  try { p = await real; }
+  catch (e) {
+    if (isNetworkError(e)) {
+      if (o.offline) DCR2.offline = true;
+      p = await untilAnswered(whoIsIt);
+    } else if (mapError(e).kind === "auth") return bounceToSignIn();
+    else throw e;
+  }
+  if (p === NOBODY) return bounceToSignIn();
+  if (!p || !p.active || p.role === "agents") return turnedAway(p);
+  if (p.must_change_password && !o.allowMustChange) return mustChange();
+  if (!sameRights(kept, p)) return location.reload();          // (words typed and not saved: the browser asks first)
+  DCR2.profile = p;
+  DCR2.offline = false;
+  return paintUser(p);
+}
+
 /** Load the signed-in person or send them to sign in. Resolves with the profile.
     opts.roles: only these roles (others see a notice and a way home).
     opts.offline: when the connection is down but this device holds a sign-in, carry on with the
     profile read last (pages that work offline, such as Site Photos) instead of holding.
     opts.allowMustChange: the change-password page itself.
-    Network errors never sign anyone out: the page holds behind the offline overlay. */
+    Network errors never sign anyone out: the page holds behind the offline overlay.
+    An answer that takes longer than SIGN_IN_MS is not waited for when this device has the person's profile: the page
+    goes on with that one (DCR2.offline is null then: nobody knows yet) and is loaded again when the answer differs. */
 export async function requireAuth(opts) {
   const o = opts || {};
-  let p;
-  try {
-    const s = await withRetry(() => session());
-    if (!s) return bounceToSignIn();
-    p = await withRetry(() => me());
-  } catch (e) {
+  const last = hasStoredSession() ? cachedMe() : null;
+  const kept = last && last.active && last.role !== "agents" && (!last.must_change_password || o.allowMustChange) ? last : null;
+  const real = whoIsIt();
+  const first = await firstAnswer(real, kept, SIGN_IN_MS, waitingLine);
+  let p = first.late ? kept : first.value;
+  if (first.late) checkBehind(real, kept, o).catch(() => {});
+  if (p === NOBODY) return bounceToSignIn();
+  if (first.error) {
+    const e = first.error;
     if (isNetworkError(e)) {
       const cached = o.offline && hasStoredSession() ? cachedMe() : null;
       if (cached && cached.active && cached.role !== "agents") {
@@ -744,25 +871,26 @@ export async function requireAuth(opts) {
     return hold();
   }
   offlineOverlay(false);
-  if (!p || !p.active || p.role === "agents") {
-    if (p && p.id && p.id === storedUserId()) await forgetSavedPlans(p.id);   // its saved plans go (never a newer sign-in's)
-    await signOut();
-    location.replace("index.html?inactive=1");
-    return hold();
-  }
-  if (p.must_change_password && !o.allowMustChange) {
-    location.replace("change-password.html?next=" + encodeURIComponent(thisPage()));
-    return hold();
-  }
+  if (!p || !p.active || p.role === "agents") return turnedAway(p);
+  if (p.must_change_password && !o.allowMustChange) { mustChange(); return hold(); }
   DCR2.profile = p;
-  DCR2.offline = false;
+  DCR2.offline = first.late ? null : false;
   paintUser(p);
   if (!_authWired) {
     _authWired = true;
     // Signed out elsewhere (a password change ends the other sessions; an admin turned the account
     // off and its refresh failed): go to the sign-in page instead of showing empty lists.
     onAuth((event) => { if (event === "SIGNED_OUT") bounceToSignIn(); });
+    // Back brought this page out of the browser's memory: somebody else may have signed in since. Nothing of it is
+    // shown until that is ruled out; for the same person the check goes on behind the page.
+    window.addEventListener("pageshow", (e) => {
+      if (!e.persisted) return;
+      if (storedUserId() === DCR2.profile.id) { checkBehind(whoIsIt(), DCR2.profile, o).catch(() => {}); return; }
+      document.documentElement.style.visibility = "hidden";
+      location.reload();
+    });
   }
+  signedInHere(p.id);                                             // another person's kept words go (kept.js)
   if (o.roles && o.roles.length && o.roles.indexOf(p.role) === -1) {
     await alert("This page is not available for your role (" + roleLabel(p.role) + ").", { title: "Not available", okText: "Go home" });
     location.replace("dashboard.html");
@@ -771,7 +899,16 @@ export async function requireAuth(opts) {
   return p;
 }
 
+/** Words this person typed on this device and never sent go with the sign-out (kept.js): asked first. */
+async function mayForget() {
+  const left = waitingWords(storedUserId());
+  if (!left.length) return true;
+  return confirm("Not sent yet: " + left.map(([what, n]) => what + (n > 1 ? " (" + n + ")" : "")).join(", ") + ".\n\n" +
+    "Signing out removes it from this device.", { title: "Sign out?", okText: "Sign out", cancelText: "Stay here", safe: true });
+}
+
 export async function logout() {
+  if (!(await mayForget())) return;
   // A shared phone: this person's notices stop reaching it (push2.js forgetOnSignOut - their own row for this
   // device and the browser's subscription). Loaded only now (push2.js imports this module), best effort and
   // bounded: signing out never waits more than a few seconds on it.
@@ -1444,7 +1581,7 @@ export const DCR2 = {
   version: "0.1.0",
   company, companyInfo,
   profile: null,
-  offline: false,
+  offline: false,                        // true: no connection; null: not answered yet (a kept profile); false: read just now
   presenceProject: null,
   el, h, esc: h, $, $$,
   toast, modal, confirm, alert, ask, theme,
@@ -1483,8 +1620,10 @@ if (HAS_DOM) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") live.flushAll(); });
   window.addEventListener("online", () => { live.flushAll(); });
 
-  // The service worker, registered against this file's own folder (js/ -> the site root).
+  // The service worker, registered against this file's own folder (js/ -> the site root). A module runs once every file
+  // its page imports is here: from now on the page has started, and the worker never opens it again by itself (sw.js).
   if ("serviceWorker" in navigator) {
+    try { if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: "dcr2-started" }); } catch (e) { /* non-fatal */ }
     window.addEventListener("load", () => {
       try {
         const root = new URL("../", import.meta.url);
@@ -1543,7 +1682,9 @@ function buildNav() {
     const idx = navPosition();
     const max = Math.max(navNum(navGet(NAV_MAX)), idx);
     back.disabled = idx <= 1;
-    fwd.disabled = idx >= max;
+    // the step of a sheet or a menu that was closed shows nothing any more (pages/layers.js): that is no way forward
+    const lay = navNum(navGet(NAV_LAYERS));
+    fwd.disabled = idx >= max || (lay > 0 && idx + 1 >= lay);
   };
   paint();
   window.addEventListener("pageshow", paint);
@@ -1552,6 +1693,7 @@ function buildNav() {
 
 const NAV_LAST = "dcr2_nav_last";
 const NAV_MAX = "dcr2_nav_max";
+const NAV_LAYERS = "dcr2_nav_layers";          // from this step on they are all a layer's (dcrLayer in the state); 0: none
 function navNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 function navGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
 function navSet(k, v) { try { sessionStorage.setItem(k, String(v)); } catch (e) { /* */ } }
@@ -1568,6 +1710,7 @@ function navPosition() {
     idx = navNum(navGet(NAV_LAST)) + 1;
     try { history.replaceState(Object.assign({}, history.state || {}, { dcrNav: idx }), ""); } catch (e) { /* */ }
     navSet(NAV_MAX, idx);
+    navSet(NAV_LAYERS, 0);
   }
   navSet(NAV_LAST, idx);
   return idx;
@@ -1580,7 +1723,12 @@ if (HAS_DOM) {
       const idx = name === "replaceState" ? stamped(history.state) : navNum(navGet(NAV_LAST)) + 1;
       if (idx !== null) {
         try { st = Object.assign({}, st || {}, { dcrNav: idx }); } catch (e) { /* */ }
-        if (name === "pushState") { navSet(NAV_LAST, idx); navSet(NAV_MAX, idx); }
+        if (name === "pushState") {
+          navSet(NAV_LAST, idx);
+          navSet(NAV_MAX, idx);
+          const lay = navNum(navGet(NAV_LAYERS));
+          navSet(NAV_LAYERS, !(st && st.dcrLayer) ? 0 : lay > 0 && lay < idx ? lay : idx);
+        }
       }
       return orig.call(history, st, title, url);
     };

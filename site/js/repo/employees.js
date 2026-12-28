@@ -27,6 +27,7 @@
                                   23514 (the database's checks). */
 
 import { db, must, versioned, pageAll, idOf } from "./_db.js";
+import { formatPhone } from "../map/phone.js";
 
 /** my_roster() rows, sorted by name: [{id, full_name, employee_no, normal_start1, normal_end1,
     normal_start2, normal_end2, normal_lunch_hours, ...}]. */
@@ -74,7 +75,7 @@ export async function get(id) {
 export async function updateMyContact(phone, address) {
   const c = await db();
   const clean = function (v) { return String(v == null ? "" : v).trim(); };
-  return must(await c.rpc("update_my_contact", { p_phone: clean(phone), p_address: clean(address) }));
+  return must(await c.rpc("update_my_contact", { p_phone: formatPhone(phone) || "", p_address: clean(address) }));
 }
 
 /** A lead's crew: the employee ids of crew_members rows naming them as the lead. */
@@ -115,6 +116,7 @@ export function employeeRow(f) {
     }
     if (k === "profile_id") { out[k] = v ? String(v) : null; return; }
     if (k === "contact_id") { out[k] = v === null || v === undefined || v === "" ? null : idOf(String(v)); return; }
+    if (k === "phone") { out[k] = formatPhone(v); return; }
     const s = String(v == null ? "" : v).trim();
     out[k] = s ? s : null;
   });

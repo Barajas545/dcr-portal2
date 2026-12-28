@@ -109,10 +109,10 @@ const DB = (q) => {
   return a;
 };
 
-test("R3C3 global search: without prices an item, task or file stays only when the words typed are in what is shown (masked); with prices the database's answer as it is", async () => {
+test("R3C3 global search: without prices a project, item, task or file stays only when the words typed are in what is shown (masked); with prices the database's answer as it is", async () => {
   const hidden = toGroups(ANSWER(), { mask: maskAmounts, prices: false, q: " 12,000 " });
-  assert.deepEqual(hidden.map((g) => [g.key, g.items.map((i) => i.title)]), [["projects", ["A267 — Sandbox Residence"]], ["items", ["Rail 12,000 lf"]]],
-    "\"Rail (amount hidden)\", \"Extras (amount hidden) allowance\", the task and the file are not kept; the words as shown are");
+  assert.deepEqual(hidden.map((g) => [g.key, g.items.map((i) => i.title)]), [["items", ["Rail 12,000 lf"]]],
+    "\"Rail (amount hidden)\", \"Extras (amount hidden) allowance\", the task, the file and a project whose scope of work holds it are not kept; the words as shown are");
   assert.doesNotMatch(JSON.stringify(hidden), /\$\s?\d/);
   // what is shown is still found: the masked words themselves, any case
   assert.deepEqual(toGroups(DB("RAIL"), { mask: maskAmounts, prices: false, q: "RAIL" })[0].items.map((i) => i.title), ["Rail (amount hidden)", "Rail 12,000 lf"]);
@@ -131,12 +131,27 @@ test("R3C3 global search: without prices an item, task or file stays only when t
   assert.deepEqual([g[0].total, g[0].more], [1, true]);
 });
 
+test("a project's own words hold an amount too: hidden in its hit, and it is not found by it - by its number, by its words as shown and by a word of its scope it is (PORTAL-PARITY.md §5.4)", () => {
+  const p = (more) => Object.assign({ id: 7, number: "A267", name: "Garage $12,000 job", address: "0000 Test Way ($900)", city: "Testville", client_name: "Test Client $7,500", status: "in_progress" }, more);
+  const at = (q, more, prices) => toGroups({ projects: [p(more)] }, { mask: prices ? undefined : maskAmounts, prices: !!prices, q });
+  const hit = at("garage")[0].items[0];
+  assert.equal(hit.title, "A267 — Garage (amount hidden) job");
+  assert.equal(hit.sub, "0000 Test Way (amount hidden) · Testville · Test Client (amount hidden) · In progress");
+  for (const q of ["12,000", "$12", "900", "7,500", "2,0"]) assert.deepEqual(at(q), [], q + ": an amount that is not shown is not found by");
+  for (const q of ["a267", "267", "A0267", "test way", "test client", "amount hidden", "0000 t"]) assert.equal(at(q).length, 1, q);
+  assert.equal(at("0267").length, 1, "the database takes it for the number");
+  assert.equal(at("267-b", { number: "A267-B" }).length, 1);
+  assert.deepEqual(at("268"), []);
+  assert.equal(at("retaining wall").length, 1, "found by its scope of work, which the page does not show: no digit, no amount");
+  assert.equal(at("12,000", null, true)[0].items[0].title, "A267 — Garage $12,000 job", "with prices as the database answered");
+});
+
 test("R3C3 global search: repo search() hands the words typed to the filter, and the page passes its prices switch", async () => {
   const c = makeClient({}, { search: () => ({ data: ANSWER(), error: null }) });
   useClient(c);
   try {
     const g = await searchRepo.search("12,000", { mask: maskAmounts, prices: false });
-    assert.deepEqual(g.map((x) => [x.key, x.total]), [["projects", 1], ["items", 1]]);
+    assert.deepEqual(g.map((x) => [x.key, x.total]), [["items", 1]]);
     assert.deepEqual((await searchRepo.search("12,000", { prices: true })).map((x) => [x.key, x.total]), [["projects", 1], ["items", 3], ["tasks", 1], ["files", 1]]);
   } finally { useClient(null); }
   assert.match(read("js/pages/search.js"), /searchRepo\.search\(q, \{.*, mask: mask, prices: seesPrices\(me\) \}\);/);

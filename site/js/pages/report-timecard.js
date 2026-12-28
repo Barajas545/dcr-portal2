@@ -10,12 +10,12 @@
 
 import { boot, el, esc, errorText, qs, setQs, D } from "./shell.js";
 import { companyToday } from "../common2.js";
-import * as tsRepo from "../repo/timesheets.js";
 import * as employees from "../repo/employees.js";
+import { listFor } from "./ts-shared.js";
 import { weekDays, scheduleText, hoursText, shortDay, kindWord, withFormer, personLabel } from "../map/timesheets.js";
 import { saturdayOfYmd, addDays } from "../map/pacific.js";
 
-const state = { roster: [], emp: "", sat: "", entries: [], seq: 0 };
+const state = { roster: [], emp: "", sat: "", entries: [], seq: 0, list: null };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function company() {
@@ -88,7 +88,7 @@ async function load() {
   if (!state.emp) { render(); return; }
   el("tcSheet").innerHTML = '<div class="rp-loading">Loading…</div>';
   try {
-    const list = await tsRepo.list(state.sat, addDays(state.sat, 6), { employeeId: state.emp });
+    const list = await state.list(state.sat, addDays(state.sat, 6), { employeeId: state.emp });
     if (seq !== state.seq) return;
     state.entries = list;
     // anyone whose rows came back but who is not in the list yet (as the old page added every name
@@ -105,6 +105,7 @@ async function load() {
 
 async function init() {
   const me = await boot(null);
+  state.list = listFor(me);
   if (["admin", "manager", "accountant", "lead"].indexOf(me.role) !== -1) el("tcBack").href = "timesheet-manager.html";
   el("tcPrint").addEventListener("click", function () { window.print(); });
   try {

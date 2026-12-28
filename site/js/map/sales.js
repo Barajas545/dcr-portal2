@@ -17,6 +17,7 @@
 
 import { maskAmounts } from "../money-mask.js";
 import { fmtDay as pacificDay } from "./pacific.js";
+import { formatPhone } from "./phone.js";
 
 /** profile + the database's own answer (repo/sales.js salesAccess) -> may this person see sales amounts? */
 export function seesSalesPrices(me, access) {
@@ -173,7 +174,7 @@ export function estimateFields(st, opts) {
   const refRow = st.referenceId ? (o.refs || []).find((r) => r.projectRef === st.referenceId) : null;
   const out = {
     estimate_ref: st.estimateRef, trade: "deck", status: st.estStatus || "draft", revision: Math.max(0, Math.min(10000, Number(st.estVersion) || 0)),
-    client_name: t(p.clientName), client_phone: t(p.clientPhone), client_email: t(p.clientEmail),
+    client_name: t(p.clientName), client_phone: formatPhone(t(p.clientPhone)), client_email: t(p.clientEmail),
     site_address: t(p.address), city: t(p.city), project_type: t(p.projectType), complexity: t(p.complexity),
     primary_area_sf: n(p.deckingArea), secondary_area_sf: n(p.framingArea), railing_lf: n(p.railing), stairs: n(p.stairs),
     scope: scopeWithoutMoney(p),

@@ -14,6 +14,8 @@
    The supabase-js library (UMD build, pinned) is loaded from jsDelivr when the page did not load it
    already. Pages may include the same <script> tag in <head> to start the download earlier. */
 
+import { SIGN_OUT_KEYS, forgetAtSignOut, signedInHere } from "./kept.js";
+
 export const SUPABASE_JS_VERSION = "2.117.2";
 export const SUPABASE_JS_URL =
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@" + SUPABASE_JS_VERSION + "/dist/umd/supabase.js";
@@ -119,12 +121,15 @@ function hasLibrary() {
   return !!(globalThis.supabase && typeof globalThis.supabase.createClient === "function");
 }
 
+/** Every page waits for this one: no longer than LIBRARY_MS. A file that comes later still counts (sb() looks again). */
+const LIBRARY_MS = 10000;
 function loadLibrary() {
   return new Promise((resolve) => {
     const s = document.createElement("script");
     s.src = SUPABASE_JS_URL;
     s.crossOrigin = "anonymous";
-    s.onload = s.onerror = () => resolve(hasLibrary());
+    const t = setTimeout(() => resolve(hasLibrary()), LIBRARY_MS);
+    s.onload = s.onerror = () => { clearTimeout(t); resolve(hasLibrary()); };
     document.head.appendChild(s);
   });
 }
@@ -364,6 +369,7 @@ export async function signIn(email, password, keep) {
     await signOut();
     throw inactiveError();
   }
+  signedInHere(p.id);          // another person's words on this device go; their own waited for them (kept.js)
   return p;
 }
 
@@ -389,36 +395,17 @@ export async function forgetSavedPlans(id) {
   } catch (e) { /* tried again next time */ } finally { clearTimeout(timer); }
 }
 
-/** What this person kept on this device that is of no use to the next one, and goes at every sign-out (logout, an
-    account found turned off): the shoot schedule's unsettled attempts (repo/photo.js ATTEMPTS_KEY - their digests and
-    keys, and on a phone that ran step 1 the typed words of a move: DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §18, step 2's
-    fix of review round 6). */
-export const SIGN_OUT_KEYS = Object.freeze(["dcr2-photo-attempts"]);
-/** The same for keys with somebody's profile id behind them, whoever's: a question typed for My Assistant and not sent
-    (pages/my-assistant.js DRAFT_KEY; an admin's may name a job and its money: DCR Desktop 2 docs/ADMIN-ASSISTANT.md §11). */
-export const SIGN_OUT_PREFIXES = Object.freeze(["dcr2:myAssistant.draft.v1:"]);
-
-/** Remove those typed questions, whoever's: at every sign-out, and when a page finds the session gone (signed out from
-    another device, a password changed) and leaves for the sign-in page (common2.js bounceToSignIn). The shoot schedule's
-    list is not dropped there: it is what keeps a move from being written twice. */
-export function forgetTyped() {
-  try {
-    if (typeof localStorage === "undefined" || !localStorage) return;
-    const names = [];
-    for (let i = 0; i < localStorage.length; i++) names.push(String(localStorage.key(i)));
-    names.filter((n) => SIGN_OUT_PREFIXES.some((p) => n.startsWith(p))).forEach((n) => localStorage.removeItem(n));
-  } catch (e) { /* a blocked store keeps nothing */ }
-}
+/** What goes from this device at every sign-out (logout, an account found turned off): the names are kept.js's one list,
+    with what each is and why - the words typed and not sent, the shoot schedule's unsettled attempts (DCR Desktop 2
+    docs/PHOTO-SHOOT-EDITS.md §18, step 2's fix of review round 6), the filter of a project's costs. */
+export { SIGN_OUT_KEYS };
 
 /** End this device's session only. Never fails: offline, the local copy is dropped anyway. */
 export async function signOut() {
   _me = null;
   try { await sb().auth.signOut({ scope: "local" }); } catch (e) { /* offline */ }
   authStorage.clear();
-  for (const k of SIGN_OUT_KEYS) {
-    try { if (typeof localStorage !== "undefined" && localStorage) localStorage.removeItem(k); } catch (e) { /* a blocked store keeps nothing */ }
-  }
-  forgetTyped();
+  forgetAtSignOut();
 }
 
 /** Why Supabase Auth would refuse this password (a sentence), or "" — Desktop 2's rule. */

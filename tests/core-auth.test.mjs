@@ -52,8 +52,10 @@ test("keep me signed in: localStorage; otherwise sessionStorage", () => {
 
 test("a page that finds no session, or is told it ended, drops the questions typed and not sent and leaves for the sign-in page; the shoot schedule's list and the rest stay (DCR Desktop 2 docs/ADMIN-ASSISTANT.md §11)", async () => {
   const C = await import("../site/js/common2.js");
-  const { SIGN_OUT_KEYS, SIGN_OUT_PREFIXES } = await import("../site/js/sb.js");
-  const names = ["localStorage", "location", "supabase"];
+  const { SIGN_OUT_KEYS } = await import("../site/js/sb.js");
+  const DRAFT = "dcr2:myAssistant.draft.v1:", TRIES = "dcr2-photo-attempts";
+  assert.ok(SIGN_OUT_KEYS.includes(DRAFT) && SIGN_OUT_KEYS.includes(TRIES));
+  const names = ["localStorage", "location", "supabase", "window"];
   const had = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
   const set = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
   const store = memStore();
@@ -63,19 +65,20 @@ test("a page that finds no session, or is told it ended, drops the questions typ
     then: (ok) => Promise.resolve({ data: [person], error: null }).then(ok) };
   try {
     set("localStorage", store);
+    set("window", { addEventListener() {} });
     set("location", { pathname: "/my-assistant.html", search: "", hash: "", origin: "https://portal.example.com", href: "https://portal.example.com/my-assistant.html", replace: (to) => { went = to; }, reload() {} });
     set("supabase", { createClient: () => ({ from: () => one, rpc: async () => ({ data: person, error: null }),
       auth: { getSession: async () => ({ data: { session }, error: null }), getUser: async () => ({ data: { user: session && session.user }, error: null }),
         onAuthStateChange: (cb) => { tell = cb; return { data: { subscription: { unsubscribe() {} } } }; } } }) });
-    const draft = SIGN_OUT_PREFIXES[0] + person.id;
+    const draft = DRAFT + person.id;
     const fill = () => {
       store.setItem(draft, JSON.stringify({ t: "Why is A000T1 at 22% margin?" }));
-      store.setItem(SIGN_OUT_KEYS[0], "[]");
+      store.setItem(TRIES, "[]");
       store.setItem("dcr2_theme", "dark");
       went = "";
     };
     const until = async (what) => { for (let i = 0; !went && i < 200; i++) await new Promise((r) => setTimeout(r, 5)); assert.match(went, /^index\.html/, what); };
-    const left = (what) => assert.deepEqual([store.getItem(draft), store.getItem(SIGN_OUT_KEYS[0]), store.getItem("dcr2_theme")], [null, "[]", "dark"], what);
+    const left = (what) => assert.deepEqual([store.getItem(draft), store.getItem(TRIES), store.getItem("dcr2_theme")], [null, "[]", "dark"], what);
     fill();
     C.requireAuth();                                      // (it never answers: the page is on its way out)
     await until("no session");

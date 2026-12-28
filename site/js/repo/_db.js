@@ -8,7 +8,13 @@
    * versioned(...)      a versioned PATCH: .eq('version', v); an empty answer re-reads the row —
                          still there means "changed by someone else" (code PT409, err.current = the
                          row now), otherwise "not found" (PT404);
+   * atMost(q, ms)       a write is given up after LIMIT_MS: from then on a look may say whether it is there (DCR Desktop
+                         2 docs/PORTAL-PARITY.md §6.5); ms: another limit (LOOK_MS for what is read around a write);
    * pageAll(build)      reads 1,000 rows at a time with .range() until a short page. */
+
+import { LIMIT_MS, LOOK_MS } from "../map/sent-words.js";
+
+export { LOOK_MS };
 
 let override = null;
 
@@ -38,6 +44,18 @@ export function must(res) {
   return res.data;
 }
 
+/** The answer to one write, or, after LIMIT_MS (or ms), that there is none; its request is stopped then. */
+export function atMost(q, ms) {
+  const stop = typeof AbortController === "function" ? new AbortController() : null;
+  const asked = stop && typeof q.abortSignal === "function" ? q.abortSignal(stop.signal) : q;
+  let timer = null;
+  const over = new Promise(function (r) {
+    timer = setTimeout(function () { r({ data: null, error: { message: "Failed to fetch: no answer in time.", code: "" }, status: 0 }); if (stop) stop.abort(); }, ms || LIMIT_MS);
+    if (timer && typeof timer.unref === "function") timer.unref();
+  });
+  return Promise.race([asked, over]).finally(function () { clearTimeout(timer); });
+}
+
 export function conflict(current) {
   const e = new Error("Changed by someone else.");
   e.code = "PT409"; e.status = 409; e.current = current || null;
@@ -54,9 +72,9 @@ export function notFound(what) {
 export async function versioned(table, id, version, patch, select) {
   const c = await db();
   const sel = select || "*";
-  const rows = must(await c.from(table).update(patch).eq("id", id).eq("version", version).select(sel));
+  const rows = must(await atMost(c.from(table).update(patch).eq("id", id).eq("version", version).select(sel)));
   if (rows && rows.length) return rows[0];
-  const cur = must(await c.from(table).select(sel).eq("id", id));
+  const cur = must(await atMost(c.from(table).select(sel).eq("id", id), LOOK_MS));
   if (cur && cur.length) {
     // still at the version sent: nothing changed it, so row level security refused the write
     if (version != null && cur[0].version != null && Number(cur[0].version) === Number(version)) throw forbidden();

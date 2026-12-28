@@ -153,11 +153,7 @@ test("plain(): Access rich text as plain words (line breaks kept); &lt; stays as
   assert.equal(M.cleanNote("  one\nline \u2028 two\r\n"), "one line two");
 });
 
-test("leftAfterSend / withPhrase: words typed while sending stay; a phrase is added, never in place", () => {
-  assert.equal(M.leftAfterSend("Framed walls", "Framed walls"), "");
-  assert.equal(M.leftAfterSend("Framed walls. Rain tomorrow", "Framed walls"), "Rain tomorrow");
-  assert.equal(M.leftAfterSend("Framed wallsx", "Framed walls"), "Framed wallsx", "a changed word keeps the whole box");
-  assert.equal(M.leftAfterSend("Framed the walls", "Framed walls"), "Framed the walls");
+test("withPhrase: a phrase is added, never in place of the words", () => {
   assert.equal(M.withPhrase("", "Started today"), "Started today");
   assert.equal(M.withPhrase("Walls up", "Waiting on materials"), "Walls up. Waiting on materials");
   assert.equal(M.withPhrase("Walls up!", "Waiting on materials"), "Walls up! Waiting on materials");

@@ -151,8 +151,11 @@ async function main() {
         }
         await p.size(1280, 900, false);
         await p.eval("window.dispatchEvent(new Event('resize')); true");
-        check(role + ": the top bar is one row at 1366, 1280, 1100 and 900 px (links shown at 1280 and up; folded into the menu only when they do not fit)",
-          bars.every((b) => b.h <= 70 && !b.scrollX && (b.fold ? b.links === 0 : b.rows === 1)) && bars.slice(0, 2).every((b) => !b.fold && b.links === nav.length), JSON.stringify(bars));
+        // (the office has eleven pages in the bar today: they fold at 1366 already. Up to eight always stand there)
+        const shown = await p.eval("Array.from(document.querySelectorAll('#dcr2Nav a')).filter(a => !a.hidden).length");
+        check(role + ": the top bar is one row at 1366, 1280, 1100 and 900 px (all its links or none: folded into the menu when they do not fit, and then at every narrower width)",
+          bars.every((b, i) => b.h <= 70 && !b.scrollX && (b.fold ? b.links === 0 && bars.slice(i).every((n) => n.fold) : b.rows === 1 && b.links === shown)) &&
+          (shown > 8 || bars.slice(0, 2).every((b) => !b.fold)), JSON.stringify({ shown, bars }));
 
         // Time Sheet, desk
         await open(p, "/timesheet.html", "document.querySelectorAll('.cal-day').length === 14");

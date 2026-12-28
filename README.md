@@ -39,7 +39,27 @@ site/                       published as is
                             tiles and quote_commitments only with prices AND financials; no ?id=: the picker)
   report-pm.html            the printable project status report (the worksite copy for anyone without prices)
   js/pm-chart.js            the chart engine both share (derive / layout / svg; pure)
-  project.html tabs Estimate, Takeoffs   (P5a, view and print; Q12 reversed 2026-10-24 for estimates: an Estimator edits
+  project.html              one project, with DCR Desktop 2's tabs in its order (Overview, Estimates, Takeoffs, Money
+                            and Invoices with the financials switch only, Journal, Files, E-mail); Activity and Open
+                            tasks beside the page, a bar at a phone's foot; "The project page's shell" below
+  js/map/project-tabs.js    the tabs, their addresses and every word an old link may hold
+  js/map/rights.js          who may do what, for hiding only; schema-check asks the database for the same 14 people
+  js/map/shown-words.js     amounts typed into words: who hides them in which words, by which rule
+  js/kept.js                every name the site writes to a browser's storage, and when it goes
+  js/pages/layers.js, patience.js   the phone's Back over sheets; what a page says while a weak signal keeps it waiting
+  js/pages/project-head.js  its header: status with Undo, picture, the client's line, call / text / directions, "⋯"
+  js/pages/side-panel.js, thumb-bar.js, foot.js   the sections' frame (beside, over, the whole phone), the bar at a
+                            phone's foot, and what stands at the foot (keyboard, bar, message)
+  js/pages/project-log.js, js/map/activity-view.js, note-steps.js, js/pages/note-ticks.js   Activity: the days, the chips, the
+                            box, the usual steps, ticks and to-dos
+  js/pages/project-tasks.js, task-acts.js, task-edit.js, js/map/task-edit.js   Open tasks; change, hand over, delete (My Tasks too)
+  js/map/merge.js           two people saved the same row: DCR Desktop 2's answers, held to its own cases
+  js/pages/kept-words.js    typed words kept on the device: read back, shown once when they may not be sent any more
+  js/pages/capture-bar.js   photo, video, voice note, site note: on Files, and behind "+" on every tab
+  js/pages/menu.js          a menu at its button, a sheet at a phone's foot; the clipboard
+  js/map/phone.js, project-links.js, keys.js   a client's numbers (DCR Desktop 2's own rule and cases), the full name and
+                            Google Maps, the page's keys ("?" lists them)
+  project.html tabs Estimates, Takeoffs   (P5a, view and print; Q12 reversed 2026-10-24 for estimates: an Estimator edits
                             them, see "The web estimate editor" below) the estimates and change orders in the office's
                             order, crew lines, item flags; Labor / Material / Total and the contract strip with prices
                             only; the takeoffs by group (a line's level, in the takeoff's group order - owner
@@ -147,6 +167,7 @@ site/                       published as is
   js/install.js, js/push2.js, sw.js, manifest.json, icons/
   js/shell/*.js             the scripts of the four pages above
   js/repo/*.js              data modules (the only code that talks to the database)
+  js/repo/list-names.js     the names for the lists a page fetches later, also in a page that was open before a publish
   js/map/*.js               Desktop 2 rows <-> the shapes the old pages use (pure)
   js/pages/*.js             the project pages' screens
   js/repo/photo.js, js/map/photo.js  the shoot schedule's data layer (the photographer screen program, P3; DCR Desktop 2
@@ -246,7 +267,7 @@ tools/e2e-p5b-books.mjs     the P5b books: The Books, the bill page, the approva
                             a manager without, accountant, lead, field, view-only; phone and desk, light and dark;
                             acceptance checks 2, 3 and 5); e2e-demo runs it (--p5books); the demo approver is
                             approver@demo.test
-tools/e2e-p5b-ledger.mjs    the P5b ledger: Expenses & receipts, the project's Expenses and Payments tabs, the printed
+tools/e2e-p5b-ledger.mjs    the P5b ledger: Expenses & receipts, the project's Money and Invoices tabs, the printed
                             expense report (every role; phone and desk, light and dark); e2e-demo runs it (--p5ledger)
 tools/e2e-p5c-sub.mjs       the P5c subcontractor form signed out on a phone (search, refusals, honeypot, the paperwork,
                             the reference) and its review for every role (accept, "already done", reject, the change
@@ -344,8 +365,18 @@ tools/e2e-p10-photo-files-pglite.mjs  one pass on pglite-serve with the REAL mig
 tools/publish-check.mjs     what pushing a branch to main would publish, read for a numbered street address: every
                             commit as pushed one by one (what one adds and a later one removes is still published by
                             the one that added it), or --squash one squashed commit of the range; each message and run
-                            of added lines also read with its line breaks folded (a wrapped address or picture); a
+                            of added lines also read with its line breaks folded (a wrapped address or picture); a phone
+                            number without a 555 and a job number other than A000*, A267 and A9xx too; a
                             picture file let through by its made-up name said in the report; read-only
+tools/ready.mjs             all eight groups of tests on an LF copy of the exact commit -> .ready/<commit>.json (green only
+                            when every group ran and passed)
+tools/publish.mjs           says whether a commit may go live (one commit on what is live, green, a new cache name, nothing
+                            private in it); pushes it only with --push, on the owner's yes
+tools/e2e-pp1.mjs           the project page's shell: tabs, sections, Activity and Open tasks (two people at once, words kept over a killed
+                            page, a right taken away), My Tasks, the bar, the header and the keys on a phone, a tablet
+                            and two computers' widths, every old address for six people, the phone's Back, a line that does not answer (also just after a publish), signing in and out
+tools/schema-check-pp1.mjs  who may do what: the page's table against app.can_edit for 14 people, and every kind of task and note
+                            changed, ticked, handed over and deleted by each of them (schema-check runs it)
 tools/pglite-rest.mjs       the supabase-js subset answered by PGlite as the Data API would
 tools/cdp.mjs               the small Chrome DevTools driver the two browser tools share
 ```
@@ -430,7 +461,10 @@ DCR_DESKTOP2_DIR=<folder> PGLITE_DIR=<folder> node tools/e2e-p10-photo-pglite.mj
 node tools/photo-words.mjs [--check]                # the photo files' words from tests/vectors/photo_files_cases.json
 node tools/e2e-p10-photo-files.mjs --out <folder>  # the photo files walk + audits (files_*.png; --shots some|none)
 DCR_DESKTOP2_DIR=<folder> PGLITE_DIR=<folder> node tools/e2e-p10-photo-files-pglite.mjs --out <folder>   # real migration + real gdrive
+node tools/e2e-pp1.mjs --out <folder>              # the project page's shell (pp1_*.png; --only tabs,side,activity,tasks,head,links,back,line,auth)
 node tools/publish-check.mjs [--squash] [--base origin/main] [<branch>]   # what a push to main publishes (exit 1: found)
+DCR_DESKTOP2_DIR=<folder> PGLITE_DIR=<folder> node tools/ready.mjs        # all of it on an LF copy of the commit (--list: what)
+node tools/publish.mjs [<commit>]                  # may this commit go live? (--push: on the owner's yes only)
 ```
 
 - `tools/check-pages.mjs` and `tools/e2e-demo.mjs` start the demo server on a free port and run a
@@ -623,7 +657,12 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   accepted once: a lost answer never makes a second message); five may wait. The answers come from DCR Agents 2
   on the DCR server and arrive over Realtime on one's own rows (a channel that drops puts the page back on its
   5-second read at once). Items the office added are only ticked done.
-  Drafts and the language are kept per profile (`dcr2:myAssistant.*`).
+  On a weak signal it says so after 2.5 seconds, as the project page does (`pages/patience.js`); a change that got no
+  answer is looked for before a word is said about it, in the form the database keeps the words in (`map/assistant.js`
+  keptSame), and what was typed for it stays in its box until it is saved; the box rests meanwhile. A question without an
+  answer keeps its client id until it stands in the chat: the box is then emptied, and the same words are a new question.
+  A question typed and not sent and the language are kept per profile (`dcr2:myAssistant.*`); the question goes at every end
+  of the sign-in, and signing out asks first (`js/kept.js`).
 - **Assistants** (`assistant-admin.html`, admins) turns a person's assistant on or off and the office's reading
   of their chat and notes (`assistant_set`; from when it is turned on - what was written before stays private, and
   the person gets a note each time it changes), shows one person (`assistant_office_view`: the chat and the notes
@@ -640,8 +679,8 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   long table scrolls inside itself, its headings, its total and its first column in sight) and cards to tap: a task
   update, with the task's job (`repo/tasks.js addNote`, its client key `aa:<message>:<place>`: two taps, or two devices,
   write one), and a note to keep (`memory.add`; the database marks one whose words are the records', the lists say so,
-  and it goes with the person's right). A question typed and not sent leaves this device at every sign-out (`js/sb.js
-  SIGN_OUT_PREFIXES`). Everything is text; a table's row links to `project.html`, `bill.html` or `my-tasks.html` by an
+  and it goes with the person's right). A question typed and not sent leaves this device at every end of the sign-in
+  (`js/kept.js`, "close"). Everything is text; a table's row links to `project.html`, `bill.html` or `my-tasks.html` by an
   id of digits and nothing else. When the switch or the person's right goes, every such answer leaves the page the
   next time it asks, and an open dialog with a reminder's words closes (`common2.js closeDialogs`): it asks when it is
   looked at again, and every minute while an admin has it open (a turned-off account hears nothing over Realtime). An
@@ -723,7 +762,7 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   Users. DCR Desktop 2 itself is not gated by the OneDrive switch (each PC writes through its own OneDrive sync).
   The sign-in reads the two columns when the database has them and asks again without them before that
   migration, so the site may go out first; `shell.js can()` uses them as button hints only.
-- **New Project** (the Board's "＋ New Project", `board.html?new=1`, and "＋ New project" on a project page):
+- **New Project** (the Board's "＋ New Project", `board.html?new=1`, and "New project…" in a project page's "⋯"):
   one dialog (`js/pages/new-project.js`): name, address, city, state, ZIP, the client, start date, how it starts,
   scope and the labor rate's zone (a zone alone needs no prices switch; a custom rate does). One attempt: Create
   waits for its answer, a lost answer says the project may exist and sends nothing more; closing the dialog
@@ -1183,11 +1222,13 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
 - `<script src="js/config.js">`, then the pinned supabase-js
   (`https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js`, `defer`),
   then the page's `<script type="module">`. Every CDN script names an exact version.
-- Browser-side names are Portal 2's own: session `dcr2-auth`, cache `dcr-portal2-v4` (check-off notes, DCR Desktop 2.26), IndexedDB
+- Browser-side names are Portal 2's own: session `dcr2-auth`, cache `dcr-portal2-v<n>` (`site/sw.js`, its first line; the tests
+  read it from there), IndexedDB
   `dcr2Uploads`, drafts `dcr2JrnDraft:<profile>:<project>`, theme `dcr2_theme`, city cache
   `dcr2CityGeo`, Site Photos' last job list `dcr2CaptureJobs:<profile>`, locks
   `dcr-portal2-single-instance`, `dcr2-upload-queue` and `dcr2-journal-drafts`, My Assistant's drafts `dcr2:myAssistant.draft.v1:<profile>`. Never the old portal's
-  names.
+  names. Every name a page writes has its line in `js/kept.js`: what it is and when it goes (signed out, the sign-in ran out,
+  another person on the same phone).
 - The sign-in form ships inert (a disabled fieldset, `method="post"`, no `name` attributes) and only
   its script enables it: a press before the script has loaded sends nothing. The service worker keeps
   the site's files under their path only, never with a query string.
@@ -1211,7 +1252,48 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   `connect-src` and nowhere else (`PAGE_CONNECT`): today `project.html` and the OneDrive host (Part 4).
 - The service worker precaches every page with everything it loads (`tests/core-sw.test.mjs` checks the
   whole import graph), so the installed app also opens offline from a cold start; a new page or module is
-  added to `SHELL` in `site/sw.js` (and the cache name bumped with each release that changes the worker).
+  added to `SHELL` in `site/sw.js`, or to `tests/sw-not-kept.mjs` with the reason a phone does not keep it (money,
+  the office's editors). **Every publish that changes a file under `site/` takes the next cache name**, a roll back too:
+  a page load takes all its files from one version by that name (`tools/publish.mjs` refuses otherwise).
+- Nobody waits for ever: a page's files and the sign-in check are waited for 2.5 seconds, then the page opens with what
+  the device has kept; a tab whose code or data does not come says "The signal is weak" with Try again.
+- Words people type go through `ctx.words("<kind>")` on the project page (`js/map/shown-words.js`), never through a mask of
+  the page's own: a kind that is not in its table is an error.
+
+## The project page's shell (Portal = Desktop, step PP1) in short
+
+- The tabs are DCR Desktop 2's, in its order (`dcrdesk/ui/pages/project/workspace.py`); `tests/pp1-tabs.test.mjs` reads that
+  file when `DCR_DESKTOP2_DIR` names it. Expenses and Payments became the parts Costs and Bills of **Money**, what the client
+  owes is **Invoices**, Mailing is **E-mail**, Log is **Activity** and Tasks is **Open tasks**: the two are no tabs any more,
+  they stand beside the page.
+- A section stands beside the page from 1,500 px (from 1,260 px when pinned), over it from the right between 700 and that,
+  and fills a phone above its bar. Which one, open or closed, the pin and the width are remembered by account on the device.
+  Closing one never loses typed words: a dot says that they wait. `map/project-tabs.js` holds the widths and the four places
+  of the thumb's bar by role; "+" offers what the person may add.
+- "Save now" is gone (the page saves by itself; Cmd/Ctrl+S does it at once), "+ New project", the old portal, the day report
+  and copying are in "⋯". The keys are listed by "?".
+- Every old link opens what it meant and the address becomes the new one: `?tab=` with Desktop's words and the Portal's old
+  ones, `?side=` for Activity and Open tasks, `&part=costs`, `&log=`, `&task=`, `&estimate=`, `&item=`, `&folder=`... A person
+  who may not see money gets the Overview and the reason, and no money code is fetched.
+- **Activity** has Desktop's days, newest first (`map/activity-view.js`), the chips count and choose the kinds, "Open to-dos"
+  leaves those, and the words are looked for as they are shown (an amount this person does not see is not found either). A
+  note is kept on the device from the first letter until it is sent; one whose answer got lost is looked up before it is
+  sent again. The usual steps come from Settings in Desktop.
+- **Open tasks** has the project's tasks and, under them, the to-dos of Activity. "⋯" (also a long press or a right-click)
+  offers what the person may do: change, hand over, delete, and the same on My Tasks. The Change sheet stays right while
+  somebody else saves the same task: boxes nobody touched take their words, a touched one shows theirs under it, and Save
+  asks only about a box that both changed (`map/merge.js`).
+- When a right is taken away while a page is open, the page opens again with the rights of now; words that may not be sent
+  any more are shown once, to copy, and removed from the device when that box was closed with its button or the words were
+  copied (`js/pages/kept-words.js`).
+- An amount in a project's own words (name, address, city, client, tags) is hidden without prices on every page that lists or
+  names projects, in the searches and in what Site Photos keeps: a page masks the projects as it reads them
+  (`map/projects.js` shownProject). `tests/pp1-whole-pages.test.mjs` opens those pages with such amounts, and fails for a new
+  page that reads projects without it.
+- The Board's log entry belongs to its project and a note of the Progress chart to its item: another one may be opened while
+  it is on its way, it is sent once, and how it ended is said with its name.
+- A tab's code is fetched when it is opened. The phone's Back closes the top sheet first (`js/pages/layers.js`), and asks
+  before typed words are lost.
 
 ## Publishing (go-live)
 

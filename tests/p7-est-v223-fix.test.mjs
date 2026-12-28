@@ -131,14 +131,16 @@ test("C21 the modal's optional third button: Cancel | altText | OK; it answers \
 
 test("C21 the editor: the item, estimate and new-group sheets ask \"Save changes?\" (Save closes once the save went through, Don't save closes, Cancel stays); the group sheet keeps its question", () => {
   const page = code(read("js/pages/project-estimate-edit.js"));
-  const close = page.slice(page.indexOf("async function closeSheet("), page.indexOf("function showErr("));
+  const close = page.slice(page.indexOf("function mayClose("), page.indexOf("function showErr("));
+  const sheet = code(read("js/pages/sheet.js"));
   assert.match(page, /const SAVE_QUESTION = \{ item: "This item has changes that are not saved yet\.", est: "[^"]+",\s*newgrp: "[^"]+" \};/,
     "DCR Desktop 2's words for an item");
-  assert.match(close, /modal\(\{ title: "Save changes\?", message: SAVE_QUESTION\[s\.kind\], okText: "Save", altText: "Don't save", cancelText: "Cancel", fields: \[\] \}\)/);
-  assert.match(close, /if \(state\.sheet !== s \|\| \(r !== true && r !== "alt"\)\) return;\s*if \(r === true\) \{ sheetAct\("save"\); return; \}/,
+  assert.match(sheet, /modal\(\{ title: "Save changes\?", message: message, okText: "Save", altText: "Don't save", cancelText: "Cancel", fields: \[\] \}\)/);
+  assert.match(sheet, /return r === true \? "save" : r === "alt" \? "leave" : "stay";/);
+  assert.match(close, /const r = await askSave\(SAVE_QUESTION\[s\.kind\]\);\s*if \(r === "save" && state\.sheet === s\) sheetAct\("save"\);\s*return r === "leave";/,
     "Save is the sheet's own Save: it closes the sheet only when the write went through");
   assert.match(close, /Leave without saving\?/, "the group sheet (no Save) keeps its question");
-  assert.ok(!/[{,\s]grp:/.test(page.slice(page.indexOf("const SAVE_QUESTION"), page.indexOf("async function closeSheet("))), "not for the group sheet");
+  assert.ok(!/[{,\s]grp:/.test(page.slice(page.indexOf("const SAVE_QUESTION"), page.indexOf("function mayClose("))), "not for the group sheet");
   assert.match(code(read("js/common2.js")), /const alt = card\.querySelector\("#dcrMoAlt"\);\s*if \(alt\) alt\.addEventListener\("click", \(\) => close\("alt"\)\);/);
 });
 

@@ -14,7 +14,9 @@
    * hoursBetween(from, to)          timesheet hours by employee for the side block (never turned into money);
    * projectExpenses(pid, opts)      one project's costs as ledger rows (the project's Expenses tab, the
                                      printed expense report); opts.prices as loadLedger's;
-   * projectPayments(projectId)      one project's bills with their payments, and its invoices with their lines
+   * projectBills(projectId)         one project's bills with their payments (its Money tab, Bills);
+   * projectInvoices(projectId)      one project's invoices with their lines and client payments (its Invoices tab);
+   * projectPayments(projectId)      both: one project's bills with their payments, and its invoices with their lines
                                      and client payments (the project's Payments tab);
    * receiptUrl(file, seconds)       a signed URL for one receipt (120 s for a document, BLUEPRINT 2.2.5).
    Writes (M5b RPCs — app.can_edit('money'): an admin, or a manager or accountant with financials; the
@@ -49,7 +51,7 @@
 import { db, must, idOf, pageAll, versioned } from "./_db.js";
 import { insertOne } from "./_rows.js";
 import { loadProjects } from "./projects.js";
-import { nameBook } from "./people.js";
+import { listBook } from "./list-names.js";
 import { signedUrl } from "./files.js";
 import { toLedgerRow, CARDS, hoursByEmployee, lineLabel } from "../map/ledger.js";
 
@@ -66,7 +68,7 @@ const BILL_ROW_COLS = "id, project_id, estimate_item_id, kind, vendor_name, invo
 export const BILL_COLS = BILL_ROW_COLS + "payments(" + PAYMENT_EMBED_COLS + ", " + PAYMENT_VOID_COLS.join(", ") + ")";
 export const BILL_COLS_BEFORE = BILL_ROW_COLS + "payments(" + PAYMENT_EMBED_COLS + ")";
 export const INVOICE_COLS = "id, project_id, number, invoice_date, due_date, description, status, sent_date, deleted_at, " +
-  "invoice_lines(amount), client_payments(id, paid_date, amount, method, reference)";
+  "invoice_lines(id, amount), client_payments(id, paid_date, amount, method, reference)";
 export const EMPLOYEE_COLS = "id, full_name, active";
 
 /** The M5b ledger RPCs, by name and argument (one place to keep in step with the migration). */
@@ -113,7 +115,7 @@ async function context(c, costs, opts) {
     byIds(c, "estimate_items", "id, estimate_id, name, description, group_name", "id", itemIds),
     pageAll((cl) => cl.from("employees").select(EMPLOYEE_COLS).order("id", { ascending: true })),
     receiptsOf(c, costs.map((r) => r.id)),
-    nameBook(),
+    listBook(),
   ]);
   const estimates = await byIds(c, "estimates", "id, kind, number, co_number, name", "id", items.map((i) => i.estimate_id));
   const byCost = {};
@@ -182,15 +184,24 @@ export async function withVoids(read, cols, before) {
   return read(before);
 }
 
-/** One project's bills (with payments: a voided one carries voided_at) and invoices (with lines and client payments). */
-export async function projectPayments(projectId) {
+/** One project's bills with their payments (a voided one carries voided_at). */
+export async function projectBills(projectId) {
   const c = await db();
   const pid = idOf(projectId);
-  const [bills, invoices] = await Promise.all([
-    withVoids((cols) => c.from("bills").select(cols).eq("project_id", pid).order("id", { ascending: true }).then(must), BILL_COLS, BILL_COLS_BEFORE),
-    c.from("invoices").select(INVOICE_COLS).eq("project_id", pid).order("invoice_date", { ascending: false }).then(must),
-  ]);
-  return { bills: (bills || []).filter((b) => !b.deleted_at), invoices: (invoices || []).filter((i) => !i.deleted_at) };
+  const bills = await withVoids((cols) => c.from("bills").select(cols).eq("project_id", pid).order("id", { ascending: true }).then(must), BILL_COLS, BILL_COLS_BEFORE);
+  return (bills || []).filter((b) => !b.deleted_at);
+}
+
+/** One project's invoices to the client, newest first, with their lines and the client's payments. */
+export async function projectInvoices(projectId) {
+  const c = await db();
+  const rows = must(await c.from("invoices").select(INVOICE_COLS).eq("project_id", idOf(projectId)).order("invoice_date", { ascending: false }));
+  return (rows || []).filter((i) => !i.deleted_at);
+}
+
+export async function projectPayments(projectId) {
+  const [bills, invoices] = await Promise.all([projectBills(projectId), projectInvoices(projectId)]);
+  return { bills, invoices };
 }
 
 /** A signed URL for one receipt (cloud rows only; a local row lives on the office computers). */

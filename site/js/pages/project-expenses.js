@@ -1,4 +1,4 @@
-/* Project tab Expenses (P5b; MODULES §3 "Project tabs Expenses, Payments" — Redesign; BLUEPRINT 3.3.11
+/* Project tab Money, the part Costs (called Expenses until PP1: DCR Desktop 2 docs/PORTAL-PARITY.md §3.1; P5b, MODULES §3 "Project tabs Expenses, Payments" — Redesign; BLUEPRINT 3.3.11
    "Expenses and Receipts (ledger)", "Printed expense report").
 
    The project's cost rows (DCR Desktop 2 `costs`, read with the financials switch), the old Expenses tab's
@@ -20,7 +20,7 @@
    employee are kept on Expenses & receipts (ledger.html). Receipts (files.cost_id) open in the viewer
    (js/pages/file-viewer.js: a picture in place, "N of M"; a PDF in its own tab).
 
-   Loaded only for people with the financials switch (project.js imports it on demand). */
+   Loaded only for people with the financials switch (project-money.js imports it on demand). */
 
 import * as EF from "../expense-filter.js";
 import * as repo from "../repo/ledger.js";
@@ -30,8 +30,10 @@ import * as uploads from "./uploads.js";
 import { RECEIPT_ACCEPT } from "../map/cost-form.js";
 import { rowDrops } from "./file-drop.js";
 import { openViewer } from "./file-viewer.js";
+import { readFailed, readWell, makeReads, readAnew } from "./patience.js";
 
-let host = null, seq = 0, timer = null, qTimer = null;
+let host = null, timer = null, qTimer = null;
+const reads = makeReads();
 const st = { ctx: null, rows: null, f: EF.defaults(), view: [], queue: [], attachFor: null, unqueue: null, drops: null, dropsOn: null };
 /** the cost dialog and the receipt step (money code: fetched when first used) */
 const dialog = () => import("./expense-dialog.js");
@@ -48,11 +50,11 @@ export function render(ctx, el) {
   let f = null;
   try { f = EF.fromQuery(new URLSearchParams(location.search)); } catch (e) { f = null; }
   st.f = f || EF.load(ctx.pid) || EF.defaults();
-  host.innerHTML = '<div class="pj-empty">Loading expenses…</div>';
+  host.innerHTML = '<div class="pj-empty">Loading costs…</div>';
   host.addEventListener("click", onClick);
   host.addEventListener("change", onChange);
   host.addEventListener("input", onInput);
-  load();
+  const first = load();
   // a money editor's rows take dropped and pasted receipts (heard on this tab's pane, never on the page)
   if (canTag(ctx.me) && st.dropsOn !== host) {
     if (st.drops) st.drops();
@@ -69,7 +71,14 @@ export function render(ctx, el) {
       if (evt && evt.type === "done" && evt.item && evt.item.costId !== null && evt.item.costId !== undefined) reload();
     }).then(function (off) { st.unqueue = off; }, function () {});
   }
+  return first;
 }
+
+/** Reads it again ("Try again"). */
+export function read() { return load(); }
+
+/** Shown again: its filter goes back into the address (another tab had taken it out). */
+export function shown() { if (st.rows) persist(); }
 
 /* the receipts still on their way, in each row's receipt cell (only those spans change: typing in the search box
    is not disturbed) */
@@ -87,28 +96,34 @@ function paintQueue() {
 
 async function load() {
   if (!host) return;
-  const my = ++seq;
+  const my = reads.next();
   try {
     const rows = await repo.projectExpenses(st.ctx.pid, { prices: !!st.ctx.prices });   // the line's words (lineLabel)
-    if (my !== seq) return;
+    if (reads.late(my)) return;
+    reads.drew(my);
     st.rows = rows;
+    readWell(host);
     paint();
   } catch (e) {
-    if (my !== seq) return;
-    host.innerHTML = '<div class="pj-empty">' + esc(st.ctx.errorText(e)) + "</div>";
+    if (!reads.last(my)) return;
+    readFailed(st.ctx, host, e, st.rows ? null : host);
   }
 }
 
+/** Is this cost among those shown (project.js: one deleted for good tells its number alone)? */
+export function shows(table, id) {
+  return table === "costs" && (reads.busy() || (st.rows || []).some(function (c) { return String(c.id) === String(id); }));
+}
 /** A change arrived (live): read again, once per burst. */
 export function reload() {
   if (!host) return;
   clearTimeout(timer);
-  timer = setTimeout(load, 400);
+  timer = setTimeout(function () { readAnew(host, !st.rows, load); }, 400);
 }
 
 function active() {
-  const t = document.querySelector(".pj-tab.active");
-  return t && t.getAttribute("data-tab") === "expenses";
+  const at = st.ctx && st.ctx.open;
+  return !!at && at.tab === "money" && at.part === "costs";
 }
 
 // Remember the filter for this project: in the address (reload, Back and the report's ← Back land on the same
@@ -118,7 +133,8 @@ function persist() {
   try {
     if (!active()) return;
     const u = new URL(location.href);
-    u.searchParams.set("tab", "expenses");
+    u.searchParams.set("tab", "money");
+    u.searchParams.set("part", "costs");
     EF.applyToUrl(u, st.f);
     history.replaceState(history.state, "", u);
   } catch (e) { /* not important */ }
@@ -156,7 +172,7 @@ function paint() {
     "</div>";
   const note = '<p class="pjm-note">Costs can be added here or in DCR Desktop 2 (the project\'s Money tab). Costs have no delete: correct one, ' +
     "or add a negative credit. Cost is materials, subcontractors and labour; " +
-    "equipment and other rows are listed on their own. Vendor bills and client invoices are on the Payments tab." +
+    "equipment and other rows are listed on their own. Vendor bills are under Bills, the client's invoices on the Invoices tab." +
     (canTag(ctx.me) ? " Reconciled and the employee are kept on Expenses &amp; receipts. Receipts: ＋📎 on a row (several at once), drop files on a row, " +
       "or click a row and press Ctrl+V to paste a screenshot." : "") + "</p>";
 

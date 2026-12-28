@@ -3,8 +3,9 @@
    page, "This account is not active", and network errors that never sign anyone out.
    One attempt per press: Supabase allows 30 sign-ins per 5 minutes per address, and the office PCs
    share the same address. */
-import { signIn, session, me, signOut, isNetworkError, forgetSavedPlans, storedUserId } from "../sb.js";
-import { safeNext, scrubbedSearch, errorText, company, companyInfo, landingFor, markLanded } from "../common2.js";
+import { signIn, session, me, signOut, isNetworkError, forgetSavedPlans, storedUserId, hasStoredSession, cachedMe } from "../sb.js";
+import { safeNext, scrubbedSearch, errorText, company, companyInfo, landingFor, markLanded, firstAnswer } from "../common2.js";
+import { signInEnded } from "../kept.js";
 import "../install.js";
 
 const $ = (id) => document.getElementById(id);
@@ -41,16 +42,23 @@ function paintBrand() {
 }
 
 /* Already signed in on this device: straight on (replace, so this page is no back-target).
-   Only a real "signed out" answer keeps them here; a connection problem keeps the stored sign-in. */
+   Only a real "signed out" answer keeps them here; a connection problem keeps the stored sign-in. On a weak signal the
+   next page is opened with the profile this device read last: its own check goes on there (common2.js requireAuth). */
 async function alreadyIn() {
-  let s;
-  try { s = await session(); } catch (e) { return; }
-  if (!s) return;
-  let p;
-  try { p = await me(); } catch (e) {
-    if (!isNetworkError(e)) showError(errorText(e));
+  const last = hasStoredSession() ? cachedMe() : null;
+  const kept = last && last.active && last.role !== "agents" ? last : null;
+  let signedIn = false;
+  const first = await firstAnswer((async () => {
+    signedIn = !!(await session());
+    return signedIn ? me() : null;
+  })(), kept, 2500);
+  if (first.late) { location.replace(nextAfterPassword(kept)); return; }
+  if (first.error) {
+    if (signedIn && !isNetworkError(first.error)) showError(errorText(first.error));
     return;
   }
+  if (!signedIn) { signInEnded(); return; }          // (kept.js: the words left here wait for the same person, 7 days)
+  const p = first.value;
   if (!p || !p.active || p.role === "agents") {
     // the plans a turned-off account saved here go first: the account the profile was read for, never a newer sign-in
     if (p && p.id && p.id === storedUserId()) await forgetSavedPlans(p.id);

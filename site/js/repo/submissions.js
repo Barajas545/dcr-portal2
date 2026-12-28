@@ -18,7 +18,7 @@
    "already done" (23514). */
 
 import { db, must, idOf, forbidden, pageAll } from "./_db.js";
-import { nameBook } from "./people.js";
+import { listBook } from "./list-names.js";
 import { canReview, toSubmission, counts, REJECT_NOTE_MAX } from "../map/submissions.js";
 
 export const SUB_COLS = "id, reference, kind, state, project_id, project_label, vendor_company, contact_name, contact_email, contact_phone, " +
@@ -63,7 +63,7 @@ export async function list(me) {
   const billIds = rows.filter((r) => r.state === "accepted" && r.bill_id).map((r) => r.bill_id);
   const [projRows, nameOf, notices, billRows] = await Promise.all([
     rows.length ? byIds(c, "projects", "id, number, name", rows.map((r) => r.project_id)) : Promise.resolve([]),
-    nameBook(),
+    listBook(),
     waiting.length ? noticesOf(c, waiting) : Promise.resolve(new Map()),
     billIds.length ? byIds(c, "bills", "id, approved_at, void, deleted_at", billIds).catch(() => []) : Promise.resolve([]),
   ]);

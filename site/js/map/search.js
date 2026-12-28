@@ -20,24 +20,30 @@ import { scrubMoney } from "../scrub-money.js";
 
 export const LIMIT = 20;
 
-// the words of a hit the page shows, masked (below); the database matched these and unseen ones too (an item's
-// description and material, a task's description and category), as typed
-const SHOWN = { items: ["name", "group_name"], tasks: ["title"], files: ["name"] };
+// the words of a hit the page shows, masked (below); the database matched these and unseen ones too (a project's scope of
+// work, an item's description and material, a task's description and category), as typed
+const SHOWN = { projects: ["number", "name", "address", "city", "client_name"], items: ["name", "group_name"], tasks: ["title"], files: ["name"] };
 
 function join(parts, sep) { return parts.filter(function (x) { return x != null && String(x).trim() !== ""; }).join(sep || " · "); }
 
-/** opts: {numberOf, mask, prices, q}; prices false: an item, task or file is kept when q (as the database reads it:
+/** The database takes "267", "a267" and "0267" for the number A267: such a hit is no word of the project. */
+function isNumber(q, number) {
+  const a = /^a?(\d{1,4})(-[a-z]{1,2}|t\d)?$/.exec(q), b = /^a(\d+)(.*)$/.exec(String(number || "").toLowerCase());
+  return !!a && !!b && Number(a[1]) === Number(b[1]) && (!a[2] || a[2] === b[2]);
+}
+
+/** opts: {numberOf, mask, prices, q}; prices false: a project, an item, a task or a file is kept when q (as the database reads it:
     trimmed, any case) is in what this person is shown of it - "12,000" never keeps "Rail $12,000", shown "Rail
     (amount hidden)", so watching which hits stay can't spell an amount out (DCR Desktop 2's global search) - or when
-    the database found it through words the page doesn't show (an item's material, a task's description: q is in
-    none of its shown words as typed) and q has no digit, which every amount has. An item's name and group show by
+    the database found it through words the page doesn't show (a project's scope, an item's material, a task's
+    description: q is in none of its shown words as typed) and q has no digit, which every amount has. An item's name and group show by
     the database's no-price rule (scrubMoney over the mask: app.priceless_text, as the Estimate tab - "400 dollars",
     "Deposit 1,200" too). */
 export function toGroups(res, opts) {
   res = res || {};
   opts = opts || {};
   const numberOf = opts.numberOf || function () { return ""; };
-  // names people typed (files, tasks) may quote an amount: masked for people without prices (Q28)
+  // names people typed (projects, files, tasks) may quote an amount: masked for people without prices (Q28)
   const mask = typeof opts.mask === "function" ? opts.mask : function (t) { return t; };
   // an item's name and group without prices: the database's own no-price words (the Estimate tab's estimate_print)
   const itemMask = opts.prices === false ? function (t) { return scrubMoney(mask(t)); } : mask;
@@ -50,6 +56,7 @@ export function toGroups(res, opts) {
     const has = function (t) { return String(t).toLowerCase().indexOf(needle) !== -1; };
     const field = function (f) { return r && r[f] != null ? String(r[f]) : ""; };
     if (SHOWN[key].some(function (f) { return has(m(field(f))); })) return true;
+    if (key === "projects" && isNumber(needle, r && r.number)) return true;
     return !/\p{Nd}/u.test(needle) && !SHOWN[key].some(function (f) { return has(field(f)); });
   }
   const groups = [];
@@ -61,9 +68,10 @@ export function toGroups(res, opts) {
     groups.push({ label: label, key: key, total: rows.length, more: more, items: rows.map(mapper) });
   }
   add("Projects", "projects", res.projects, function (p) {
+    const w = function (f) { return p[f] ? mask(p[f]) : ""; };
     return {
-      title: join([p.number, p.name], " — "),
-      sub: join([p.address, p.city, p.client_name, statusLabel(p.status)]),
+      title: join([p.number, w("name")], " — "),
+      sub: join([w("address"), w("city"), w("client_name"), statusLabel(p.status)]),
       href: "project.html?id=" + encodeURIComponent(p.id),
       thumbId: p.id, projectId: p.id,
     };

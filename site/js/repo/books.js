@@ -40,7 +40,7 @@
    in no sum. */
 
 import { db, must, idOf, notFound, forbidden, pageAll, versioned } from "./_db.js";
-import { nameBook } from "./people.js";
+import { listBook } from "./list-names.js";
 import { contactRows as readContacts } from "./contacts.js";
 import { buildDesk, approvalsQueue, toBill, toPayment, seesBooks, canApprove, canMoney, cleanRef, MEMO_MAX, PAYEE_MAX, CHECK_NUMBER_MAX,
   APPROVAL_NOTE_MAX, dayOf } from "../map/books.js";
@@ -137,7 +137,7 @@ export async function loadDesk(me, opts) {
     readContacts((cols) => pageAll((cl) => cl.from("contacts").select(cols).order("id", { ascending: true })), CONTACT_COLS),
     pageAll((cl) => cl.from("quotes").select("id, project_id, vendor_contact_id").order("id", { ascending: true })),
     pageAll((cl) => cl.from("costs").select("id, project_id, cost_date, kind, amount, hours, rate").gte("cost_date", from30).order("id", { ascending: true })),
-    nameBook(),
+    listBook(),
   ]);
   // receipts linked to those costs (M5b files.cost_id); a failed read is said, never taken for "no receipt"
   const ids = (costs || []).map((x) => x.id);
@@ -169,7 +169,7 @@ export async function loadBill(id, me) {
       ? c.from("quotes").select("id, project_id, kind, status, vendor_contact_id, vendor_name" + (prices ? ", prices:quote_prices(amount)" : "")).eq("id", row.quote_id).then(must)
       : Promise.resolve([]),
     c.from("current_files").select(FILE_COLS).eq("bill_id", bid).order("created_at", { ascending: false }).then(must),
-    nameBook(),
+    listBook(),
   ]);
   let files = fileRows || [];
   if (row.document_file_id != null && !files.some((f) => String(f.id) === String(row.document_file_id))) {
