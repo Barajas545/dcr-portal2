@@ -16,7 +16,7 @@
 
    No inline script or handler anywhere: the pages' security policy refuses them. */
 
-import { sb, me, session, signOut, cachedMe, hasStoredSession, isNetworkError, onAuth, storedUserId, forgetSavedPlans } from "./sb.js";
+import { sb, me, session, signOut, cachedMe, hasStoredSession, isNetworkError, onAuth, storedUserId, forgetSavedPlans, forgetTyped } from "./sb.js";
 import { maskAmounts, fmtMoney, DASH } from "./money-mask.js";
 import { onPresence } from "./live.js";
 
@@ -490,6 +490,14 @@ export function toast(message, opts) {
    this change?": Keep it; photo shoot edits, cleanup 2).                                       */
 const modalStack = [];
 
+/** Every open dialog closed as with Cancel, and its words and fields gone from the page: for a page that loses the right to
+    what it shows (My Assistant, when the account is turned off). */
+export function closeDialogs() {
+  while (modalStack.length) modalStack[modalStack.length - 1].close();
+  const host = document.getElementById("dcrModalHost");
+  if (host) host.querySelector(".dcr-mo-card").innerHTML = "";
+}
+
 function modalHost() {
   let host = document.getElementById("dcrModalHost");
   if (host) return host;
@@ -541,7 +549,7 @@ export function modal(opts) {
       '<button type="button" class="btn btn-sm' + (o.danger ? " dcr-mo-danger" : "") + '" id="dcrMoYes">' + h(o.okText || "OK") + "</button></div>";
 
     host.classList.add("open");
-    const entry = { done: false };
+    const entry = { done: false, close: () => close(null) };
     modalStack.push(entry);
 
     function close(value) {
@@ -687,6 +695,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function bounceToSignIn(extra) {
   const to = signInHref(thisPage(), hasLanded());
+  forgetTyped();                         // (the session is gone: a question typed and not sent goes as at a sign-out)
   location.replace(to + (extra ? (to.indexOf("?") === -1 ? "?" : "&") + String(extra).replace(/^[?&]/, "") : ""));
   return hold();
 }

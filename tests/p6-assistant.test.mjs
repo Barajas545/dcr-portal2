@@ -3,14 +3,17 @@
 // RPC) and over the DEMO database (tools/fake/p6.js, M6's rules: the person's own assistant only; the old GET
 // and POST answers; the office reads the chat only with office_reads on; the office's items only ticked by the
 // person; the limits; a client id once). Made-up data only; tools/schema-check.mjs runs the same modules against
-// the real migration.
+// the real migration. An admin's answer from the company's records (DCR Desktop 2 docs/ADMIN-ASSISTANT.md, cited AA):
+// its cards cleaned, its links only from digits, the switch and the look-up log, the demo database's rules for them;
+// the two pages driven are tests/p6-assistant-company.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { available, person, clientAs, loadFake } from "./pages-engine.mjs";
 import { useClient } from "../site/js/repo/_db.js";
 import * as repo from "../site/js/repo/assistant.js";
-import { assistantBadge, localStamp, refusalText, itemFields } from "../site/js/map/assistant.js";
+import { assistantBadge, localStamp, refusalText, itemFields, companyOn, shownChat, lookingOf, twiceIds, openHref, tableCard, cellText, tapCard, updateKey,
+  lookLog, plainLine, plainWords, mailDraft, MAILTO_MAX, COMPANY } from "../site/js/map/assistant.js";
 
 const skip = !available && "the demo database (tools/fake) is not here";
 const NOW = new Date("2026-10-21T17:30:00Z");        // 10:30 am in the company's zone
@@ -56,6 +59,8 @@ test("repo/assistant: every M6 call by name and parameter (RPC is the one list);
   await repo.officeView("p1");
   await repo.officeItem("p1", "add", null, { kind: "todo", text: "z" });
   await repo.officeItem("p1", "delete", "i_abcdef12");
+  await repo.lookLog();
+  await repo.lookLog(400);
   await assert.rejects(repo.op("say", { text: "x" }), (e) => e.code === "22023", "a message goes through say()");
   await assert.rejects(repo.op("drop.table"), (e) => e.code === "22023");
   assert.deepEqual(calls, [
@@ -72,6 +77,8 @@ test("repo/assistant: every M6 call by name and parameter (RPC is the one list);
     ["assistant_office_view", { p_profile_id: "p1" }],
     ["assistant_office_item", { p_profile_id: "p1", p_do: "add", p_item_id: null, p_item: { kind: "todo", text: "z" } }],
     ["assistant_office_item", { p_profile_id: "p1", p_do: "delete", p_item_id: "i_abcdef12", p_item: null }],
+    ["assistant_look_log", { p_days: 7 }],
+    ["assistant_look_log", { p_days: 90 }],
   ]);
   assert.deepEqual(Object.values(repo.RPC).sort(), [...new Set(calls.map((c) => c[0]))].sort(), "RPC names every call");
   useClient(null);
@@ -225,4 +232,210 @@ test("My Assistant: live only while the answers' channel (assistant_messages) is
   assert.match(js, /if \(was && !S\.live && S\.pollTimer\) \{ clearTimeout\(S\.pollTimer\); S\.pollTimer = null; poll\(\); \}/);
   const repoSrc = readFileSync(new URL("../site/js/repo/assistant.js", import.meta.url), "utf8");
   assert.match(repoSrc, /live\.watch\(t, "profile_id=eq\." \+ uid, cb, \{ lost: true \}\)/);
+});
+
+/* ── an admin's answer from the company's records (AA) ────────────────── */
+
+const EVIL = "<img src=x onerror=alert(1)>";
+
+test("a company answer's table: links only from a known kind and an id of digits; values kept digit for digit; no value is a dash, never 0; at most 6 columns and 60 rows", () => {
+  assert.equal(openHref({ kind: "project", id: "12" }), "project.html?id=12");
+  assert.equal(openHref({ kind: "bill", id: 7 }), "bill.html?id=7");
+  assert.equal(openHref({ kind: "task", id: "31" }), "my-tasks.html?task=31");
+  for (const bad of [null, "project", {}, { kind: "project" }, { kind: "project", id: "0" }, { kind: "project", id: "-1" }, { kind: "project", id: "12&x=1" },
+    { kind: "project", id: "12\n" }, { kind: "project", id: " 12" }, { kind: "project", id: { toString: () => "12" } }, { kind: "project", id: ["12"] },
+    { kind: "project", id: "javascript:alert(1)" }, { kind: "https://example.com", id: "1" }, { kind: "constructor", id: "1" }, { kind: "toString", id: "1" },
+    { kind: "contact", id: "1" }, { kind: "project", id: 1.5 }, { kind: "project", id: "1".repeat(19) }]) assert.equal(openHref(bad), "", JSON.stringify(bad));
+
+  assert.equal(cellText(1234.5, "money", "en"), "$1,234.50");
+  assert.equal(cellText("-1234567.8", "money", "en"), "-$1,234,567.80");
+  assert.equal(cellText("123456789012345678.12", "money", "en"), "$123,456,789,012,345,678.12", "a numeric sent as text is never put through a float");
+  assert.equal(cellText("0.125", "money", "en"), "$0.125", "more than two decimals are not hidden");
+  assert.equal(cellText("0.0625", "money", "en"), "$0.0625", "a price of a sixteenth of a dollar");
+  // an average, a share: as many decimals as PostgreSQL divides to; read to the cent, still never through a float
+  for (const [v, kind, words] of [["1234.567890123456789", "money", "$1,234.57"], [159.46366188396757, "money", "$159.46"], ["123456789012345678.99999", "money", "$123,456,789,012,345,679.00"],
+    ["-12.34500000001", "money", "-$12.35"], ["-0.00001", "money", "$0.00"], [14.285714285714286, "percent", "14.29%"], ["99.9999999999999999", "percent", "100%"],
+    [7.333333333333333, "hours", "7.33"], [3271.4285714285716, "number", "3,271.4286"], ["12.50000000000000000000", "percent", "12.5%"]]) {
+    assert.equal(cellText(v, kind, "en"), words);
+  }
+  assert.equal(cellText(0, "money", "en"), "$0.00");
+  for (const none of [null, undefined, ""]) assert.equal(cellText(none, "money", "en"), "–", "no value is not 0");
+  assert.equal(cellText("ask Sam", "money", "en"), "ask Sam", "words in a number column stay the words they are");
+  assert.equal(cellText("7.50", "hours", "en"), "7.5");
+  assert.equal(cellText("12345", "number", "en"), "12,345");
+  assert.equal(cellText("12.50", "percent", "en"), "12.5%");
+  assert.equal(cellText("2026-12-08", "date", "en"), "Dec 8, 2026");
+  assert.equal(cellText("2026-12-08", "date", "es"), "8 dic 2026");
+  assert.equal(cellText("2026-12-08T14:05:00", "date", "en"), "Dec 8, 2026, 2:05 pm");
+  assert.equal(cellText("soon", "date", "en"), "soon");
+  assert.equal(cellText(true, "text", "en"), "yes");
+  assert.equal(cellText(true, "text", "es"), "sí");
+  assert.equal(cellText("INV \u202e00.5\u202c\u0007 7", "text", "en"), "INV 00.5 7", "no mark that turns the reading direction");
+  assert.equal(cellText({ a: 1 }, "text", "en"), "–");
+
+  const row = (n) => ({ cells: ["Test Vendor", n], open: { kind: "bill", id: String(n) } });
+  const t = tableCard({ type: "table", title: " Late\nbills ", columns: [{ label: "Vendor", kind: "text" }, { label: "Open", kind: "money" }],
+    rows: Array.from({ length: 143 }, (_, i) => row(i + 1)), total: [null, "10296"], count: 143, more: false });
+  assert.deepEqual([t.title, t.rows.length, t.count, t.more, t.total], ["Late bills", 60, 143, false, [null, "10296"]]);
+  assert.deepEqual(t.columns, [{ label: "Vendor", kind: "text", num: false, words: false }, { label: "Open", kind: "money", num: true, words: false }]);
+  assert.deepEqual(t.empty, [0, 0]);
+  // a total beside rows without a figure: how many, for a column that adds up, and only beside a total
+  const part = { type: "table", columns: [{ label: "Job", kind: "text" }, { label: "Contract", kind: "money" }, { label: "Status and place", kind: "text" }],
+    rows: [{ cells: ["A000T1", "100", "waiting for the county"] }, { cells: ["A901", null, "x"] }, { cells: ["A902", null, null] }], total: [null, "100", null], empty: [3, 2, 1], count: 3, more: false };
+  assert.deepEqual(tableCard(part).empty, [0, 2, 0]);
+  assert.deepEqual(tableCard(part).columns.map((c) => c.words), [false, false, true], "a column with more than a word or two gets room");
+  assert.deepEqual(tableCard({ ...part, more: true }).empty, [0, 0, 0], "no total, nothing to say about it");
+  for (const odd of [null, "2", [null, "2"], [null, 1.5], [null, -1], [null, 4], [null, { x: 1 }]]) assert.deepEqual(tableCard({ ...part, empty: odd }).empty, [0, 0, 0], JSON.stringify(odd));
+  assert.equal(t.rows[2].href, "bill.html?id=3");
+  const cut = tableCard({ type: "table", columns: [{ label: "Job", kind: "nonsense" }], rows: [{ cells: ["A000T1", "one too many"] }], total: ["1"], count: 1, more: true });
+  assert.deepEqual([cut.total, cut.more, cut.columns[0].kind, cut.rows[0].cells, cut.rows[0].href], [null, true, "text", ["A000T1"], ""], "a list that was cut has no total");
+  assert.deepEqual([cut.more, cut.limit], [true, false], "cut away");
+  const five = { type: "table", columns: [{ label: "Job" }], rows: [{ cells: ["A000T1"] }], count: 5, more: true, limit: true };
+  assert.equal(tableCard(five).limit, true, "the question itself asked for five");
+  assert.deepEqual([tableCard({ ...five, more: false }).limit, tableCard({ ...five, limit: "true" }).limit], [false, false]);
+  assert.equal(tableCard({ type: "table", columns: Array.from({ length: 9 }, () => ({ label: "x" })), rows: [{ cells: [] }] }).columns.length, 6);
+  assert.deepEqual(tableCard({ type: "table", columns: [{ label: "a" }, { label: "b" }], rows: [{ cells: [{ x: 1 }] }] }).rows[0].cells, [null, null], "a missing or odd cell is empty");
+  assert.equal(tableCard({ type: "table", columns: [{ label: "a" }], rows: [{ cells: ["x"] }, { cells: ["y"] }], count: 1 }).count, 2, "never fewer than what is shown");
+  for (const bad of [null, {}, { type: "table" }, { type: "table", columns: [], rows: [] }, { type: "table", columns: [{ label: "a" }], rows: [] }, { type: "email" }]) assert.equal(tableCard(bad), null);
+});
+
+test("a card to tap: what is shown is what is written; the update's client key is the card itself; nothing without its words or its task", () => {
+  assert.deepEqual(tapCard({ type: "task_update", taskId: "31", name: "Order the trusses", text: " On site.\nTwo to come. ", numbers: ["2", ""] }),
+    { type: "task_update", taskId: "31", name: "Order the trusses", job: "", text: "On site. Two to come.", numbers: ["2"] });
+  assert.equal(tapCard({ type: "task_update", taskId: "31", name: "Call for inspection", job: " A000T1\nTest House ", text: "x" }).job, "A000T1 Test House");
+  assert.equal(tapCard({ type: "task_update", taskId: "31", job: { a: 1 }, text: "x" }).job, "");
+  assert.equal(tapCard({ type: "task_update", taskId: "31", name: "", text: "x" }).name, "#31");
+  assert.deepEqual(tapCard({ type: "remember", text: "Test Vendor delivers on Tuesdays." }), { type: "remember", text: "Test Vendor delivers on Tuesdays." });
+  for (const bad of [null, { type: "task_update", taskId: "3x", text: "a" }, { type: "task_update", taskId: 0, text: "a" }, { type: "task_update", taskId: "3", text: " " },
+    { type: "remember", text: "" }, { type: "item", itemId: "i_abcdef12" }]) assert.equal(tapCard(bad), null);
+  const key = updateKey("m_abcdef12", 1);
+  assert.equal(key, "aa:m_abcdef12:1");
+  assert.match(key, /^[A-Za-z0-9._:-]{1,100}$/, "a key add_task_note takes");
+});
+
+test("the switch, the progress and the chat a page may hold: nothing of a company answer without company {on: true}", () => {
+  assert.equal(companyOn({ company: { on: true } }), true);
+  for (const off of [null, {}, { company: null }, { company: { on: false } }, { company: { on: "true" } }, { company: true }]) assert.equal(companyOn(off), false);
+  const chat = [{ id: "m_1", text: "a" }, { id: "m_2", text: "b", company: true }];
+  assert.deepEqual(shownChat(chat, true), { chat, hidden: 0 });
+  assert.deepEqual(shownChat(chat, false), { chat: [chat[0]], hidden: 1 });
+  assert.deepEqual(shownChat(null, false), { chat: [], hidden: 0 });
+  assert.deepEqual(lookingOf({ n: 3, why: "Bills of\nTest Vendor" + "x".repeat(100) }), { n: 3, why: ("Bills of Test Vendor" + "x".repeat(100)).slice(0, 80) });
+  for (const none of [null, {}, { n: 0, why: "x" }, { n: "many" }]) assert.equal(lookingOf(none), null);
+  assert.deepEqual(twiceIds(["m_abcdef12", "x", 5, null]), ["m_abcdef12"]);
+  assert.deepEqual(twiceIds(true), []);
+  assert.equal(plainLine(" a\u2028b\u0000 c "), "a b c");
+  // counted as the database counts: an update at its limit with emoji keeps its last figure, and no emoji is halved
+  const update = "\u{1F3D7} ".repeat(10) + "x".repeat(COMPANY.UPDATE - 25) + " 4,2";
+  assert.equal(Array.from(update).length, COMPANY.UPDATE - 1);
+  assert.equal(plainLine(update, COMPANY.UPDATE), update);
+  assert.equal(tapCard({ type: "task_update", taskId: "7", text: update }).text, update);
+  assert.equal(plainLine("ab\u{1F600}cd", 3), "ab\u{1F600}");
+  // a drafted letter that fits travels whole, its lines as %0D%0A; one that does not is never cut
+  assert.deepEqual(mailDraft("a@example.com", "S & T", "Hi\nthere \u{1F600}"),
+    { href: "mailto:a%40example.com?subject=S%20%26%20T&body=Hi%0D%0Athere%20%F0%9F%98%80", whole: true });
+  const room = MAILTO_MAX - "mailto:a%40example.com?subject=S&body=".length;
+  assert.equal(mailDraft("a@example.com", "S", "x".repeat(room)).whole, true);
+  assert.deepEqual(mailDraft("a@example.com", "S", "x".repeat(room + 1)), { href: "mailto:a%40example.com?subject=S", whole: false });
+  assert.equal(plainWords("a\r\nb\u202ec\td"), "a\nbc d");
+});
+
+test("the look-up log: newest first, the switch's lines among the questions; why and what only where the database gave them", () => {
+  const log = lookLog({ questions: [{ id: "m_abcdef12", name: "Sam Rivera", at: "2026-12-26T20:00:00Z", answered: "", looks: 2, refused: 1, lists: ["bills", "vendor_balances"], openedTwice: true, steps: null },
+    { id: "m_abcdef13", name: "Alex Kim", at: "2026-12-26T22:00:00Z", answered: "2026-12-26T22:01:00Z", looks: 1, refused: 0, lists: [], openedTwice: false,
+      steps: [{ at: "2026-12-26T22:00:10Z", why: EVIL, sql: "select 1", lists: ["bills"], refused: "", rows: 4, ms: 40 }] }],
+  switches: [{ at: "2026-12-26T21:00:00Z", name: "Alex Kim", on: true }] });
+  assert.deepEqual(log.map((x) => x.kind + " " + x.name), ["question Alex Kim", "switch Alex Kim", "question Sam Rivera"]);
+  assert.deepEqual([log[2].lists, log[2].looks, log[2].refused, log[2].openedTwice, log[2].steps], [["bills", "vendor balances"], 2, 1, true, null]);
+  assert.deepEqual(log[0].steps, [{ at: "2026-12-26T22:00:10Z", why: EVIL, sql: "select 1", lists: ["bills"], refused: "", rows: 4, ms: 40 }], "words (the page draws them as text)");
+  assert.deepEqual(lookLog(null), []);
+});
+
+test("the switch: read with the row's version, written against it; a database without it says so and the page hides it; the log too", async () => {
+  const asked = [];
+  const stub = (error, data) => ({ from: (t) => { const q = { select: (c) => { asked.push([t, c]); return q; }, eq: () => q, then: (ok, bad) => Promise.resolve({ data, error, status: error ? 400 : 200 }).then(ok, bad) }; return q; },
+    rpc: async () => ({ data: null, error, status: 404 }) });
+  useClient(stub(null, [{ id: 1, assistant_company_reads: true, version: 7 }]));
+  assert.deepEqual(await repo.companySwitch(), { on: true, version: 7, ready: true });
+  assert.deepEqual(asked, [["settings", "id, assistant_company_reads, version"]]);
+  useClient(stub({ code: "42703", message: "column settings.assistant_company_reads does not exist" }, null));
+  assert.deepEqual(await repo.companySwitch(), { on: false, version: null, ready: false });
+  useClient(stub({ code: "PGRST202", message: "Could not find the function public.assistant_look_log" }, null));
+  assert.equal(await repo.lookLog(7), null);
+  useClient(stub({ code: "42501", message: "Only an Admin can manage the assistants." }, null));
+  await assert.rejects(repo.lookLog(7), (e) => e.code === "42501");
+  await assert.rejects(repo.companySwitch(), (e) => e.code === "42501", "a refusal is not 'not there yet'");
+  useClient(null);
+});
+
+test("the demo database: a company answer only for an admin with the switch on; hidden again with the right; the log's reasons as far as the office may read", { skip }, async () => {
+  const F = await loadFake();
+  let now = NOW.getTime();
+  const e = F.createEngine({ clock: () => new Date(now) });
+  e.load(F.seed({ now: NOW }));
+  const admin = await person("admin"), field = await person("field"), manager = await person("manager");
+  const ad = clientAs(e, admin.id), fi = clientAs(e, field.id);
+  const pc = e.p6.pc;
+  useClient(ad);
+  assert.deepEqual((await repo.page({})).company, { on: false }, "off until an admin turns it on");
+  await repo.say("Which bills are late?", "c1");
+  pc.answerChats();
+  assert.ok(!(await repo.page({})).chat.some((m) => m.company), "off: the ordinary answer");
+  useClient(clientAs(e, manager.id));
+  await assert.rejects(repo.setCompanySwitch(true, 1), "settings are admin-write");
+  await assert.rejects(repo.lookLog(7), (x) => x.code === "42501");
+  useClient(ad);
+  const sw = await repo.companySwitch();
+  assert.deepEqual(await repo.setCompanySwitch(true, sw.version), { on: true, version: sw.version + 1, ready: true });
+  await assert.rejects(repo.setCompanySwitch(false, sw.version), (x) => x.code === "PT409" || x.status === 409, "a moved row is not overwritten");
+
+  now += 1000;
+  const q = (await repo.say("Which bills are late?", "c2")).message.id;
+  const rev = (await repo.page({})).rev;
+  assert.equal(pc.chatStep(), 1);
+  assert.equal(pc.chatStep(), 1);
+  const mid = await repo.page({ rev });
+  assert.ok(mid.unchanged, "a look-up does not move the revision");
+  assert.deepEqual([mid.company, mid.looking, mid.openedTwice], [{ on: true }, { n: 2, why: "Payments on those bills" }, []]);
+  assert.deepEqual(pc.openQuestion(q, "another key"), { ok: false, code: "not_yours" });
+  assert.deepEqual((await repo.page({ rev })).openedTwice, [q]);
+  now += 1000;
+  pc.answerChats();
+  const d = await repo.page({});
+  const a = d.chat.find((m) => m.replyTo === q);
+  assert.equal(a.company, true);
+  assert.deepEqual([d.looking, a.cards.length], [null, 1]);
+  const t = tableCard(a.cards[0]);
+  assert.ok(t.rows.every((r) => /^bill\.html\?id=\d+$/.test(r.href)) && t.total, "every row opens its bill, with a total");
+  assert.equal(pc.answerCompany(q, "x", { text: "again" }).already, true, "an answer whose reply got lost is not written twice");
+
+  // everybody else: today's page, word for word
+  useClient(fi);
+  await repo.say("Which bills are late?", "c3");
+  pc.answerChats();
+  const fd = await repo.page({});
+  for (const k of ["company", "looking", "openedTwice"]) assert.ok(!(k in fd), k + " is told to an admin only");
+  assert.ok(!fd.chat.some((m) => m.company || (m.cards || []).some((c) => c.type === "table")));
+
+  // the log: every admin sees who, when, how many and which lists; the reasons while the office may read that chat
+  const other = e.rows.profiles.find((p) => p.id === manager.id);
+  other.role = "admin";
+  useClient(clientAs(e, manager.id));
+  const log = () => repo.lookLog(7).then((r) => r.questions.find((x) => x.id === q));
+  assert.deepEqual([(await log()).name, (await log()).looks, (await log()).lists, (await log()).openedTwice], ["Avery Admin", 3, ["bills", "payments", "projects"], true]);
+  assert.equal((await log()).steps.length, 3, "Avery's chat is open to the office");
+  assert.deepEqual((await repo.lookLog(7)).switches.map((x) => [x.name, x.on]), [["Avery Admin", true]]);
+  await repo.officeSet(admin.id, true, false);
+  assert.equal((await log()).steps, null, "a chat closed to the office is closed here too");
+  useClient(ad);
+  assert.equal((await log()).steps.length, 3, "one's own always");
+  assert.equal((await ad.from("admin_looks").select("*")).data.length, 0, "the record itself is read by nobody directly");
+
+  // the right goes: hidden at once, on the page's answer and in the rows
+  e.rows.profiles.find((p) => p.id === admin.id).role = "manager";
+  const gone = await repo.page({});
+  assert.ok(!("company" in gone));
+  assert.ok(gone.chat.filter((m) => m.company).every((m) => !m.cards && /^\(An answer from the company's records/.test(m.text)));
+  assert.ok(!(await ad.from("assistant_messages").select("id, company")).data.some((m) => m.company));
+  useClient(null);
 });

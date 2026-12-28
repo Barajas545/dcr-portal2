@@ -26,6 +26,15 @@
      pc.step() takes the next console request and answers it from tools/fake/pc-demo.js; pc.answerChats()
      answers the waiting chat messages the way an assistant would (no amount, nobody else's details), with a
      card where it fits; pc.officeSays() is a note from the office. Both beat the PC's heartbeat as they work.
+   * An ADMIN's assistant and the company's records (DCR Desktop 2 docs/ADMIN-ASSISTANT.md, cited AA; its shapes §5-§7):
+     settings.assistant_company_reads (false; admin-write); assistant_messages.company / assistant_items.company (the
+     person reads a company answer only while they are an admin: RLS and Realtime); my_assistant says company {on},
+     looking {n, why} and openedTwice [ids] to an admin, in the "unchanged" answer too; assistant_look_log(p_days) for
+     an admin, with the reasons and the queries only of their own questions, or of somebody whose chat the office may
+     read; app.admin_looks (rows.admin_looks, read by nobody directly), the switch's own line included.
+     pc.chatStep() works on the questions one step at a time (a look-up, then the next, then the answer), so that the
+     page has something to show; pc.answerChats() does all of it at once; pc.openQuestion(id, key), pc.look(...) and
+     pc.answerCompany(id, key, reply) are the three calls themselves, with the rules of app.admin_question.
 
    Made-up data only (NS.p6Seed, called by seed.js). */
 (function (root) {
@@ -34,24 +43,28 @@
 
   /* ── the tables (M6) ────────────────────────────────────────────────── */
   NS.p6Tables = {
-    tables: ["agents_console", "assistant_profiles", "assistant_messages", "assistant_items", "assistant_memory"],
+    tables: ["agents_console", "assistant_profiles", "assistant_messages", "assistant_items", "assistant_memory", "admin_looks"],
     cols: {
       agents_console: { id: null, token: null, method: null, args: {}, status: "new", result: null, error: null, admin_id: null,
         admin_label: null, at: null, taken_at: null, done_at: null, host: null, timeout_s: null },
       assistant_profiles: { profile_id: null, is_on: false, office_reads: true, office_reads_since: null, prefs: null, rev: 0, seen: null, unread: 0 },
-      assistant_messages: { id: null, profile_id: null, role: "user", text: "", status: null, reply_to: null, client_id: null, key: null, cards: [] },
+      assistant_messages: { id: null, profile_id: null, role: "user", text: "", status: null, reply_to: null, client_id: null, key: null, cards: [], company: false },
       assistant_items: { id: null, profile_id: null, kind: "todo", text: "", at: null, end_at: null, due: null, location: "", notes: "",
-        remind: null, done: false, done_at: null, added_by: "employee", fired_at: null, fired_for: null },
-      assistant_memory: { id: null, profile_id: null, text: "", added_by: "employee" },
+        remind: null, done: false, done_at: null, added_by: "employee", fired_at: null, fired_for: null, company: false },
+      assistant_memory: { id: null, profile_id: null, text: "", added_by: "employee", company: false },
+      // app.admin_looks (AA §5.4): never a result, a row or an error's words
+      admin_looks: { id: null, question_id: null, profile_id: null, at: null, kind: "question", key_hash: null, why: "", sql: "", lists: [],
+        refused: null, rows: null, ms: 0, on: null },
     },
     pk: { assistant_profiles: "profile_id" },
     uuid: ["agents_console"],
-    noAudit: [],
+    noAudit: ["admin_looks"],
   };
 
   const L = { ARGS: 20000, RESULT: 60000, OPEN: 20, PER_MIN: 60, PER_HOUR: 900, NEW_TTL: 15 * 60000, LOST_GRACE: 120000, KEEP: 10 * 60000,
     CHAT: 40, TEXT: 1500, WAITING: 5, ITEMS: 200, ITEM_TEXT: 300, NOTES: 1000, MEMORY: 50, MEMORY_TEXT: 300, CARDS: 4,
-    BRIEF_FROM: "12:00", BRIEF_TO: "20:45" };
+    BRIEF_FROM: "12:00", BRIEF_TO: "20:45",
+    COMPANY_TEXT: 6000, TABLES: 2, COLUMNS: 6, ROWS: 60, UPDATE: 2000, WAITED: 60 * 60000, WINDOW: 30 * 60000 };
   NS.p6Limits = L;
   const METHOD_RE = /^[a-z][a-z0-9_.]{1,60}$/;
   const CODE_RE = /^[a-z_]{2,20}$/;
@@ -76,6 +89,9 @@
     ITEM_GONE: "That item is gone - it may have been deleted.", BRIEF_TIME: "Pick a briefing time between 12:00 and 20:45.",
     MEMORY_FULL: "Your assistant already keeps 50 notes - delete one first.", PERSON: "Only an active employee account has an assistant.",
     OFFICE_ONLY: "Only an Admin can manage the assistants.", NO_ROW: "No assistant for that employee.",
+    COMPANY_FIXED: "(An answer from the company's records. It is shown only to the admin who asked.)",
+    ITEM_FIXED: "A reminder from your assistant.",
+    WAITED: "This waited too long for me to open the company's records. Ask me again.",
   };
   NS.p6Words = W;
 
@@ -213,12 +229,46 @@
       weekly: typeof x.weekly === "boolean" ? x.weekly : true, weeklyAt: brief(x.weeklyAt) ? text(x.weeklyAt) : "18:00",
       language: x.language === "es" ? "es" : "en", emailCopy: x.emailCopy === true };
   }
-  function cleanCards(list) {
+  /* the cards only a company answer keeps (AA §7): a table's cells are text, a number or nothing */
+  const CELL_KINDS = ["text", "money", "number", "hours", "percent", "date"];
+  const cellOf = (v) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" ? cleanLine(v).slice(0, 1200) : typeof v === "boolean" ? v : null);
+  function companyCard(c) {
+    if (c.type === "table" && Array.isArray(c.columns) && Array.isArray(c.rows)) {
+      const columns = c.columns.slice(0, L.COLUMNS).map((k) => ({ label: cleanLine(k && k.label).slice(0, 60), kind: k && CELL_KINDS.includes(k.kind) ? k.kind : "text" }));
+      const cells = (a) => columns.map((_, i) => cellOf(Array.isArray(a) ? a[i] : null));
+      const rows = c.rows.slice(0, L.ROWS).map((r) => {
+        const o = { cells: cells(r && r.cells) };
+        if (r && r.open && ["project", "bill", "task"].includes(r.open.kind) && /^[0-9]{1,18}$/.test(text(r.open.id))) o.open = { kind: r.open.kind, id: text(r.open.id) };
+        return o;
+      });
+      if (!columns.length || !rows.length) return null;
+      const out = { type: "table", title: cleanLine(c.title).slice(0, 120), columns, rows, count: Math.max(Number(c.count) || 0, c.rows.length), more: c.more === true };
+      if (out.more && c.limit === true) out.limit = true;
+      if (!out.more && Array.isArray(c.total)) out.total = cells(c.total);
+      if (out.total && Array.isArray(c.empty)) out.empty = columns.map((_, i) => (Number.isInteger(c.empty[i]) && c.empty[i] > 0 ? c.empty[i] : null));
+      return out;
+    }
+    if (c.type === "task_update" && /^[0-9]{1,18}$/.test(text(c.taskId)) && cleanLine(c.text)) {
+      const o = { type: "task_update", taskId: text(c.taskId), name: cleanLine(c.name).slice(0, 200), text: cleanLine(c.text).slice(0, L.UPDATE) };
+      if (cleanLine(c.job)) o.job = cleanLine(c.job).slice(0, 160);
+      if (Array.isArray(c.numbers) && c.numbers.length) o.numbers = c.numbers.slice(0, 12).map((n) => cleanLine(n).slice(0, 40));
+      return o;
+    }
+    if (c.type === "remember" && cleanLine(c.text)) return { type: "remember", text: cleanLine(c.text).slice(0, L.MEMORY_TEXT) };
+    return null;
+  }
+  function cleanCards(list, company) {
     const out = [];
     for (const c of Array.isArray(list) ? list : []) {
       if (out.length >= L.CARDS || !c || typeof c !== "object") continue;
+      if (company && ["table", "task_update", "remember"].includes(c.type)) {
+        const k = c.type === "table" && out.filter((x) => x.type === "table").length >= L.TABLES ? null : companyCard(c);
+        if (k) out.push(k);
+        continue;
+      }
       if (c.type === "item" && /^i_[a-z0-9]{6,24}$/.test(text(c.itemId))) out.push({ type: "item", itemId: text(c.itemId) });
-      else if (c.type === "email") out.push({ type: "email", to: text(c.to).slice(0, 200), subject: cleanLine(c.subject).slice(0, 200), body: cleanBlock(c.body).slice(0, 2000) });
+      else if (c.type === "email") out.push({ type: "email", to: text(c.to).slice(0, 200), subject: cleanLine(c.subject).slice(0, 200), body: cleanBlock(c.body).slice(0, 2000),
+        ...(company && cleanLine(c.toName) ? { toName: cleanLine(c.toName).slice(0, 120) } : {}) });
       else if (c.type === "task" && /^\d{1,10}$/.test(text(c.taskId))) out.push({ type: "task", taskId: text(c.taskId), name: cleanLine(c.name).slice(0, 200) });
       else if (c.type === "link" && LINK_RE.test(text(c.href)) && cleanLine(c.label)) out.push({ type: "link", href: text(c.href), label: cleanLine(c.label).slice(0, 60) });
     }
@@ -227,6 +277,8 @@
 
   /* ── the extension: rules and RPCs over the engine's internals ──────── */
   NS.p6 = function install(E) {
+    /* settings.assistant_company_reads (AA §9): off until an admin turns it on */
+    if (E.COLS.settings && !("assistant_company_reads" in E.COLS.settings)) E.COLS.settings.assistant_company_reads = false;
     const { rows, clone, nowIso, PgErr, profileOf, auditInsert, auditUpdate, commitInsert, commitUpdate, commitDelete } = E;
     const TABLES = new Set(NS.p6Tables.tables);
     const now = () => E.clock().getTime();
@@ -246,7 +298,9 @@
       switch (table) {
         case "agents_console": return w.admin && r.admin_id === w.uid;
         case "assistant_profiles": case "assistant_items": return r.profile_id === w.uid || w.admin;
-        case "assistant_messages": case "assistant_memory": return r.profile_id === w.uid || (w.admin && officeMay(r.profile_id, r.created_at));
+        case "assistant_messages":        // (a company answer: its person only while they are an admin, AA §6.2)
+          return (r.profile_id === w.uid && (!r.company || w.admin)) || (w.admin && officeMay(r.profile_id, r.created_at));
+        case "assistant_memory": return (r.profile_id === w.uid && (!r.company || w.admin)) || (w.admin && officeMay(r.profile_id, r.created_at));
         default: return false;
       }
     }
@@ -412,26 +466,50 @@
     const nameOf = (pid) => { const p = profileOf(pid); return p ? (text(p.full_name) || text(p.email)) : ""; };
     const firstOf = (name) => text(name).split(/\s+/)[0] || "";
     const today = () => E.today();
-    function messageJson(m) {
-      const out = { id: m.id, role: m.role, text: m.text, at: m.created_at, status: m.status || "" };
+    const isAdmin = (pid) => { const p = profileOf(pid); return !!(p && p.active && p.role === "admin"); };
+    /* m a company answer: its words and cards only where an admin reads them (their own page, the office's view) */
+    function messageJson(m, toAdmin) {
+      const hidden = m.company && toAdmin !== true;
+      const out = { id: m.id, role: m.role, text: hidden ? W.COMPANY_FIXED : m.text, at: m.created_at, status: m.status || "" };
+      if (m.company) out.company = true;
+      if (hidden) return out;
       if (m.reply_to) out.replyTo = m.reply_to;
       if (m.client_id) out.clientId = m.client_id;
       if (m.cards && m.cards.length) out.cards = clone(m.cards);
       return out;
     }
     function itemJson(i) {
+      if (i.company && !isAdmin(i.profile_id)) i = Object.assign({}, i, { text: W.ITEM_FIXED, location: "", notes: "" });
       return { id: i.id, kind: i.kind, text: i.text, at: fromWall(i.at), end: fromWall(i.end_at), due: i.due || "", location: i.location || "",
         notes: i.notes || "", remind: i.remind === undefined ? null : i.remind, done: !!i.done, doneAt: i.done_at || "", by: i.added_by,
-        firedAt: i.fired_at || "", firedFor: fromWall(i.fired_for), created: i.created_at, updated: i.updated_at };
+        firedAt: i.fired_at || "", firedFor: fromWall(i.fired_for), created: i.created_at, updated: i.updated_at,
+        ...(i.company && isAdmin(i.profile_id) ? { company: true } : {}) };
     }
-    const memoryJson = (n) => ({ id: n.id, text: n.text, at: n.created_at, by: n.added_by });
+    const memoryJson = (n) => Object.assign({ id: n.id, text: n.text, at: n.created_at, by: n.added_by }, n.company ? { company: true } : {});
+    /* a note out of a company answer's card, not in its question's own words: marked (AA §6.2), an admin's only */
+    const notOwn = (pid, words) => rows.assistant_messages.some((m) => m.profile_id === pid && m.company &&
+      (m.cards || []).some((c) => c.type === "remember" && text(c.text).toLowerCase() === words.toLowerCase()) &&
+      !text((rows.assistant_messages.find((q) => q.id === m.reply_to) || {}).text).toLowerCase().includes(words.toLowerCase()));
     const byTime = (a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id));
-    const chatOf = (pid) => rows.assistant_messages.filter((m) => m.profile_id === pid).sort(byTime).map(messageJson);
+    const chatOf = (pid) => rows.assistant_messages.filter((m) => m.profile_id === pid).sort(byTime).map((m) => messageJson(m, isAdmin(pid)));
     const itemsOf = (pid) => rows.assistant_items.filter((i) => i.profile_id === pid).sort(byTime).map(itemJson);
-    const memoryOf = (pid) => rows.assistant_memory.filter((n) => n.profile_id === pid).sort(byTime).map(memoryJson);
+    const memoryOf = (pid) => rows.assistant_memory.filter((n) => n.profile_id === pid && (!n.company || isAdmin(pid))).sort(byTime).map(memoryJson);
     function waitingOf(pid) {
       const w = rows.assistant_messages.filter((m) => m.profile_id === pid && m.role === "user" && m.status === "waiting").sort(byTime);
       return w.length ? w[0].created_at : "";
+    }
+    /* what an admin's page is told beside the rest (AA §5.4, §6.2, §7): the switch, the look-ups of the oldest
+       question that waits, the questions opened with a second key; nobody else gets any of the three */
+    const companyReads = () => !!(rows.settings[0] && rows.settings[0].assistant_company_reads);
+    const looksOf = (qid, kind) => rows.admin_looks.filter((l) => l.question_id === qid && (!kind || l.kind === kind));
+    function companyPart(pid) {
+      if (!isAdmin(pid)) return {};
+      const mine = rows.assistant_messages.filter((m) => m.profile_id === pid && m.role === "user").sort(byTime);
+      const first = mine.find((m) => m.status === "waiting");
+      const looks = first ? looksOf(first.id, "look") : [];
+      const own = looks.filter((l) => !/^DCR Agents: /.test(l.why || ""));     // (what the PC looks up for itself only counts)
+      return { company: { on: companyReads() }, looking: looks.length ? { n: looks.length, why: String((own[own.length - 1] || {}).why || "").slice(0, 80) } : null,
+        openedTwice: mine.filter((m) => looksOf(m.id, "second").length).map((m) => m.id) };
     }
     function dueToday(pid, day) {
       return rows.assistant_items.filter((i) => i.profile_id === pid && !i.done &&
@@ -523,11 +601,13 @@
       }
       if (a.p_summary) return { linked: true, enabled: true, unread: p.unread, dueToday: dueToday(pid, today()) };
       if (a.p_rev !== undefined && a.p_rev !== null && Number(a.p_rev) === Number(p.rev) && !a.p_agenda) {
-        return { linked: true, enabled: true, unchanged: true, rev: p.rev, waiting: waitingOf(pid), unread: p.unread, pc: pcJson(), generatedAt: nowIso() };
+        return Object.assign({ linked: true, enabled: true, unchanged: true, rev: p.rev, waiting: waitingOf(pid), unread: p.unread, pc: pcJson(),
+          generatedAt: nowIso() }, companyPart(pid));
       }
       const out = { linked: true, enabled: true, employeeName: name, firstName: firstOf(name), rev: p.rev, waiting: waitingOf(pid), chat: chatOf(pid),
         items: itemsOf(pid), memory: memoryOf(pid), prefs: cleanPrefs(p.prefs), officeReads: !!p.office_reads, unread: p.unread,
         dueToday: dueToday(pid, today()), pc: pcJson(), today: today(), now: localStamp(E.clock()), tz: "America/Los_Angeles", generatedAt: nowIso() };
+      Object.assign(out, companyPart(pid));
       if (a.p_agenda) out.agenda = agendaOf(pid);
       return out;
     }
@@ -615,7 +695,9 @@
           return { ok: true, already: true, memory: memoryOf(pid), rev: p.rev };
         }
         if (rows.assistant_memory.filter((n) => n.profile_id === pid).length >= L.MEMORY) throw refuse("PT409", W.MEMORY_FULL, 409, "full");
-        insertRow("assistant_memory", Object.assign(clone(NS.p6Tables.cols.assistant_memory), { id: newId("n", now()), profile_id: pid, text: words, added_by: "employee" }), pid);
+        const company = notOwn(pid, words);
+        if (company && !isAdmin(pid)) throw refuse("42501", "That note is from the company's records. Only an admin can keep it.", 403, "company");
+        insertRow("assistant_memory", Object.assign(clone(NS.p6Tables.cols.assistant_memory), { id: newId("n", now()), profile_id: pid, text: words, added_by: "employee", company }), pid);
         return { ok: true, memory: memoryOf(pid), rev: touch(pid) };
       }
       if (op === "memory.delete") {
@@ -749,12 +831,34 @@
       const name = nameOf(pid);
       const since = p.office_reads ? String(p.office_reads_since || "") : "";
       const out = { feed: "assistant", employee: name, firstName: firstOf(name), profile_id: pid, on: !!p.is_on, rev: p.rev, waiting: waitingOf(pid),
-        chat: since ? rows.assistant_messages.filter((m) => m.profile_id === pid && String(m.created_at) >= since).sort(byTime).map(messageJson) : [],
+        chat: since ? rows.assistant_messages.filter((m) => m.profile_id === pid && String(m.created_at) >= since).sort(byTime).map((m) => messageJson(m, true)) : [],
         items: itemsOf(pid),
         memory: since ? rows.assistant_memory.filter((n) => n.profile_id === pid && String(n.created_at) >= since).sort(byTime).map(memoryJson) : [],
         prefs: cleanPrefs(p.prefs), officeReads: !!p.office_reads, officeReadsSince: since, unread: p.unread, generatedAt: nowIso() };
       if (!p.office_reads) out.chatHidden = true;
       return out;
+    }
+
+    /* rpc assistant_look_log(p_days): who asked, when, how many, which lists, for every admin; the reasons and the
+       queries for the person who asked, or while the office may read that chat (AA §5.4) */
+    function lookLog(w, a) {
+      office(w);
+      const days = a.p_days === undefined || a.p_days === null ? 7 : Number(a.p_days);
+      if (!Number.isInteger(days) || days < 1 || days > 90) throw bad("p_days is 1 to 90.");
+      const from = new Date(now() - days * 86400000).toISOString();
+      const inTime = rows.admin_looks.filter((l) => String(l.at) >= from);
+      const questions = inTime.filter((l) => l.kind === "question").map((q) => {
+        const looks = looksOf(q.question_id, "look");
+        const answer = looksOf(q.question_id, "answer")[0];
+        const seen = q.profile_id === w.uid ? looks : officeReads(q.profile_id) ? looks.filter((l) => officeMay(q.profile_id, l.at)) : null;
+        return { id: q.question_id, name: nameOf(q.profile_id), at: q.at, answered: answer ? answer.at : "", looks: looks.length,
+          refused: looks.filter((l) => l.refused).length, lists: Array.from(new Set([].concat(...looks.map((l) => l.lists || [])))).sort(),
+          openedTwice: looksOf(q.question_id, "second").length > 0,
+          steps: seen ? seen.map((l) => ({ at: l.at, why: l.why, sql: l.sql, lists: clone(l.lists || []), refused: l.refused || "", rows: l.rows, ms: l.ms })) : null };
+      }).sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      const switches = inTime.filter((l) => l.kind === "switch").map((l) => ({ at: l.at, name: nameOf(l.profile_id), on: !!l.on }))
+        .sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      return { questions, switches, generatedAt: nowIso() };
     }
 
     const RPCS = {
@@ -774,12 +878,115 @@
       assistant_set: { args: ["p_profile_id", "p_on", "p_office_reads"], required: ["p_profile_id", "p_on"], fn: officeSet },
       assistant_office_item: { args: ["p_profile_id", "p_do", "p_item_id", "p_item"], required: ["p_profile_id", "p_do"], fn: officeItem },
       assistant_office_view: { args: ["p_profile_id"], required: ["p_profile_id"], fn: officeView },
+      assistant_look_log: { args: ["p_days"], required: [], fn: lookLog },
     };
 
     /* ── the demo DCR server (the agents account's side) ──────────────── */
     const agentsId = () => { const a = rows.profiles.find((p) => p.role === "agents" && p.active); return a ? a.id : null; };
     const asPc = () => E.who({ uid: agentsId() });
+    const lookRow = (o) => insertRow("admin_looks", Object.assign(clone(NS.p6Tables.cols.admin_looks), { id: E.nextId("admin_looks"), at: nowIso() }, o), agentsId());
+    /* app.admin_question: the switch, the question waiting and not old, its person an admin now with the assistant on */
+    function adminQuestion(qid) {
+      const m = rows.assistant_messages.find((x) => x.id === qid && x.role === "user");
+      const p = m && profileRow(m.profile_id);
+      if (!companyReads()) throw refuse("42501", "The company's records are switched off.", 403, "company_off");
+      if (!m || m.status !== "waiting" || !p || !p.is_on || !isAdmin(m.profile_id)) throw refuse("42501", "No such question.", 403, "no_question");
+      if (now() - Date.parse(m.created_at) > L.WAITED) throw refuse("42501", "That question waited too long.", 403, "too_old");
+      return m;
+    }
+    const mayCompany = (m) => { try { adminQuestion(m.id); return true; } catch (e) { return false; } };
+    const demoKey = (m) => "demo-key-" + m.id;
+    function replyOf(m, company) {
+      const p = profileRow(m.profile_id) || {};
+      const ctx = { person: profileOf(m.profile_id) || {}, today: today(), now: E.clock(), lang: (p.prefs || {}).language, rows };
+      const D = NS.pcDemo || {};
+      return company ? (D.companyReply ? D.companyReply(m.text, ctx) : { looks: [], text: "I could not find it." }) : D.reply ? D.reply(m.text, ctx) : { text: "Got it." };
+    }
+    /* the answer's message, and its items: an item's words that are not the person's own are marked (AA §6.2) */
+    function writeAnswer(w, m, reply, company) {
+      const own = String(m.text).toLowerCase();
+      const cards = [];
+      for (const c of reply.cards || []) {
+        if (c.type === "item" && c.item) {
+          const it = Object.assign(rowOfItem(m.profile_id, Object.assign({ kind: c.item.kind },
+            itemFields(c.item.kind, c.item, false, today(), bad)), "assistant"),
+          { company: !!company && (String(c.item.text || "") + " " + (c.item.location || "") + " " + (c.item.notes || "")).toLowerCase()
+            .split(/[^a-z0-9ñáéíóúü]+/).some((x) => x.length > 3 && !own.includes(x)) });
+          cards.push({ type: "item", itemId: insertRow("assistant_items", it, w.uid).id });
+        } else cards.push(c);
+      }
+      setRow("assistant_messages", rows.assistant_messages.find((x) => x.id === m.id), { status: "answered" }, w.uid);
+      const a = insertRow("assistant_messages", Object.assign(clone(NS.p6Tables.cols.assistant_messages), { id: newId("m", now()), profile_id: m.profile_id,
+        role: "assistant", text: cleanBlock(reply.text).slice(0, company ? L.COMPANY_TEXT : L.TEXT), status: null, reply_to: m.id, key: "answer:" + m.id,
+        cards: cleanCards(cards, company), company: !!company }), w.uid);
+      touch(m.profile_id);
+      return a;
+    }
     const pc = {
+      /** agents_admin_question: one window a question; the same key again is the same window, another key is refused
+          (answered, not raised: the record of it stays) and told to the admin */
+      openQuestion(qid, key) {
+        const m = adminQuestion(qid);
+        const open = looksOf(m.id, "question")[0];
+        if (open && open.key_hash !== String(key)) {
+          lookRow({ question_id: m.id, profile_id: m.profile_id, kind: "second", key_hash: String(key) });
+          return { ok: false, code: "not_yours" };
+        }
+        if (!open) lookRow({ question_id: m.id, profile_id: m.profile_id, kind: "question", key_hash: String(key) });
+        return { ok: true, question: m.text };
+      },
+      /** agents_admin_look, as far as its record goes: {why, sql, lists, rows, refused} */
+      look(qid, key, l) {
+        const m = adminQuestion(qid);
+        const open = looksOf(m.id, "question")[0];
+        if (!open || open.key_hash !== String(key)) return { ok: false, code: "not_yours" };
+        lookRow({ question_id: m.id, profile_id: m.profile_id, kind: "look", why: cleanLine(l.why).slice(0, 80), sql: String(l.sql || ""), lists: l.lists || [],
+          refused: l.refused || null, rows: l.rows === undefined ? null : l.rows, ms: 40 });
+        return { ok: !l.refused };
+      },
+      /** agents_admin_answer: the answer, marked; one already there is success */
+      answerCompany(qid, key, reply) {
+        const was = rows.assistant_messages.find((x) => x.key === "answer:" + qid);
+        if (was) return { ok: true, already: true, messageId: was.id, status: (rows.assistant_messages.find((x) => x.id === qid) || {}).status || "" };
+        const m = adminQuestion(qid);
+        const open = looksOf(m.id, "question")[0];
+        if (!open || open.key_hash !== String(key) || now() - Date.parse(open.at) > L.WINDOW) throw refuse("42501", "That window is over.", 403, "window_over");
+        const a = writeAnswer(asPc(), m, reply, true);
+        lookRow({ question_id: m.id, profile_id: m.profile_id, kind: "answer" });
+        return { ok: true, messageId: a.id };
+      },
+      /** one step of the assistants' work: everybody's questions answered at once; an admin's, while the switch is on,
+          one look-up a step and then the answer -> how many questions still wait */
+      chatStep(whole) {
+        const w = asPc();
+        if (!w.agents) return 0;
+        const open = () => rows.assistant_messages.filter((m) => m.role === "user" && m.status === "waiting" && (profileRow(m.profile_id) || {}).is_on).sort(byTime);
+        const busy = new Set();
+        for (const m of open()) {
+          if (busy.has(m.profile_id)) continue;            // (one person's questions one after the other)
+          if (looksOf(m.id, "question").length && !mayCompany(m)) {
+            // the switch or the right went while it was worked on: the question fails, with nothing of what was read
+            setRow("assistant_messages", m, { status: "failed" }, w.uid);
+            touch(m.profile_id);
+            continue;
+          }
+          if (!mayCompany(m)) {
+            const reply = replyOf(m, false);
+            const waited = companyReads() && isAdmin(m.profile_id);
+            writeAnswer(w, m, waited ? Object.assign({}, reply, { text: reply.text + " " + W.WAITED }) : reply, false);
+            continue;
+          }
+          const reply = replyOf(m, true);
+          pc.openQuestion(m.id, demoKey(m));
+          for (;;) {
+            const next = (reply.looks || [])[looksOf(m.id, "look").length];
+            if (!next) { pc.answerCompany(m.id, demoKey(m), reply); break; }
+            pc.look(m.id, demoKey(m), next);
+            if (!whole) { busy.add(m.profile_id); break; }
+          }
+        }
+        return open().length;
+      },
       /** take the next console request and answer it (pc-demo.js); -> the request answered, or null */
       step() {
         const w = asPc();
@@ -803,31 +1010,15 @@
       answerChats() {
         const w = asPc();
         if (!w.agents) return 0;
+        pc.chatBeat();
+        const before = pc.chatsWaiting();
+        while (pc.chatStep(true)) { /* the next question of somebody who asked two */ }
+        return before - pc.chatsWaiting();
+      },
+      chatBeat() {
         E.beat();
         const s = E.server();
         if (s) s.payload = Object.assign({}, s.payload || {}, { assistantAt: nowIso() });
-        let n = 0;
-        const waiting = rows.assistant_messages.filter((m) => m.role === "user" && m.status === "waiting").sort(byTime);
-        for (const m of waiting) {
-          const p = profileRow(m.profile_id);
-          if (!p || !p.is_on) continue;
-          const reply = NS.pcDemo && NS.pcDemo.reply ? NS.pcDemo.reply(m.text, { person: profileOf(m.profile_id) || {}, today: today(), now: E.clock(),
-            lang: (p.prefs || {}).language }) : { text: "Got it." };
-          const cards = [];
-          for (const c of reply.cards || []) {
-            if (c.type === "item" && c.item) {
-              const it = insertRow("assistant_items", rowOfItem(m.profile_id, Object.assign({ kind: c.item.kind },
-                itemFields(c.item.kind, c.item, false, today(), bad)), "assistant"), w.uid);
-              cards.push({ type: "item", itemId: it.id });
-            } else cards.push(c);
-          }
-          setRow("assistant_messages", rows.assistant_messages.find((x) => x.id === m.id), { status: "answered" }, w.uid);
-          insertRow("assistant_messages", Object.assign(clone(NS.p6Tables.cols.assistant_messages), { id: newId("m", now()), profile_id: m.profile_id,
-            role: "assistant", text: cleanBlock(reply.text).slice(0, L.TEXT), status: null, reply_to: m.id, key: "answer:" + m.id, cards: cleanCards(cards) }), w.uid);
-          touch(m.profile_id);
-          n++;
-        }
-        return n;
       },
       /** a message from the office in someone's chat (the console's Assistants tab, through the PC) */
       officeSays(pid, words) {
@@ -862,6 +1053,21 @@
     };
   };
 
+  /* the switch's own line in app.admin_looks (a small trigger on settings, AA §5.4) */
+  (NS.extInstall = NS.extInstall || []).push(function switchLine(E) {
+    if (!E.rows.admin_looks || !E.rows.settings) return null;
+    return { name: "p6-switch", tables: new Set(["settings"]), canRead: () => false,
+      afterUpdate(w, table, old, r) {
+        if (!!old.assistant_company_reads === !!r.assistant_company_reads) return;
+        E.commitInsert("admin_looks", Object.assign(E.clone(NS.p6Tables.cols.admin_looks), { id: E.nextId("admin_looks"), at: E.nowIso(), kind: "switch",
+          profile_id: w.uid, on: !!r.assistant_company_reads }));
+        // (and an admin's open page reads itself again)
+        (E.rows.assistant_profiles || []).filter((a) => a.is_on && E.rows.profiles.some((p) => p.id === a.profile_id && p.role === "admin" && p.active))
+          .forEach((a) => E.commitUpdate("assistant_profiles", a, Object.assign({}, a, { rev: Number(a.rev || 0) + 1 })));
+      },
+      handles: () => false };
+  });
+
   /* ── the made-up assistants (called by seed.js) ─────────────────────── */
   NS.p6Seed = function (out, h) {
     const { P, minutesAgo, today } = h;
@@ -872,6 +1078,8 @@
     out.assistant_items = [];
     out.assistant_memory = [];
     out.agents_console = [];
+    out.admin_looks = [];
+    (out.settings || []).forEach((s) => { if (!("assistant_company_reads" in s)) s.assistant_company_reads = false; });
     let mid = 0, iid = 0, nid = 0;
     const id = (p, n) => p + "_seed" + String(n).padStart(4, "0");
     const prof = (key, on, reads, prefs, unread) => out.assistant_profiles.push(Object.assign({ profile_id: P[key], is_on: on, office_reads: reads,
@@ -885,7 +1093,7 @@
     prof("viewer", false, true, {});
     const msg = (key, role, words, ago, extra) => {
       out.assistant_messages.push(Object.assign({ id: id("m", ++mid), profile_id: P[key], role, text: words,
-        status: role === "user" ? "answered" : null, reply_to: null, client_id: null, key: null, cards: [] }, extra || {},
+        status: role === "user" ? "answered" : null, reply_to: null, client_id: null, key: null, cards: [], company: false }, extra || {},
       audit(minutesAgo(ago), role === "user" ? P[key] : null)));
       return id("m", mid);
     };

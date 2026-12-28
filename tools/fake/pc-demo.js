@@ -510,9 +510,83 @@
     return { text: es ? "Entendido. Lo tengo en cuenta." : "Got it" + (first ? ", " + first : "") + ". Ask me about your day, your jobs, or to remind you of something." };
   }
 
+  /* ── an ADMIN's answer from the company's records (DCR Desktop 2 docs/ADMIN-ASSISTANT.md): the demo's own made-up
+     rows, as look-ups would give them -> {looks: [{why, sql, lists, rows, refused}], text, cards} ── */
+  function companyReply(words, ctx) {
+    const t = String(words || "").toLowerCase();
+    const es = ctx && ctx.lang === "es";
+    const R = (ctx && ctx.rows) || {};
+    const today = (ctx && ctx.today) || dayOf(new Date());
+    const say = (en, esWords) => (es ? esWords : en);
+    const cents = (v) => Math.round(Number(v || 0) * 100) / 100;
+    const jobs = new Map((R.projects || []).map((p) => [p.id, p]));
+    const jobOf = (id) => (jobs.get(id) || {}).number || null;
+    const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+    const table = (title, columns, all, kinds, more) => {
+      const total = kinds.map((k, i) => (k === "money" || k === "hours" ? cents(all.reduce((s, r) => s + Number(r.cells[i] || 0), 0)) : null));
+      return { type: "table", title, columns: columns.map((label, i) => ({ label, kind: kinds[i] })), rows: all.slice(0, 60),
+        total: more || !total.some((v) => v !== null) ? undefined : total, count: all.length, more: !!more };
+    };
+    if (/bill|factura|late|vencid/.test(t)) {
+      const paid = new Map();
+      (R.payments || []).forEach((p) => { if (!p.voided_at) paid.set(p.bill_id, (paid.get(p.bill_id) || 0) + Number(p.amount || 0)); });
+      const open = (R.bills || []).filter((b) => !b.void && !b.deleted_at && b.due_date).map((b) => ({ b, left: cents(Number(b.amount) - (paid.get(b.id) || 0)) }))
+        .filter((x) => x.left > 0);
+      const lateOnes = open.filter((x) => x.b.due_date < today);
+      const list = (lateOnes.length ? lateOnes : open).sort((x, y) => String(x.b.due_date).localeCompare(String(y.b.due_date)));
+      const all = list.map((x) => ({ cells: [x.b.vendor_name, jobOf(x.b.project_id), x.b.due_date, Math.max(0, days(x.b.due_date, today)), x.left],
+        open: { kind: "bill", id: String(x.b.id) } }));
+      if (all.length) {
+        return { looks: [{ why: say("Bills that are not paid yet", "Facturas que no se han pagado"), sql: "select b.bill_id, b.vendor, b.job, b.due_date, b.owed from bills b where b.owed > 0", lists: ["bills"], rows: open.length },
+          { why: say("Payments on those bills", "Pagos de esas facturas"), sql: "select p.bill_id, p.paid_date, p.amount from payments p", lists: ["payments"], rows: (R.payments || []).length },
+          { why: say("The jobs they are for", "Las obras de esas facturas"), sql: "select p.project_id, p.job, p.name from projects p", lists: ["projects"], rows: new Set(list.map((x) => x.b.project_id)).size }],
+        text: say(all.length + " bills are late. The oldest is from " + all[0].cells[0] + ", for " + all[0].cells[1] + ".",
+          "Hay " + all.length + " facturas vencidas. La más vieja es de " + all[0].cells[0] + ", para " + all[0].cells[1] + "."),
+        cards: [table(say("Late bills", "Facturas vencidas"), es ? ["Proveedor", "Obra", "Vence", "Días tarde", "Falta pagar"] : ["Vendor", "Job", "Due", "Days late", "Still to pay"],
+          all, ["text", "text", "date", "number", "money"])] };
+      }
+    }
+    if (/hours|time ?sheet|horas/.test(t)) {
+      const who = new Map((R.employees || []).map((e) => [e.id, e.full_name]));
+      const all = (R.timesheets || []).filter((x) => x.kind === "work").sort((a, b) => b.work_date.localeCompare(a.work_date) || a.id - b.id)
+        .map((x) => ({ cells: [who.get(x.employee_id), jobOf(x.project_id), x.work_date, Number(x.hours)], open: x.project_id ? { kind: "project", id: String(x.project_id) } : undefined }));
+      return { looks: [{ why: say("Time sheets by day", "Horas por día"), sql: "select t.employee, t.job, t.work_date, t.hours from timesheets t order by t.work_date desc", lists: ["timesheets"], rows: all.length }],
+        text: say("Here are the hours, newest first.", "Aquí están las horas, las más nuevas primero."),
+        cards: [table(say("Hours by day", "Horas por día"), es ? ["Persona", "Obra", "Día", "Horas"] : ["Person", "Job", "Day", "Hours"], all, ["text", "text", "date", "hours"])] };
+    }
+    if (/every job|all jobs|todas las obras/.test(t)) {
+      const all = (R.projects || []).filter((p) => !p.deleted_at).slice(0, 200).map((p) => ({ cells: [p.number, p.name, p.city, String(p.status || "").replace(/_/g, " ")], open: { kind: "project", id: String(p.id) } }));
+      return { looks: [{ why: say("Every job with its status", "Todas las obras con su estado"), sql: "select p.project_id, p.job, p.name, p.city, p.status from projects p", lists: ["projects"], rows: 200 }],
+        text: say("That is a long list. Ask me for one status or one city and I can give you all of it.", "Es una lista larga. Pregúntame por un estado o una ciudad y te la doy completa."),
+        cards: [table(say("Jobs", "Obras"), es ? ["Obra", "Nombre", "Ciudad", "Estado"] : ["Job", "Name", "City", "Status"], all, ["text", "text", "text", "text"], true)] };
+    }
+    if (/update|actualiza/.test(t)) {
+      const task = (R.tasks || []).find((x) => x.status === "open" && x.agent_kind !== "photo") || {};
+      return { looks: [{ why: say("The open tasks", "Las tareas abiertas"), sql: "select t.task_id, t.title, t.job from tasks t where t.status = 'open'", lists: ["tasks"], rows: 8 }],
+        text: say("Here is the update. It is written only when you tap it.", "Aquí está la actualización. Se escribe solo cuando la tocas."),
+        cards: task.id ? [{ type: "task_update", taskId: String(task.id), name: task.title,
+          job: jobs.has(task.project_id) ? (jobs.get(task.project_id).number + " " + jobs.get(task.project_id).name).trim() : undefined,
+          text: say("The lumber is on site. The last 12 sheets come on Friday.", "La madera ya está en la obra. Las últimas 12 hojas llegan el viernes."), numbers: ["12"] }] : [] };
+    }
+    if (/keep in mind|remember|guarda|acuérdate/.test(t)) {
+      return { looks: [], text: say("I can keep that for later answers. Tap it if you want me to.", "Puedo guardarlo para después. Tócalo si quieres."),
+        cards: [{ type: "remember", text: say("Test Vendor delivers on Tuesdays.", "Test Vendor entrega los martes.") }] };
+    }
+    if (/email|correo/.test(t)) {
+      return { looks: [{ why: say("Test Vendor in the contacts", "Test Vendor en los contactos"), sql: "select c.contact_id, c.name, c.email from contacts c where c.company = 'Test Vendor'", lists: ["contacts"], rows: 1 }],
+        text: say("Here is a draft. It opens in your own mail app.", "Aquí está un borrador. Se abre en tu propia app de correo."),
+        cards: [{ type: "email", to: "sam.rivera@example.com", toName: "Sam Rivera, Test Vendor", subject: say("The open bills", "Las facturas abiertas"),
+          body: say("Hi Sam,\n\nCould you send us the list of the bills that are still open?\n\nThanks", "Hola, Sam:\n\n¿Nos mandas la lista de las facturas abiertas?\n\nGracias") }] };
+    }
+    if (/remind me|tomorrow|week|mañana|semana|recuérdame/.test(t)) return Object.assign({ looks: [] }, reply(words, ctx));
+    return { looks: [{ why: say("The tasks and the job log", "Las tareas y la bitácora"), sql: "select l.job, l.entry_date, l.text from job_log l limit 50", lists: ["job_log", "tasks"], rows: 0 },
+      { why: say("The same words in the files' names", "Las mismas palabras en los nombres de archivos"), sql: "select f.name from file f", lists: [], refused: "42P01" }],
+    text: say("I could not find it: I looked in the tasks, the job log and the files' names.", "No lo encontré: busqué en las tareas, la bitácora y los nombres de los archivos.") };
+  }
+
   NS.pcDemo = {
     METHODS: BY_NAME, HOST, VERSION,
-    answer, reply,
+    answer, reply, companyReply,
     timeoutOf: (method) => (BY_NAME[method] ? BY_NAME[method].timeout : 60),
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

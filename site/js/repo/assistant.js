@@ -25,9 +25,17 @@
    * officeItem(id, do, itemId, item)  rpc assistant_office_item(p_profile_id, p_do, p_item_id, p_item): the
                                    office's own reminders, to-dos and events (add | update | complete | delete)
    * watchOffice(cb)               Realtime on what an admin reads of the assistants
+   An admin's assistant that reads the company's records (DCR Desktop 2 docs/ADMIN-ASSISTANT.md, cited AA):
+   * page() answers an admin company {on}, looking {n, why} and openedTwice [ids] beside the rest (AA §7)
+   * companySwitch()               settings.assistant_company_reads and the row's version -> {on, version, ready}
+                                   (ready false: a database without it yet)
+   * setCompanySwitch(on, version) a versioned PATCH of it (settings are admin-write), as "Allow voiding checks"
+   * lookLog(days)                 rpc assistant_look_log(p_days): who asked, when, how many look-ups, which lists,
+                                   a question opened twice, who turned the switch; the reasons and the queries only
+                                   where the database gives them (AA §5.4); null on a database without it
    Nothing here decides who may: a refusal is the database's (its message is the old sentence, its hint the
    old code). RPC holds every name this module calls. */
-import { db, must } from "./_db.js";
+import { db, must, versioned } from "./_db.js";
 
 export const RPC = Object.freeze({
   page: "my_assistant",                 // (p_agenda, p_rev, p_summary)
@@ -38,6 +46,7 @@ export const RPC = Object.freeze({
   set: "assistant_set",                 // (p_profile_id, p_on, p_office_reads)
   officeView: "assistant_office_view",  // (p_profile_id)
   officeItem: "assistant_office_item",  // (p_profile_id, p_do, p_item_id, p_item)
+  lookLog: "assistant_look_log",        // (p_days)
 });
 export const OPS = Object.freeze(["item.add", "item.update", "item.complete", "item.delete", "memory.add", "memory.delete", "prefs.set", "read"]);
 
@@ -87,4 +96,34 @@ export async function watchOffice(cb) {
   const live = await import("../live.js");
   const offs = ["assistant_profiles", "assistant_items", "assistant_messages"].map((t) => live.watch(t, "", cb));
   return function () { offs.forEach((off) => { try { off(); } catch (e) { /* */ } }); };
+}
+
+/* ── the company's records (admins; AA) ───────────────────────────────── */
+
+const SWITCH_COLS = "id, assistant_company_reads, version";
+/* a column, table or function this database does not have yet (Portal 2 published before the migration) */
+const SCHEMA = new Set(["42703", "PGRST204", "PGRST202", "42883", "42P01", "PGRST205"]);
+const missing = (e) => SCHEMA.has(String((e && e.code) || ""));
+
+export async function companySwitch() {
+  const c = await db();
+  try {
+    const r = (must(await c.from("settings").select(SWITCH_COLS).eq("id", 1)) || [])[0] || null;
+    return { on: !!(r && r.assistant_company_reads), version: r && r.version != null ? Number(r.version) : null, ready: !!r };
+  } catch (e) {
+    if (missing(e)) return { on: false, version: null, ready: false };
+    throw e;
+  }
+}
+export async function setCompanySwitch(on, version) {
+  const r = await versioned("settings", 1, version, { assistant_company_reads: !!on }, SWITCH_COLS);
+  return { on: !!(r && r.assistant_company_reads), version: r && r.version != null ? Number(r.version) : null, ready: true };
+}
+export async function lookLog(days) {
+  try {
+    return await call(RPC.lookLog, { p_days: Math.max(1, Math.min(90, Math.round(Number(days)) || 7)) });
+  } catch (e) {
+    if (missing(e)) return null;
+    throw e;
+  }
 }

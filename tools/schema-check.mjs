@@ -1820,7 +1820,8 @@ if (!HAS_M6) {
     same(args("assistant_set"), [["p_profile_id", "p_on", "p_office_reads"]], "assistant_set");
     same(args("assistant_office_view"), [["p_profile_id"]], "assistant_office_view");
     same(args("assistant_office_item"), [["p_profile_id", "p_do", "p_item_id", "p_item"]], "assistant_office_item");
-    for (const n of Object.values(asstRepo.RPC)) ok(catalog.functions[n], n + " exists");
+    // (assistant_look_log comes with an admin's company answers: the section after this one waits for it)
+    for (const n of Object.values(asstRepo.RPC)) ok(catalog.functions[n] || n === "assistant_look_log", n + " exists");
     await sql("reset role");
     await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [ADMIN2, "admin2@schema-check.test"]);
     await sql("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: PEOPLE.admin.id, role: "authenticated" })]);
@@ -2064,6 +2065,11 @@ if (!HAS_M6) {
     same((await asstRepo.page({})).enabled, false, "turned off: 'ask the office' again");
   });
 }
+
+// ===========================================================================================
+section = "An admin's assistant and the company's records (repo/assistant.js, DCR Desktop 2 docs/ADMIN-ASSISTANT.md)";
+// ===========================================================================================
+await (await import("./schema-check-aa.mjs")).run({ check, results, section, as, client, one, PEOPLE, ok, same, refused, catalog, SITE });
 
 // ===========================================================================================
 section = "P5a: the progress chart (repo/pm.js, migration M5a)";

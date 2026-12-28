@@ -59,6 +59,22 @@
       .aa-switch { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
       .aa-switch input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; }
       .aa-switch small { display: block; color: var(--text-muted); font-size: 12.5px; margin-top: 2px; }
+      .aa-switch small.aa-first { color: var(--warn-text); font-weight: 700; }
+      .aa-chip.bad { background: var(--bad-bg); color: var(--bad-text); margin-left: 6px; }
+      .aa-company .aa-switch { padding: 0; margin: 0; }
+      .aa-company .aa-log { margin-top: 8px; border-top: 1px solid var(--border); }
+      .aa-log summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: 14px; }
+      .aa-log summary::-webkit-details-marker { display: none; }
+      .aa-log summary::before { content: "▸"; width: 16px; flex: none; color: var(--text-muted); }
+      details[open] > summary::before { content: "▾"; }
+      .aa-logrow { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+      .aa-logrow select { width: auto; min-height: 40px; }
+      .aa-log > .aa-items { max-height: 420px; overflow: auto; }
+      .aa-item.twice { border-left: 4px solid var(--bad-text); padding-left: 10px; }
+      .aa-log .aa-steps summary { font-size: 13px; color: var(--text-muted); font-weight: 600; }
+      .aa-steps ol { margin: 4px 0 0; padding-left: 20px; font-size: 13.5px; }
+      .aa-steps li { margin-bottom: 8px; overflow-wrap: anywhere; }
+      .aa-sql { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .aa-addrow { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 8px; }
       .aa-addrow .btn, .aa-tools .btn { min-height: 40px; }
       .aa-items { list-style: none; margin: 0; padding: 0; }
@@ -102,6 +118,7 @@
         <button type="button" class="btn btn-ghost btn-sm" id="aaRefresh">Refresh</button>
       </div>
       <div id="aaPc" class="aa-pc" role="status" aria-live="polite"></div>
+      <section class="aa-card aa-company" id="aaCompany" aria-label="The company's records" hidden></section>
       <div class="aa-grid">
         <aside class="aa-side" aria-label="Everyone">
           <div class="aa-tools-row"><input type="search" id="aaSearch" placeholder="Find a person…" aria-label="Find a person" autocomplete="off" /></div>

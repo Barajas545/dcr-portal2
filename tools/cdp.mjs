@@ -37,6 +37,32 @@ export class Cdp {
   }
 }
 
+/** What a page hands to another program (mailto:, tel:, sms:, ms-word: ...) stays in the page: Windows opened a new message in
+    the person's own Outlook for each mail link a walk pressed. The link's click is heard as always, only its way out is shut;
+    window.__handedOut keeps the addresses, for a walk that wants to read them. */
+export const STAYS_HERE = "(" + function () {
+  var out = function (u) { return /^(?!(https?|blob|data|about|javascript|file|chrome|devtools|view-source):)[a-z][a-z0-9+.-]*:/i.test(String(u || "")); };
+  var kept = function (u) { (window.__handedOut = window.__handedOut || []).push(String(u)); };
+  var shut = function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[href], area[href]") : null;
+    if (!a || !out(a.href) || e.__shut) return;
+    e.__shut = true;
+    if (!e.defaultPrevented) kept(a.href);
+    e.preventDefault();
+  };
+  var click = HTMLElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {          // a link that is in no page is heard by nobody above it
+    if (out(this.href) && !this.isConnected) this.addEventListener("click", shut, { once: true });
+    return click.call(this);
+  };
+  window.addEventListener("click", shut, true);
+  var open = window.open;
+  window.open = function (u) { if (out(u)) { kept(u); return null; } return open.apply(window, arguments); };
+  if (window.navigation) window.navigation.addEventListener("navigate", function (e) {   // location.href = "mailto:..."
+    if (out(e.destination.url)) { kept(e.destination.url); if (e.cancelable) e.preventDefault(); }
+  });
+} + ")();";
+
 export class Page {
   constructor(cdp, sessionId, name) {
     this.cdp = cdp; this.s = sessionId; this.name = name;
@@ -124,6 +150,7 @@ export async function newPage(cdp, name, out, isolated) {
   await p.call("Log.enable");
   await p.call("Page.addScriptToEvaluateOnNewDocument", { source:
     "document.addEventListener('securitypolicyviolation', function (e) { console.error('CSP-VIOLATION ' + e.violatedDirective + ' ' + e.blockedURI + ' ' + (e.sourceFile || '') + ':' + (e.lineNumber || '')); });" });
+  await p.call("Page.addScriptToEvaluateOnNewDocument", { source: STAYS_HERE });
   p.targetId = targetId;
   p.contextId = ctx;
   p.out = out || tmpdir();

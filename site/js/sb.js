@@ -394,6 +394,21 @@ export async function forgetSavedPlans(id) {
     keys, and on a phone that ran step 1 the typed words of a move: DCR Desktop 2 docs/PHOTO-SHOOT-EDITS.md §18, step 2's
     fix of review round 6). */
 export const SIGN_OUT_KEYS = Object.freeze(["dcr2-photo-attempts"]);
+/** The same for keys with somebody's profile id behind them, whoever's: a question typed for My Assistant and not sent
+    (pages/my-assistant.js DRAFT_KEY; an admin's may name a job and its money: DCR Desktop 2 docs/ADMIN-ASSISTANT.md §11). */
+export const SIGN_OUT_PREFIXES = Object.freeze(["dcr2:myAssistant.draft.v1:"]);
+
+/** Remove those typed questions, whoever's: at every sign-out, and when a page finds the session gone (signed out from
+    another device, a password changed) and leaves for the sign-in page (common2.js bounceToSignIn). The shoot schedule's
+    list is not dropped there: it is what keeps a move from being written twice. */
+export function forgetTyped() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return;
+    const names = [];
+    for (let i = 0; i < localStorage.length; i++) names.push(String(localStorage.key(i)));
+    names.filter((n) => SIGN_OUT_PREFIXES.some((p) => n.startsWith(p))).forEach((n) => localStorage.removeItem(n));
+  } catch (e) { /* a blocked store keeps nothing */ }
+}
 
 /** End this device's session only. Never fails: offline, the local copy is dropped anyway. */
 export async function signOut() {
@@ -403,6 +418,7 @@ export async function signOut() {
   for (const k of SIGN_OUT_KEYS) {
     try { if (typeof localStorage !== "undefined" && localStorage) localStorage.removeItem(k); } catch (e) { /* a blocked store keeps nothing */ }
   }
+  forgetTyped();
 }
 
 /** Why Supabase Auth would refuse this password (a sentence), or "" — Desktop 2's rule. */

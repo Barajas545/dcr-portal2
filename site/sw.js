@@ -86,8 +86,13 @@
    saves back by the upload switch (view-only never); .takeoff and .pdfnotes files on the Files page for everyone who
    sees the files there; the BOOT-1 words of a takeoff page that never starts (no new file: the modules and the pages
    changed). A new name, so every installed copy takes them at once (live is v10; v11 was never published). Still only
-   the code: no plan, save or name is ever kept here. */
-const CACHE = "dcr-portal2-v11";
+   the code: no plan, save or name is ever kept here.
+   v12 (an admin's assistant reads the company's records - DCR Desktop 2 docs/ADMIN-ASSISTANT.md, the owner's request of
+   2026-12-26): My Assistant's tables, cards to tap, progress line and words (no new file: the page, its map and repo
+   modules and repo/tasks.js changed; the Assistants page with the switch and the look-up log is still not kept). A new
+   name, so every installed copy takes them at once. Still only the code: no question, answer, table or look-up is ever
+   kept here. */
+const CACHE = "dcr-portal2-v12";
 const PREFIX = "dcr-portal2-";
 // Every page below with every file it loads (its stylesheets and its whole static import graph:
 // tests/core-sw.test.mjs checks it), so the installed app also opens offline from a cold start (a

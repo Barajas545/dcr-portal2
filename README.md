@@ -225,6 +225,9 @@ tools/e2e-p2.mjs            the P2 timesheet pages (every role, phone and desk, 
 tools/e2e-p3.mjs            the P3 task pages (every role, phone and desk, light and dark); e2e-demo runs it
 tools/e2e-p6.mjs            the P6 pages: the console, My Assistant, Assistants (every role, phone and desk, light
                             and dark); e2e-demo runs it
+tools/e2e-aa.mjs            an admin's assistant that reads the company's records: the switch and the look-up log, the
+                            tables and the cards to tap (phone and desk, light and dark), a hostile answer, a field
+                            person's page unchanged
 tools/e2e-p5a-est.mjs       the P5a Estimate and Takeoffs tabs and the printed estimate, change order, material list
                             and quote, and search for an item named with an amount (admin, managers with and without
                             prices, accountant, lead, field, view-only; phone and desk, light and dark, the print
@@ -384,7 +387,9 @@ methods; a change it asks about first, it asks about first), and it answers each
 later (a reminder card for "remind me at 3 pm to ...", an e-mail draft card, never an amount). Jordan Field,
 Riley Lead and Avery Admin have assistants (the office reads Jordan's and Avery's chats, not Riley's); the
 managers have none ("ask the office"). On the console and assistant pages the DEMO button also offers "The DCR
-server is off" (requests and chats wait) and "The office writes to you in the assistant chat".
+server is off" (requests and chats wait), "The office writes to you in the assistant chat" and "Admins' assistants
+read the company's records": with it on, Avery's questions about late bills, hours, every job, an update on a task, a
+note to keep in mind or an email are answered from the made-up records, a look-up at a time.
 
 The Files tab's OneDrive part (Part 4) is served switched on in the demo (`js/repo/onedrive.js` `LIVE` is off in the
 published file until its go-live): a made-up OneDrive per project (`tools/fake/p7-onedrive.js`) with Floor Plans, Photos,
@@ -407,6 +412,7 @@ node tools/e2e-demo.mjs --out <folder>             # every P1 flow as every role
 node tools/e2e-p2.mjs --out <folder>               # the P2 walk alone + screenshots (p2_*.png; --shots none)
 node tools/e2e-p3.mjs --out <folder>               # the P3 walk alone + screenshots (p3_*.png; --shots none)
 node tools/e2e-p6.mjs --out <folder>               # the P6 walk alone + screenshots (p6_*.png; --shots none)
+node tools/e2e-aa.mjs --out <folder>               # an admin's company answers + screenshots (aa_*.png; --shots none)
 node tools/e2e-p5a-pm.mjs --out <folder>           # the Progress Chart walk alone + screenshots (pm_*.png; --shots none)
 node tools/e2e-p5a-est.mjs --out <folder>          # the estimates walk alone + screenshots (est_*.png; --shots none)
 node tools/e2e-p7-est.mjs --out <folder>           # the estimate editor walk + screenshots (est7_*.png; --shots none)
@@ -517,6 +523,14 @@ node tools/publish-check.mjs [--squash] [--base origin/main] [<branch>]   # what
   office reads is on and only from when it went on (the note that tells the person first), the office's items
   read-only for the person, every other role refused; the agents account reads no row of the chat (a question
   waiting is an id in `assistant_waiting`).
+- An admin's company answers: `node tools/e2e-aa.mjs [--out <dir>] [--shots all|none]` walks the switch and the log on
+  Assistants, and My Assistant on the phone and on the PC (what is being looked up, tables, the cards tapped, a
+  hostile answer that stays text, a question opened twice, the switch turned off, a field person's page unchanged).
+  `tests/p6-assistant.test.mjs` has the rules, `tests/p6-assistant-company.test.mjs` drives the two pages in node;
+  `tools/schema-check-aa.mjs` (run by schema-check) holds both pages' modules to the real migration
+  (`20261227000200_admin_assistant`), with a company answer written as the office PC writes it. The whole way of a
+  question - these two pages, that database, DCR Agents 2 and a scripted Claude - is DCR Agents 2's
+  `tools/e2e_admin_assistant.py`.
 
 **P4 (DCR Agents 2 core).** Portal 2's only change is that admin line on the home page (`hmAgents`, drawn
 by `shell/dashboard.js`; the demo database answers it from a made-up PC). Before M4 is pushed the RPC is
@@ -615,6 +629,28 @@ expression look-behind (older iPhones), Portal 2's own browser names and no trac
   the person gets a note each time it changes), shows one person (`assistant_office_view`: the chat and the notes
   only while the office may read them, since then) and keeps the office's own reminders, to-dos and events for them
   (`assistant_office_item`). It works while the DCR server is off.
+- **An admin's assistant and the company's records** (DCR Desktop 2 `docs/ADMIN-ASSISTANT.md`). While the switch
+  "Admins' assistants may read the company's records" is on (Assistants; `settings.assistant_company_reads`, off at
+  first: turn it on after DCR Agents 2.5.0 is installed; a versioned update, asked about first), an admin's assistant
+  answers from the company's records, amounts included; it only reads. `my_assistant` then tells an admin's page
+  `company {on}`, `looking {n, why}` (what is being looked up: asked every 5 seconds while a question waits) and
+  `openedTwice` (questions the PC opened with a second key), in its "unchanged" answer too; an answer carries
+  `company: true`. Such an answer may hold up to two tables (`map/assistant.js tableCard`: 6 columns, 60 rows, "60 of
+  143 shown, total of all 143"; the rows without a figure are named beside the total; no total when the list was cut; a
+  long table scrolls inside itself, its headings, its total and its first column in sight) and cards to tap: a task
+  update, with the task's job (`repo/tasks.js addNote`, its client key `aa:<message>:<place>`: two taps, or two devices,
+  write one), and a note to keep (`memory.add`; the database marks one whose words are the records', the lists say so,
+  and it goes with the person's right). A question typed and not sent leaves this device at every sign-out (`js/sb.js
+  SIGN_OUT_PREFIXES`). Everything is text; a table's row links to `project.html`, `bill.html` or `my-tasks.html` by an
+  id of digits and nothing else. When the switch or the person's right goes, every such answer leaves the page the
+  next time it asks, and an open dialog with a reminder's words closes (`common2.js closeDialogs`): it asks when it is
+  looked at again, and every minute while an admin has it open (a turned-off account hears nothing over Realtime). An
+  e-mail draft goes into the mail app's link whole or not at all (`map/assistant.js mailDraft`): a longer one keeps the
+  address and the subject there, and the card says to copy it (everybody's drafts, not an admin's alone). Otherwise
+  everybody else's page is unchanged. Under the switch,
+  Assistants shows the look-ups (`assistant_look_log`): who, when, how many, which lists, what was opened twice, who
+  turned the switch; the reasons and the queries only of one's own questions or of a chat the office may read. On a
+  database without the switch none of it shows.
 - The home page: My Assistant for everyone, with the old badge (answers not read, else what is due today:
   `my_assistant` with `p_summary`); DCR Agents 2 (with the server's dot) and Assistants for admins.
 - Guided Assist is not built (Q21: dropped). The service worker keeps My Assistant ahead on phones, not the

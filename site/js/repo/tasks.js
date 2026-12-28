@@ -12,6 +12,8 @@
    * addNote(task, text, key) rpc add_task_note(p_task_id, p_text, p_client_key): one line, at most
                              2,000 characters; refused on a done task ("already complete": err.complete);
                              the same key is accepted once (a resend after a lost answer adds nothing);
+   * keysWritten(list)       which of these {taskId, key} already wrote an update (task_notes.source_key): a
+                             card of My Assistant that was tapped says "Done" after a reload too;
    * complete(task, note, me) rpc complete_task(p_id, p_version, p_note): the status and the closing note
                              in one transaction; done already counts as done — completed by someone else
                              first answers {…row, already: true} and the database kept the closing words
@@ -111,6 +113,17 @@ export async function addNote(task, words, key) {
   try {
     return must(await c.rpc("add_task_note", { p_task_id: idOf(task.id), p_text: t, p_client_key: key || null }));
   } catch (e) { throw refusedComplete(e); }
+}
+
+/** list: [{taskId, key}] -> a Set of the keys an update was already written with (of the notes the caller reads). */
+export async function keysWritten(list) {
+  const want = (list || []).filter(function (x) { return x && /^\d{1,15}$/.test(String(x.taskId)) && /^[A-Za-z0-9._:-]{1,100}$/.test(String(x.key)); }).slice(0, 200);
+  if (!want.length) return new Set();
+  const c = await db();
+  const rows = must(await c.from("task_notes").select("task_id, source_key")
+    .in("task_id", Array.from(new Set(want.map(function (x) { return idOf(String(x.taskId)); }))))
+    .in("source_key", want.map(function (x) { return "portal:" + x.key; }))) || [];
+  return new Set(rows.map(function (r) { return String(r.source_key).slice(7); }));
 }
 
 /** -> the answer of complete_task: the task row, with `already: true` when someone else had completed it

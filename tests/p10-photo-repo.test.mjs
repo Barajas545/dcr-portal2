@@ -304,7 +304,16 @@ test("every sign-out drops this device's attempts list (step 2's fix of review r
     m.set("dcr2-photo-device", JSON.stringify("abcdefabcdef"));
     m.set("dcr2_theme", "dark");
     m.set("dcr2-auth", "{}");
+    // a question typed for My Assistant and not sent, whoever's (DCR Desktop 2 docs/ADMIN-ASSISTANT.md §11)
+    const draft = /var DRAFT_KEY = "([^"]+)";/.exec(readFileSync(new URL("../site/js/pages/my-assistant.js", import.meta.url), "utf8"))[1] + ":";
+    assert.deepEqual(sbjs.SIGN_OUT_PREFIXES.slice(), [draft]);
+    m.set(draft + "11111111-1111-4111-8111-111111111111", JSON.stringify({ t: "Why is A000T1 at 22% margin?", at: Date.now() }));
+    m.set(draft + "22222222-2222-4222-8222-222222222222", JSON.stringify({ t: "Another person's words", at: Date.now() }));
+    m.set("dcr2:myAssistant.lang.v1:11111111-1111-4111-8111-111111111111", "es");
     await sbjs.signOut();
+    assert.deepEqual([...m.keys()].filter((k) => k.startsWith("dcr2:myAssistant")), ["dcr2:myAssistant.lang.v1:11111111-1111-4111-8111-111111111111"],
+      "no typed question stays; the language does");
+    m.delete("dcr2:myAssistant.lang.v1:11111111-1111-4111-8111-111111111111");
     assert.equal(m.has(photo.ATTEMPTS_KEY), false, "the list is gone, its live attempt too");
     assert.deepEqual([m.get("dcr2-photo-device"), m.get("dcr2_theme"), m.has("dcr2-auth")], [JSON.stringify("abcdefabcdef"), "dark", false], "the rest as before");
     await sbjs.signOut();                                    // nothing kept: nothing to drop, never a throw

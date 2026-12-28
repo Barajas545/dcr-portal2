@@ -16,10 +16,19 @@
      Realtime is joined the old poll is only a slow fallback (30 s);
    - Portal 2's sign-in, top bar, dialogs and phone-reminders switch (push2.js); drafts keyed by profile (dcr2:).
 
-   Everything drawn from the database goes through h(). No inline handler anywhere. */
-import { requireAuth, topbar, h, modal, confirm } from "../common2.js";
+   An ADMIN's assistant also reads the company's records while the admins' switch is on (DCR Desktop 2
+   docs/ADMIN-ASSISTANT.md, cited AA; everybody else keeps the page above): my_assistant says company {on},
+   looking {n, why} and openedTwice, and an answer from the records carries company: true. Such an answer may hold
+   tables (a row opens its project, bill or task: a link built here from an id of digits) and two cards that write
+   only when they are tapped, as the admin (a task update: add_task_note; a note to keep: assistant_op memory.add).
+   When the switch or the right goes, every company answer leaves the page at once (AA §6.2).
+
+   Everything drawn from the database or written by Claude goes through h(): text, never markup, and a web address
+   in an answer stays text. No inline handler anywhere. */
+import { requireAuth, topbar, h, modal, confirm, closeDialogs } from "../common2.js";
 import * as repo from "../repo/assistant.js";
-import { refusalText } from "../map/assistant.js";
+import * as tasks from "../repo/tasks.js";
+import { refusalText, COMPANY, companyOn, shownChat, lookingOf, twiceIds, tableCard, cellText, tapCard, updateKey, plainWords, plainLine, mailDraft } from "../map/assistant.js";
 import { mountSwitch } from "../push2.js";
 
   var el = function (id) { return document.getElementById(id); };
@@ -29,6 +38,7 @@ import { mountSwitch } from "../push2.js";
   var LIVE_MS = 30000;          // the fallback poll while Realtime tells us of each answer
 
   var PANELS = ["today", "tomorrow", "week", "chat", "items", "me"];
+  var PANEL_BOXES = ["maToday", "maTomorrow", "maWeek", "maChat", "maItems", "maMe"];     // (what the panels are drawn into)
   /* The same rule the server applies to a link card: a page of this portal. */
   var LINK_RE = /^[a-z0-9-]{1,40}\.html(\?[\w=&%.-]{0,200})?(#[\w-]{0,40})?$/;
   var MAP_RE = /^https:\/\/www\.google\.com\/maps\//;
@@ -39,12 +49,14 @@ import { mountSwitch } from "../push2.js";
      three minutes. After fifteen minutes of waiting the page stops asking
      and offers Refresh (and asks again when the phone shows it again). */
   var OFFLINE_MS = 180000, STOP_AFTER_MS = 15 * 60000;
+  /* An admin's page may show the company's records, in answers, reminders and notes (only the server knows in which): it
+     asks every minute whether it still may, also when nothing waits. An account that is turned off gets no live word. */
+  var WATCH_MS = 60000;
   /* When a briefing may go (lib/assistant.js BRIEFING_EARLIEST / LATEST). */
   var BRIEF_FROM = "12:00", BRIEF_TO = "20:45";
   /* A reminder more than six hours late is not sent (the push service drops
      it after that), so the page shows it as missed. */
   var MISSED_MIN = 6 * 60;
-  var MAILTO_MAX = 1800;
 
   /* ── words ───────────────────────────────────────────────────────────── */
 
@@ -58,6 +70,7 @@ import { mountSwitch } from "../push2.js";
       fromTimesheet: "you filed hours here lately", directions: "Directions", status: "Status",
       events: "Events", reminders: "Reminders", todos: "To-dos", tasks: "Your open tasks", shoots: "Photo & video shoots",
       needsUpdate: "Needs an update", shootOn: "Shoot {day}", openTask: "Open task", nothingDay: "Nothing planned.",
+      calMarked: "A reminder from your assistant. Open DCR to read it.",
       addCal: "Add to my phone calendar", addWeek: "Add this week's events to my phone calendar ({n})",
       noWeekEvents: "No events in the next 7 days to add to your calendar.",
       chatIntro: "Ask about your day and your jobs, or ask me to remind you of something.",
@@ -85,7 +98,7 @@ import { mountSwitch } from "../push2.js";
       tooLong: "Keep it under 300 characters.", confirmDelete: "Delete “{text}”?", saved: "Saved ✓", notSaved: "Not saved: {why}",
       memTitle: "What my assistant knows about me",
       memNone: "Nothing yet. Tell it things like when you start, or how you like your reminders.",
-      memPlaceholder: "e.g. I start at 6 am", memLabel: "Something your assistant should remember", memBy: "noted by your assistant",
+      memPlaceholder: "e.g. I start at 6 am", memLabel: "Something your assistant should remember", memBy: "noted by your assistant", memCompany: "from the company's records",
       memDelete: "Forget “{text}”", settings: "Settings", evening: "Evening briefing about tomorrow",
       weekly: "Sunday briefing about the week", at: "at", language: "Language", emailCopy: "Also email me the briefings",
       privacyOffice: "The office can read your conversations with the assistant to help it improve (from when that was turned on; what came before stays private).",
@@ -113,6 +126,29 @@ import { mountSwitch } from "../push2.js";
       srvBriefTime: "Pick a briefing time between 12:00 pm and 8:45 pm.",
       srvMemoryFull: "Your assistant already keeps {n} notes - delete one first.",
       srvMessageLong: "Keep your message under {n} characters.",
+      srvTaskDone: "That task is already complete.", srvTaskGone: "That task isn't on your list any more.",
+      srvNoteAdmin: "That note is from the company's records. Only an admin can keep it.",
+      /* an admin, while their assistant reads the company's records (AA) */
+      chatIntroCompany: "Ask about any project or record of the company, or about your day, or ask me to remind you of something.",
+      suggestCompany: ["Which bills are late, and for which jobs?", "Which change orders are waiting for approval?", "Which jobs need an update?", "What do I have tomorrow?"],
+      privacyScopeCompany: "Your assistant works with your own tasks, hours and jobs, and reads the company's records to answer you, amounts included. Your question, the last messages of this chat and those records are sent to Claude. It only reads: it never approves, pays, changes or sends anything. An email draft opens in your own mail app; a task update or a note to keep waits for your tap.",
+      looking: "Looking in the company's records ({n})…", lookingWhy: "Looking in the company's records ({n}): {why}",
+      openedTwice: "This question was opened twice. That happens when the office PC restarted. If it did not, turn the switch off.", openSwitch: "Go to the switch",
+      fromRecords: "From the company's records, {when}.",
+      companyHidden: "Answers from the company's records are not shown while the admins' switch for them is off.",
+      tableShown: "{shown} of {count} shown.", tableShownTotal: "{shown} of {count} shown, total of all {count}.",
+      tableCut: "The first {shown} are shown. The list was cut: there may be more, so there is no total.",
+      tableLimit: "The first {shown}. There may be more, so there is no total.",
+      tableEmpty: "{column}: {n} rows have no figure.", tableEmptyOne: "{column}: 1 row has no figure.",
+      total: "Total", totalAll: "Total of all {count}", tableLabel: "Table",
+      updateFor: "Update for the task “{name}”", updateForJob: "Update for the task “{name}”, {job}",
+      updateWho: "The people on this task and the whole office (managers, leads, accountants) can read this.", updatePost: "Post this update",
+      updateNumbers: "Not from your question: {list}. Check before you post it.",
+      keepTitle: "A note for your assistant to keep", keepWho: "Your assistant uses it in later answers. Only you can read it.",
+      keepWhoOffice: "Your assistant uses it in later answers. The office can read it too.", keepPost: "Keep this note",
+      tapBusy: "Saving…", tapDone: "Done ✓", noSignalTap: "no signal. Tap again when you have it",
+      emailCompany: "Holds company records. Check who you send it to.",
+      mailLong: "This letter is too long to hand over. Tap Copy text and paste it in your mail.",
     },
     es: {
       title: "Mi asistente", hi: "Hola {name}", loading: "Cargando tu asistente…",
@@ -123,6 +159,7 @@ import { mountSwitch } from "../push2.js";
       fromTimesheet: "registraste horas aquí hace poco", directions: "Cómo llegar", status: "Estado",
       events: "Eventos", reminders: "Recordatorios", todos: "Pendientes", tasks: "Tus tareas abiertas", shoots: "Sesiones de foto y video",
       needsUpdate: "Necesita actualización", shootOn: "Sesión {day}", openTask: "Abrir tarea", nothingDay: "Nada planeado.",
+      calMarked: "Un recordatorio de tu asistente. Abre DCR para leerlo.",
       addCal: "Agregar al calendario del teléfono", addWeek: "Agregar los eventos de la semana al calendario ({n})",
       noWeekEvents: "No hay eventos en los próximos 7 días para agregar al calendario.",
       chatIntro: "Pregúntame por tu día y tus obras, o pídeme que te recuerde algo.",
@@ -151,7 +188,7 @@ import { mountSwitch } from "../push2.js";
       tooLong: "Que sea de menos de 300 letras.", confirmDelete: "¿Borrar “{text}”?", saved: "Guardado ✓", notSaved: "No se guardó: {why}",
       memTitle: "Lo que mi asistente sabe de mí",
       memNone: "Nada todavía. Dile cosas como a qué hora entras o cómo te gustan los recordatorios.",
-      memPlaceholder: "p. ej. Entro a las 6 am", memLabel: "Algo que tu asistente debe recordar", memBy: "anotado por tu asistente",
+      memPlaceholder: "p. ej. Entro a las 6 am", memLabel: "Algo que tu asistente debe recordar", memBy: "anotado por tu asistente", memCompany: "de los registros de la empresa",
       memDelete: "Olvidar “{text}”", settings: "Ajustes", evening: "Resumen en la tarde sobre mañana",
       weekly: "Resumen del domingo sobre la semana", at: "a las", language: "Idioma", emailCopy: "También mandarme los resúmenes por correo",
       privacyOffice: "La oficina puede leer tus conversaciones con el asistente para ayudarlo a mejorar (desde que se activó; lo anterior sigue privado).",
@@ -179,6 +216,28 @@ import { mountSwitch } from "../push2.js";
       srvBriefTime: "Elige una hora para el resumen entre las 12:00 p.m. y las 8:45 p.m.",
       srvMemoryFull: "Tu asistente ya guarda {n} notas — borra una primero.",
       srvMessageLong: "Que tu mensaje sea de menos de {n} letras.",
+      srvTaskDone: "Esa tarea ya está terminada.", srvTaskGone: "Esa tarea ya no está en tu lista.",
+      srvNoteAdmin: "Esa nota viene de los registros de la empresa. Solo un administrador puede guardarla.",
+      chatIntroCompany: "Pregúntame por cualquier obra o registro de la empresa, por tu día, o pídeme que te recuerde algo.",
+      suggestCompany: ["¿Qué facturas están vencidas y de qué obras?", "¿Qué órdenes de cambio esperan aprobación?", "¿Qué obras necesitan actualización?", "¿Qué tengo mañana?"],
+      privacyScopeCompany: "Tu asistente trabaja con tus propias tareas, horas y obras, y lee los registros de la empresa para contestarte, también los montos. Tu pregunta, los últimos mensajes de este chat y esos registros se envían a Claude. Solo lee: nunca aprueba, paga, cambia ni envía nada. Un borrador de correo se abre en tu propia app de correo; una actualización de tarea o una nota para guardar espera a que la toques.",
+      looking: "Buscando en los registros de la empresa ({n})…", lookingWhy: "Buscando en los registros de la empresa ({n}): {why}",
+      openedTwice: "Esta pregunta se abrió dos veces. Eso pasa cuando la PC de la oficina se reinició. Si no fue así, apaga el interruptor.", openSwitch: "Ir al interruptor",
+      fromRecords: "De los registros de la empresa, {when}.",
+      companyHidden: "Las respuestas de los registros de la empresa no se muestran mientras el interruptor de los administradores está apagado.",
+      tableShown: "Se muestran {shown} de {count}.", tableShownTotal: "Se muestran {shown} de {count}, total de los {count}.",
+      tableCut: "Se muestran los primeros {shown}. La lista se cortó: puede haber más, por eso no hay total.",
+      tableLimit: "Los primeros {shown}. Puede haber más, por eso no hay total.",
+      tableEmpty: "{column}: {n} filas no tienen cifra.", tableEmptyOne: "{column}: 1 fila no tiene cifra.",
+      total: "Total", totalAll: "Total de los {count}", tableLabel: "Tabla",
+      updateFor: "Actualización para la tarea “{name}”", updateForJob: "Actualización para la tarea “{name}”, {job}",
+      updateWho: "La pueden leer las personas de esta tarea y toda la oficina (gerentes, encargados, contadores).", updatePost: "Publicar esta actualización",
+      updateNumbers: "No viene de tu pregunta: {list}. Revísalo antes de publicar.",
+      keepTitle: "Una nota para que tu asistente la guarde", keepWho: "Tu asistente la usa en sus próximas respuestas. Solo tú puedes leerla.",
+      keepWhoOffice: "Tu asistente la usa en sus próximas respuestas. La oficina también puede leerla.", keepPost: "Guardar esta nota",
+      tapBusy: "Guardando…", tapDone: "Hecho ✓", noSignalTap: "sin señal. Toca otra vez cuando tengas",
+      emailCompany: "Tiene datos de la empresa. Revisa a quién se lo mandas.",
+      mailLong: "Esta carta es muy larga para pasarla. Toca Copiar texto y pégala en tu correo.",
     },
   };
 
@@ -186,6 +245,9 @@ import { mountSwitch } from "../push2.js";
     me: null, live: false, unwatch: null, liveTimer: null,
     lang: "en", data: null, agenda: null, off: null, panel: "today", sending: false, waitSince: 0, pollTimer: null,
     highlight: "", meSig: "", busy: false, reading: false, pollStopped: false,
+    chatHtml: null,                                       // the chat as it was last drawn
+    ideasHtml: null,                                      // ... and the suggestions under it
+    taps: {}, written: {}, asked: {},                     // the cards to tap (AA §7): this page's own, and the updates written already
   };
 
   function t(key, vars) {
@@ -210,6 +272,9 @@ import { mountSwitch } from "../push2.js";
     "That is too much to keep - shorten the notes.": "srvTooMuch",
     "Pick a briefing time between 12:00 and 20:45.": "srvBriefTime",
     "Pick a briefing time between 12:00 pm and 8:45 pm.": "srvBriefTime",
+    "That task is already complete.": "srvTaskDone",
+    "That task isn't on your list.": "srvTaskGone",
+    "That note is from the company's records. Only an admin can keep it.": "srvNoteAdmin",
   };
   function serverText(message) {
     var m = String(message || "");
@@ -317,6 +382,16 @@ import { mountSwitch } from "../push2.js";
       }).format(d);
     } catch (e) { return ""; }
   }
+  /* The day and time of a company answer ("Dec 26, 2:14 PM"): its figures age, and the chat stays (AA §7). */
+  function answerTime(iso) {
+    var d = new Date(iso || "");
+    if (isNaN(d.getTime())) return "";
+    try {
+      return new Intl.DateTimeFormat(S.lang === "es" ? "es-MX" : "en-US", {
+        timeZone: (S.data && S.data.tz) || undefined, month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+      }).format(d);
+    } catch (e) { return ""; }
+  }
 
   /* ── the phone calendar (.ics) ───────────────────────────────────────── */
 
@@ -350,9 +425,12 @@ import { mountSwitch } from "../push2.js";
     return d.toISOString().slice(0, 16);
   }
   /* One VEVENT's lines for an event item: its own UID (so importing it again
-     updates it), the reminder before it as a VALARM. */
+     updates it), the reminder before it as a VALARM. The file leaves DCR (a phone's calendar is copied to other
+     services and stands on the lock screen): an event whose words are from the company's records (`company`, an
+     admin's; AA §6.1) goes with its time and fixed words, as in the notice. */
   function icsEventLines(it, now) {
     if (!it || !STAMP_RE.test(it.at || "")) return [];
+    if (it.company) it = Object.assign({}, it, { text: t("calMarked"), location: "", notes: "" });
     var end = STAMP_RE.test(it.end || "") && it.end >= it.at ? it.end : plusHour(it.at);
     var lines = [
       "BEGIN:VEVENT",
@@ -386,27 +464,6 @@ import { mountSwitch } from "../push2.js";
       a.click();
       setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
     } catch (e) { /* an old browser: nothing to offer */ }
-  }
-
-  /* ── a drafted email (mailto:) ───────────────────────────────────────── */
-
-  /* The draft as a mailto: link for the phone's own mail app. Line breaks
-     travel as %0D%0A; the whole link stays under 1,800 characters (some
-     mail apps refuse longer ones), the body cut with "…" when it has to be. */
-  function mailtoUrl(to, subject, body) {
-    var safe = function (s) { return String(s == null ? "" : s).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1"); };
-    var head = "mailto:" + encodeURIComponent(safe(to)) + "?subject=" + encodeURIComponent(safe(subject)) + "&body=";
-    var b = safe(body).replace(/\r\n|\r|\n/g, "\r\n");
-    var whole = head + encodeURIComponent(b);
-    if (whole.length <= MAILTO_MAX) return whole;
-    var lo = 0, hi = b.length;
-    while (lo < hi) {
-      var mid = Math.ceil((lo + hi) / 2);
-      var cut = b.slice(0, mid).replace(/[\uD800-\uDBFF]$/, "").replace(/\r$/, "");
-      if ((head + encodeURIComponent(cut + "…")).length <= MAILTO_MAX) lo = mid; else hi = mid - 1;
-    }
-    var kept = b.slice(0, lo).replace(/[\uD800-\uDBFF]$/, "").replace(/\r$/, "");
-    return head + encodeURIComponent(kept + "…");
   }
 
   /* ── what is on a day ────────────────────────────────────────────────── */
@@ -563,8 +620,118 @@ import { mountSwitch } from "../push2.js";
     return html;
   }
 
-  function cardHtml(c) {
+  /* A table of a company answer: every cell is text; the first column names the row and stays in place on a phone;
+     a row opens its project, bill or task (the link is map/assistant.js openHref's: digits, this site's own page). */
+  function tableHtml(tb) {
+    var name = tb.title || t("tableLabel");
+    var shown = tb.rows.length;
+    var cls = function (c) { return c.num ? ' class="num"' : c.kind === "date" ? ' class="day"' : c.words ? ' class="words"' : ""; };
+    var cell = function (v, i, href) {
+      var c = tb.columns[i], tag = i === 0 ? "th" : "td";
+      var words = esc(cellText(v, c.kind, S.lang));
+      return "<" + tag + (i === 0 ? ' scope="row"' : "") + cls(c) + ">" +
+        (i === 0 && href ? '<a href="' + esc(href) + '">' + words + "</a>" : words) + "</" + tag + ">";
+    };
+    var foot = "";
+    if (tb.total) {
+      var label = shown < tb.count ? t("totalAll", { count: tb.count }) : t("total");
+      foot = "<tfoot><tr>" + tb.total.map(function (v, i) {
+        var none = v === null || v === "";
+        if (i === 0) return '<th scope="row">' + esc(label + (none ? "" : ": " + cellText(v, tb.columns[0].kind, S.lang))) + "</th>";
+        return "<td" + cls(tb.columns[i]) + ">" + (none ? "" : esc(cellText(v, tb.columns[i].kind, S.lang))) + "</td>";
+      }).join("") + "</tr></tfoot>";
+    }
+    var words = tb.more ? t(tb.limit ? "tableLimit" : "tableCut", { shown: shown })
+      : shown < tb.count ? t(tb.total ? "tableShownTotal" : "tableShown", { shown: shown, count: tb.count }) : "";
+    /* a total that leaves rows out says how many: they have no figure (a job whose money is in the old portal) */
+    tb.empty.forEach(function (n, i) {
+      if (n) words += (words ? " " : "") + t(n === 1 ? "tableEmptyOne" : "tableEmpty", { column: tb.columns[i].label || t("tableLabel"), n: n });
+    });
+    return '<div class="ma-card table"><div class="ma-ctitle">' + esc(name) + "</div>" +
+      '<div class="ma-tscroll" tabindex="0" role="region" aria-label="' + esc(name) + '"><table class="ma-table"><thead><tr>' +
+        tb.columns.map(function (c) { return '<th scope="col"' + cls(c) + ">" + esc(c.label) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        tb.rows.map(function (r) { return "<tr" + (r.href ? ' class="opens"' : "") + ">" + r.cells.map(function (v, i) { return cell(v, i, r.href); }).join("") + "</tr>"; }).join("") +
+        "</tbody>" + foot + "</table></div>" +
+      (words ? '<div class="ma-cnote">' + esc(words) + "</div>" : "") + "</div>";
+  }
+
+  /* A card to tap (AA §6.1, §7): what others read, or what is kept, is written by the admin's own tap - the exact
+     words, who will read them, one button. "Done" is what the database holds, so it stays after a reload. */
+  function tapState(m, card, place) {
+    var mine = S.taps[m.id + ":" + place];
+    if (mine && mine.busy) return "busy";
+    if (card.type === "task_update") return S.written[updateKey(m.id, place)] ? "done" : "";
+    var words = card.text.toLowerCase();
+    return ((S.data && S.data.memory) || []).some(function (n) { return String(n.text).toLowerCase() === words; }) ? "done" : "";
+  }
+  function tapHtml(card, m, place) {
+    var st = tapState(m, card, place);
+    var why = (S.taps[m.id + ":" + place] || {}).why || "";
+    var update = card.type === "task_update";
+    return '<div class="ma-card tap"><div class="ma-ctitle">' + (update ? "📝 " : "📌 ") + esc(update ? t(card.job ? "updateForJob" : "updateFor", { name: card.name, job: card.job }) : t("keepTitle")) + "</div>" +
+      '<div class="ma-cbody">' + esc(card.text) + "</div>" +
+      (update && card.numbers.length ? '<div class="ma-cwarn">' + esc(t("updateNumbers", { list: card.numbers.join(", ") })) + "</div>" : "") +
+      '<div class="ma-cnote">' + esc(update ? t("updateWho") : S.data && S.data.officeReads ? t("keepWhoOffice") : t("keepWho")) + "</div>" +
+      '<div class="ma-crow"><button type="button" class="ma-btn' + (st === "done" ? " done" : "") + '" data-act="tap" data-id="' + esc(m.id) + '" data-place="' + place + '"' +
+        (st ? ' aria-disabled="true"' : "") + ">" + esc(st === "done" ? t("tapDone") : st === "busy" ? t("tapBusy") : t(update ? "updatePost" : "keepPost")) + "</button>" +
+        (update ? '<a class="ma-lbtn ma-clink" href="my-tasks.html?task=' + encodeURIComponent(card.taskId) + '">' + esc(t("openTask")) + "</a>" : "") + "</div>" +
+      (why && !st ? '<div class="ma-mstat warn" role="alert">' + esc(t("notSaved", { why: why })) + "</div>" : "") + "</div>";
+  }
+  function tapButton(id, place) {
+    return Array.from(document.querySelectorAll('[data-act="tap"]')).filter(function (b) {
+      return b.getAttribute("data-id") === id && b.getAttribute("data-place") === String(place);
+    })[0] || null;
+  }
+  async function tapNow(id, place) {
+    var m = ((S.data && S.data.chat) || []).filter(function (x) { return x.id === id; })[0];
+    var card = m && m.company ? tapCard((m.cards || [])[place]) : null;
+    if (!card || tapState(m, card, place)) return;       // no such card, or it is being written, or it is written
+    var key = id + ":" + place;
+    S.taps[key] = { busy: true };
+    var at = document.activeElement;
+    renderChat();
+    if ((!at || at === document.body) && tapButton(id, place)) tapButton(id, place).focus({ preventScroll: true });   // (some phones leave it nowhere)
+    try {
+      if (card.type === "task_update") {
+        /* the client key is the card itself: a second tap, a resend or the same card on the phone writes nothing more */
+        await tasks.addNote({ id: card.taskId }, card.text, updateKey(id, place));
+        S.written[updateKey(id, place)] = true;
+      } else {
+        var r = await post({ op: "memory.add", text: card.text });
+        if (S.data && r && r.memory) { S.data.memory = r.memory; renderMe(false); }
+        adoptRev(r);
+      }
+      S.taps[key] = {};
+    } catch (e) {
+      var why = refusalText(e);
+      S.taps[key] = { why: why ? serverText(why) : t("noSignalTap") };
+    }
+    if (S.data) renderChat();
+  }
+  /* The updates of these cards that were written before (here, or on another device): asked once for each card. */
+  async function checkWritten() {
+    if (!companyOn(S.data)) return;
+    var ask = [];
+    (S.data.chat || []).forEach(function (m) {
+      if (!m.company) return;
+      (m.cards || []).forEach(function (c, i) {
+        var card = tapCard(c), key = updateKey(m.id, i);
+        if (card && card.type === "task_update" && !S.asked[key]) { S.asked[key] = true; ask.push({ taskId: card.taskId, key: key }); }
+      });
+    });
+    if (!ask.length) return;
+    try {
+      var done = await tasks.keysWritten(ask);
+      done.forEach(function (k) { S.written[k] = true; });
+      if (done.size && S.data) renderChat();
+    } catch (e) { ask.forEach(function (x) { S.asked[x.key] = false; }); }   // the button writes once anyway
+  }
+
+  function cardHtml(c, m, place) {
     if (!c || typeof c !== "object") return "";
+    var ours = !!(m && m.company);                        // (the next three kinds: only in a company answer)
+    if (c.type === "table") { var tb = ours ? tableCard(c) : null; return tb ? tableHtml(tb) : ""; }
+    if (c.type === "task_update" || c.type === "remember") { var card = ours ? tapCard(c) : null; return card ? tapHtml(card, m, place) : ""; }
     if (c.type === "item") {
       var it = findItem(c.itemId);
       if (!it) return '<div class="ma-card muted">' + esc(t("deleted")) + "</div>";
@@ -572,12 +739,14 @@ import { mountSwitch } from "../push2.js";
         '<button type="button" class="ma-lbtn" data-act="open-item" data-id="' + esc(it.id) + '">' + esc(t("openItem")) + "</button></div>";
     }
     if (c.type === "email") {
-      var href = mailtoUrl(c.to, c.subject, c.body);
+      var mail = mailDraft(c.to, c.subject, c.body);
       return '<div class="ma-card mail"><div class="ma-ctitle">✉️ ' + esc(t("emailDraft")) + "</div>" +
-        (c.to ? '<div class="ma-cfield"><span>' + esc(t("to")) + ":</span> " + esc(c.to) + "</div>" : "") +
+        (c.to ? '<div class="ma-cfield"><span>' + esc(t("to")) + ":</span> " + esc(c.to) + (ours && plainLine(c.toName, 120) ? " (" + esc(plainLine(c.toName, 120)) + ")" : "") + "</div>" : "") +
         (c.subject ? '<div class="ma-cfield"><span>' + esc(t("subject")) + ":</span> " + esc(c.subject) + "</div>" : "") +
         (c.body ? '<div class="ma-cbody">' + esc(c.body) + "</div>" : "") +
-        '<div class="ma-crow"><a class="ma-btn" href="' + esc(href) + '">' + esc(t("openMail")) + "</a>" +
+        (ours ? '<div class="ma-cwarn">' + esc(t("emailCompany")) + "</div>" : "") +
+        (mail.whole ? "" : '<div class="ma-cwarn">' + esc(t("mailLong")) + "</div>") +
+        '<div class="ma-crow"><a class="ma-btn" href="' + esc(mail.href) + '">' + esc(t("openMail")) + "</a>" +
         '<button type="button" class="ma-lbtn" data-act="copy" data-text="' + esc(c.body || "") + '">' + esc(t("copy")) + "</button></div></div>";
     }
     if (c.type === "task" && /^\d{1,10}$/.test(String(c.taskId || ""))) {
@@ -590,25 +759,48 @@ import { mountSwitch } from "../push2.js";
     return "";
   }
 
-  function msgHtml(m) {
+  /* What the question being answered shows: "Looking in the company's records (3): Bills of Test Vendor" (an admin,
+     AA §7), else today's words. The oldest waiting question is the one in work. */
+  function waitWords() {
+    if (pcOff()) return t("waitingOffline");
+    var look = companyOn(S.data) ? lookingOf(S.data.looking) : null;
+    return !look ? t("thinking") : look.why ? t("lookingWhy", look) : t("looking", look);
+  }
+  function renderLooking() {
+    var box = el("maLooking"), words = waitWords();
+    if (box && box.textContent !== words) box.textContent = words;
+  }
+  function msgHtml(m, i, chat) {
     var who = m.role === "user" ? t("you") : m.role === "office" ? t("office") : t("assistant");
-    var cards = (m.cards || []).map(cardHtml).join("");
+    var ours = m.role === "assistant" && !!m.company;
+    var tables = 0;
+    var cards = (m.cards || []).map(function (c, place) {
+      return c && c.type === "table" && ++tables > COMPANY.TABLES ? "" : cardHtml(c, m, place);
+    }).join("");
     var foot = "";
     if (m.role === "user" && m.status === "waiting") {
-      foot = '<div class="ma-mstat">' + esc(pcOff() ? t("waitingOffline") : t("thinking")) + "</div>";
+      var first = !chat.slice(0, i).some(function (x) { return x.role === "user" && x.status === "waiting"; });
+      foot = first ? '<div class="ma-mstat" id="maLooking"></div>'        // (renderLooking writes its words)
+        : '<div class="ma-mstat">' + esc(pcOff() ? t("waitingOffline") : t("thinking")) + "</div>";
     } else if (m.role === "user" && m.status === "failed") {
       foot = '<div class="ma-mstat warn">' + esc(t("failed")) +
         ' <button type="button" class="ma-lbtn" data-act="resend" data-id="' + esc(m.id) + '">' + esc(t("resend")) + "</button></div>";
+    } else if (ours) {
+      foot = '<div class="ma-mstat">' + esc(t("fromRecords", { when: answerTime(m.at) }).replace(/\.\.$/, ".")) + "</div>";   // (Spanish ends in "p.m.")
     }
-    return '<li class="ma-msg ' + esc(m.role) + (m.status ? " " + esc(m.status) : "") + '">' +
+    if (m.role === "user" && S.data.company && twiceIds(S.data.openedTwice).indexOf(m.id) >= 0) {
+      foot += '<div class="ma-mstat warn">' + esc(t("openedTwice")) + ' <a href="assistant-admin.html">' + esc(t("openSwitch")) + "</a></div>";
+    }
+    return '<li class="ma-msg ' + esc(m.role) + (m.status ? " " + esc(m.status) : "") + (ours ? " company" : "") + (tables ? " wide" : "") + '">' +
       '<div class="ma-who">' + esc(who) + (m.at ? " · " + esc(msgTime(m.at)) : "") + "</div>" +
-      '<div class="ma-bubble">' + esc(m.text) + "</div>" + cards + foot + "</li>";
+      '<div class="ma-bubble">' + esc(ours ? plainWords(m.text) : m.text) + "</div>" + cards + foot + "</li>";
   }
 
   function chatPanel() {
     var chat = (S.data && S.data.chat) || [];
     var waiting = chat.some(function (m) { return m.role === "user" && m.status === "waiting"; });
-    return (chat.length ? "" : '<p class="ma-intro">' + esc(t("chatIntro")) + "</p>") +
+    return (chat.length ? "" : '<p class="ma-intro">' + esc(t(companyOn(S.data) ? "chatIntroCompany" : "chatIntro")) + "</p>") +
+      (S.data && S.data.company && S.data.companyHidden && !companyOn(S.data) ? '<p class="ma-muted ma-small">' + esc(t("companyHidden")) + "</p>" : "") +
       '<ol class="ma-chat" aria-label="' + esc(t("tabChat")) + '">' + chat.map(msgHtml).join("") + "</ol>" +
       (waiting && !pcOff() ? '<div class="ma-think" aria-hidden="true"><span></span><span></span><span></span></div>' : "");
   }
@@ -640,6 +832,7 @@ import { mountSwitch } from "../push2.js";
       ? '<ul class="ma-list">' + mem.map(function (n) {
           return '<li class="ma-mem"><span class="ma-memtext">' + esc(n.text) + "</span>" +
             (n.by === "assistant" ? ' <span class="ma-muted ma-small">· ' + esc(t("memBy")) + "</span>" : "") +
+            (n.company === true ? ' <span class="ma-muted ma-small">· ' + esc(t("memCompany")) + "</span>" : "") +
             '<button type="button" class="ma-x" data-act="mem-del" data-id="' + esc(n.id) + '" aria-label="' + esc(t("memDelete", { text: n.text })) + '">×</button></li>';
         }).join("") + "</ul>"
       : '<p class="ma-muted">' + esc(t("memNone")) + "</p>";
@@ -726,20 +919,32 @@ import { mountSwitch } from "../push2.js";
     renderChat();
     el("maItems").innerHTML = itemsPanel();
     renderMe(false);
-    el("maPrivacy").textContent = (S.data.officeReads ? t("privacyOffice") : t("privacyNoOffice")) + " " + t("privacyScope");
+    el("maPrivacy").textContent = (S.data.officeReads ? t("privacyOffice") : t("privacyNoOffice")) + " " + t(companyOn(S.data) ? "privacyScopeCompany" : "privacyScope");
     var hint = el("maPushHint");
     if (hint) hint.textContent = t("pushHint");
   }
 
   function renderChat() {
     if (!S.data) return;
-    el("maChat").innerHTML = chatPanel();
+    /* drawn again only when something in it changed: a table scrolled sideways stays where it is */
+    var html = chatPanel();
+    if (html !== S.chatHtml) {
+      /* the keyboard on a card's button stays on it, though the button is a new one then. Anywhere else it is left alone: a
+         tap that is written while the next question is typed must not take it out of the box (the next space would tap again) */
+      var on = document.activeElement, tapped = on && on.getAttribute && on.getAttribute("data-act") === "tap" ? on : null;
+      el("maChat").innerHTML = html;
+      S.chatHtml = html;
+      var same = tapped && tapButton(tapped.getAttribute("data-id"), tapped.getAttribute("data-place"));
+      if (same) same.focus({ preventScroll: true });
+    }
+    renderLooking();
     var sug = el("maSuggest");
     if (sug) {
       sug.setAttribute("aria-label", t("suggestLabel"));
-      sug.innerHTML = t("suggest").map(function (s) {
+      var ideas = t(companyOn(S.data) ? "suggestCompany" : "suggest").map(function (s) {
         return '<button type="button" data-act="suggest" data-text="' + esc(s) + '">' + esc(s) + "</button>";
       }).join("");
+      if (ideas !== S.ideasHtml) { sug.innerHTML = ideas; S.ideasHtml = ideas; }     // (as the chat: a poll moves nobody off a button)
     }
     var ta = el("maText");
     if (ta) { ta.setAttribute("placeholder", t("placeholder")); ta.setAttribute("aria-label", t("chatLabel")); }
@@ -762,13 +967,20 @@ import { mountSwitch } from "../push2.js";
     renderTabs();
     renderPanels();
     document.documentElement.lang = S.lang === "es" ? "es" : "en";
+    checkWritten();
   }
 
+  /* The assistant is off, or the account is: nothing of what was read stays, also not under the hidden panels (an
+     admin's to-dos and notes may hold words of the company's records; AA §6.2). */
   function renderOff() {
     el("maTitle").textContent = t("title");
     el("maSub").textContent = "";
     el("maTabs").hidden = true;
     PANELS.forEach(function (p) { var s = el(p); if (s) s.hidden = true; });
+    PANEL_BOXES.forEach(function (id) { var b = el(id); if (b) b.innerHTML = ""; });
+    S.chatHtml = null;
+    S.meSig = "";
+    closeDialogs();                                       // (one open on a reminder has its words in its fields)
     el("maBanner").innerHTML = '<div class="ma-empty big"><b>' + esc(serverText(S.off && S.off.message) || t("loadFail")) + "</b></div>";
     /* No Me panel without an assistant: the phone-reminders switch is on
        the home page. */
@@ -805,16 +1017,26 @@ import { mountSwitch } from "../push2.js";
   function apply(d) {
     if (!d || !d.enabled) {
       S.data = null;
+      S.agenda = null;
       S.off = d || null;
       return;
     }
     var agenda = d.agenda || S.agenda;
+    holdCompany(d);
     S.data = d;
     S.agenda = agenda || null;
     S.off = null;
     var lang = d.prefs && d.prefs.language === "es" ? "es" : "en";
     if (lang !== S.lang) { S.lang = lang; S.meSig = ""; }
     store(LANG_KEY + ":" + account(), S.lang);
+  }
+
+  /* What the page may hold: the company answers leave it as soon as the switch is off or the person is no longer an
+     admin (my_assistant then says company {on: false}, or no company at all; AA §6.2). */
+  function holdCompany(d) {
+    var kept = shownChat(d.chat, companyOn(d));
+    d.chat = kept.chat;
+    d.companyHidden = (d.companyHidden || 0) + kept.hidden;
   }
 
   function isWaiting() {
@@ -826,16 +1048,20 @@ import { mountSwitch } from "../push2.js";
   /* While a message waits: every 5 seconds for two minutes, then every 20 —
      every 3 minutes while the office PC is shown offline (no answer can
      come) — and never while the page is hidden (it asks again when it comes
-     back). After 15 minutes it stops and offers Refresh. */
+     back). After 15 minutes it stops and offers Refresh. An admin's question
+     while the company's records are read: every 5 seconds all along, also
+     while Realtime is joined (what is being looked up is told nowhere else). And an admin's page asks every
+     minute whatever waits (WATCH_MS). */
   function schedulePoll() {
     clearTimeout(S.pollTimer);
     S.pollTimer = null;
-    if (!isWaiting()) { S.waitSince = 0; showStopped(false); return; }
+    var watch = function () { if (!document.hidden && S.data && S.data.company) S.pollTimer = setTimeout(poll, WATCH_MS); };
+    if (!isWaiting()) { S.waitSince = 0; showStopped(false); watch(); return; }
     if (!S.waitSince) S.waitSince = Date.now();
     if (document.hidden) return;
     var waited = Date.now() - S.waitSince;
-    if (waited >= STOP_AFTER_MS) { showStopped(true); return; }
-    S.pollTimer = setTimeout(poll, pcOff() ? OFFLINE_MS : S.live ? LIVE_MS : waited < FAST_FOR_MS ? FAST_MS : SLOW_MS);
+    if (waited >= STOP_AFTER_MS) { showStopped(true); watch(); return; }
+    S.pollTimer = setTimeout(poll, pcOff() ? OFFLINE_MS : companyOn(S.data) ? FAST_MS : S.live ? LIVE_MS : waited < FAST_FOR_MS ? FAST_MS : SLOW_MS);
   }
 
   /* The thinking poll gave up: say so under the chat box, with Refresh. */
@@ -868,16 +1094,42 @@ import { mountSwitch } from "../push2.js";
         S.data.generatedAt = r.generatedAt || S.data.generatedAt;
         renderBanner();
         renderHeader();
+        await takeCompany(r);
       } else if (r) {
-        var had = (S.data.chat || []).length;
+        var had = (S.data.chat || []).length, admin = !!S.data.company;
         apply(r);
         if (!S.data) { renderOff(); return; }
+        if (admin && !S.data.company) closeDialogs();     // (no admin any more: as renderOff does)
         renderAll();
         maybeRead();
         if ((S.data.chat || []).length > had) chatToEnd();
       }
-    } catch (e) { /* a dropped signal: ask again on the next turn */ }
+    } catch (e) {
+      /* a dropped signal: ask again on the next turn. An admin's page refused (the account was turned off): nothing
+         stays, neither the company answers nor the reminders and notes made from them */
+      if (e && e.code === "42501" && S.data && S.data.company) {
+        apply({ enabled: false, message: refusalText(e) });
+        renderOff();
+        return;
+      }
+    }
     schedulePoll();
+  }
+
+  /* The "unchanged" answer's company part: the progress line; the answers dropped when it went off, and read again
+     (a whole answer) when it came back on. */
+  async function takeCompany(r) {
+    var was = companyOn(S.data);
+    if (companyOn(r) && !was) {
+      apply(await repo.page({}));                         // (a dropped signal: still off here, so the next turn asks again)
+      if (S.data) renderAll(); else renderOff();
+      return;
+    }
+    if (S.data.company && !r.company) closeDialogs();
+    S.data.company = r.company || null;
+    S.data.looking = r.looking || null;
+    S.data.openedTwice = r.openedTwice || null;
+    if (was && !companyOn(S.data)) { holdCompany(S.data); renderAll(); } else renderChat();
   }
 
   /* Answers on screen in the chat are read: the badge goes. Only when there
@@ -1114,6 +1366,8 @@ import { mountSwitch } from "../push2.js";
       ta.focus();
     } else if (act === "copy") {
       try { await navigator.clipboard.writeText(b.getAttribute("data-text") || ""); b.textContent = t("copied"); } catch (err) { /* no clipboard */ }
+    } else if (act === "tap") {
+      tapNow(id, Number(b.getAttribute("data-place")));
     } else if (act === "mem-del") {
       if (await itemOp({ op: "memory.delete", id: id })) renderMe(true);
     }
@@ -1155,7 +1409,11 @@ import { mountSwitch } from "../push2.js";
       var tab = e.target && e.target.closest ? e.target.closest("[data-tab]") : null;
       if (tab) { setPanel(tab.getAttribute("data-tab")); return; }
       var b = e.target && e.target.closest ? e.target.closest("[data-act]") : null;
-      if (b && b.getAttribute("data-act") !== "done") onAction(b, e);
+      if (b && b.getAttribute("data-act") !== "done") { onAction(b, e); return; }
+      /* a tap anywhere on a table's row opens what its first cell links to (not while words are being selected) */
+      var row = !b && e.target && e.target.closest && !e.target.closest("a") ? e.target.closest("tr.opens") : null;
+      var link = row && !String(window.getSelection ? window.getSelection() : "") ? row.querySelector("a") : null;
+      if (link) link.click();
     });
     document.addEventListener("change", function (e) {
       var b = e.target && e.target.getAttribute && e.target.getAttribute("data-act") === "done" ? e.target : null;
@@ -1193,7 +1451,8 @@ import { mountSwitch } from "../push2.js";
     });
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) return;
-      if (isWaiting()) pollAgain();
+      /* an answer may have come, and the right to the company's answers may have gone, while it was hidden */
+      if (isWaiting()) pollAgain(); else if (S.data) { clearTimeout(S.pollTimer); poll(); }
       maybeRead();
     });
   }
@@ -1241,14 +1500,18 @@ import { mountSwitch } from "../push2.js";
 
   async function start() {
     var profile = await requireAuth();
-    S.me = profile;
     topbar("assistant");
+    wire();
+    mountSwitch("pushSlot");
+    await open(profile);
+  }
+  /* The page for this person (their words and draft, the state, the panel a link asked for). */
+  async function open(profile, opts) {
+    S.me = profile;
     var saved = read(LANG_KEY + ":" + account());
     if (saved === "es" || saved === "en") S.lang = saved;
     el("maTitle").textContent = t("title");
     el("maSub").textContent = t("loading");
-    wire();
-    mountSwitch("pushSlot");
     var draft = getDraft();
     if (draft && draft.t) { el("maText").value = draft.t; chatStatus("", t("draftRestored")); }
     try {
@@ -1262,7 +1525,7 @@ import { mountSwitch } from "../push2.js";
       el("maRetry").addEventListener("click", function () { location.reload(); });
       return;
     }
-    listen();
+    if (!opts || opts.watch !== false) listen();
     if (!S.data) { renderOff(); return; }
     var q = new URLSearchParams(location.search);
     var want = q.get("item");
@@ -1287,11 +1550,12 @@ import { mountSwitch } from "../push2.js";
     schedulePoll();
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  if (window.__MA_TEST__) { /* (the tests open the page themselves, over the demo database) */ }
+  else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 
-  /* The pure pieces, for the page's tests. */
+  /* The pure pieces, for the page's tests; wire, open and poll for the ones that drive the page. */
   window.DCRMyAssistant = {
-    icsEscape: icsEscape, icsFold: icsFold, icsCalendar: icsCalendar, mailtoUrl: mailtoUrl, strings: T,
-    state: function () { return S; },
+    icsEscape: icsEscape, icsFold: icsFold, icsCalendar: icsCalendar, strings: T,
+    state: function () { return S; }, wire: wire, open: open, poll: poll,
   };

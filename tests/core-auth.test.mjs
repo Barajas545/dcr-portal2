@@ -50,6 +50,50 @@ test("keep me signed in: localStorage; otherwise sessionStorage", () => {
   assert.equal(local.getItem("dcr2_theme"), "dark");
 });
 
+test("a page that finds no session, or is told it ended, drops the questions typed and not sent and leaves for the sign-in page; the shoot schedule's list and the rest stay (DCR Desktop 2 docs/ADMIN-ASSISTANT.md §11)", async () => {
+  const C = await import("../site/js/common2.js");
+  const { SIGN_OUT_KEYS, SIGN_OUT_PREFIXES } = await import("../site/js/sb.js");
+  const names = ["localStorage", "location", "supabase"];
+  const had = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
+  const set = (n, value) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
+  const store = memStore();
+  let went = "", session = null, tell = null;
+  const person = { id: "11111111-1111-4111-8111-111111111111", email: "avery@example.com", name: "Avery Admin", role: "admin", active: true, must_change_password: false };
+  const one = { select: () => one, eq: () => one, limit: () => one, single: async () => ({ data: person, error: null }), maybeSingle: async () => ({ data: person, error: null }),
+    then: (ok) => Promise.resolve({ data: [person], error: null }).then(ok) };
+  try {
+    set("localStorage", store);
+    set("location", { pathname: "/my-assistant.html", search: "", hash: "", origin: "https://portal.example.com", href: "https://portal.example.com/my-assistant.html", replace: (to) => { went = to; }, reload() {} });
+    set("supabase", { createClient: () => ({ from: () => one, rpc: async () => ({ data: person, error: null }),
+      auth: { getSession: async () => ({ data: { session }, error: null }), getUser: async () => ({ data: { user: session && session.user }, error: null }),
+        onAuthStateChange: (cb) => { tell = cb; return { data: { subscription: { unsubscribe() {} } } }; } } }) });
+    const draft = SIGN_OUT_PREFIXES[0] + person.id;
+    const fill = () => {
+      store.setItem(draft, JSON.stringify({ t: "Why is A000T1 at 22% margin?" }));
+      store.setItem(SIGN_OUT_KEYS[0], "[]");
+      store.setItem("dcr2_theme", "dark");
+      went = "";
+    };
+    const until = async (what) => { for (let i = 0; !went && i < 200; i++) await new Promise((r) => setTimeout(r, 5)); assert.match(went, /^index\.html/, what); };
+    const left = (what) => assert.deepEqual([store.getItem(draft), store.getItem(SIGN_OUT_KEYS[0]), store.getItem("dcr2_theme")], [null, "[]", "dark"], what);
+    fill();
+    C.requireAuth();                                      // (it never answers: the page is on its way out)
+    await until("no session");
+    left("no session");
+    // signed in, and then signed out from another device while the page is open
+    session = { access_token: "t", user: { id: person.id, email: person.email } };
+    fill();
+    const me = await C.requireAuth();
+    assert.equal(me.role, "admin");
+    assert.ok(store.getItem(draft), "signed in: the typed question stays");
+    tell("SIGNED_OUT", null);
+    await until("signed out elsewhere");
+    left("signed out elsewhere");
+  } finally {
+    names.forEach((n, i) => { if (had[i]) Object.defineProperty(globalThis, n, had[i]); else delete globalThis[n]; });
+  }
+});
+
 test("a store the browser refuses falls back to memory (the session lasts the page)", () => {
   const throwing = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } };
   const a = makeAuthStorage(() => throwing, () => throwing);

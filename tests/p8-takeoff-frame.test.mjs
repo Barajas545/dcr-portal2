@@ -333,7 +333,7 @@ function portalWorker(scope) {
 
 test("site/sw.js v5: the takeoff copy is never answered, kept or precached by the portal's worker (its own worker, scope takeoff/, does); everything else as before", async () => {
   const sw = read("sw.js");
-  assert.match(sw, /^const CACHE = "dcr-portal2-v11";$/m);         // v11 (plans for everyone signed in, IM step 5), v6 (the shoot schedule), v7 and v8 (the photo files), v9 (the job's place), v10 (adding and removing shoots) keep the frame
+  assert.match(sw, /^const CACHE = "dcr-portal2-v12";$/m);         // v12: an admin's assistant reads the company's records; v11 (plans for everyone signed in, IM step 5), v6 (the shoot schedule), v7 and v8 (the photo files), v9 (the job's place), v10 (adding and removing shoots) keep the frame
   const shell = JSON.parse("[" + /const SHELL = \[([\s\S]*?)\];/.exec(sw)[1].replace(/\/\/[^\n]*/g, "").replace(/,\s*$/, "") + "]");
   assert.ok(!shell.some((f) => /^takeoff\//.test(f)), "no takeoff file in the portal's list");
   // the pass-through comes before anything else the fetch handler decides

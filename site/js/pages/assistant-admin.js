@@ -10,14 +10,22 @@
      assistant_office_item: add, change, delete - the person can only tick these done), their own items and the
      assistant's (shown, never changed from here), and their chat and notes ONLY while their office_reads is on
      (the database answers chatHidden otherwise, and this page says so instead of an empty chat).
+   - the admins' assistants and the company's records (DCR Desktop 2 docs/ADMIN-ASSISTANT.md §5.4, §11): the switch
+     settings.assistant_company_reads (a versioned update, as "Allow voiding checks") and the look-up log (rpc
+     assistant_look_log: who asked, when, how many look-ups, which lists, a question opened twice, who turned the
+     switch; the reason and the query only where the database gives them).
    The answers themselves come from DCR Agents 2 on the DCR server (rpc assistant_pc_status says when it last
    looked). Realtime keeps the page current. Everything from the database is drawn as text (el()). */
-import { requireAuth, topbar, el, modal, confirm, toast, errorText, fmtDateTime } from "../common2.js";
+import { requireAuth, topbar, el, modal, confirm, closeDialogs, toast, errorText, fmtDateTime } from "../common2.js";
 import * as repo from "../repo/assistant.js";
-import { localStamp, itemFields } from "../map/assistant.js";
+import { localStamp, itemFields, lookLog, plainLine, companyOn, shownChat } from "../map/assistant.js";
 
 const $ = (id) => document.getElementById(id);
-const S = { me: null, people: [], sel: null, view: null, pc: null, gen: 0, unwatch: null, timer: null, q: "" };
+/* This page shows an admin's chat, answers from the company's records and what was looked up. An account that is turned
+   off hears nothing over Realtime, so the page asks every minute while it is in sight whether it may still be read. */
+const WATCH_MS = 60000;
+const S = { me: null, people: [], sel: null, view: null, pc: null, gen: 0, visit: 0, watching: false, unwatch: null, timer: null, watchTimer: null, q: "",
+  company: null, log: null, days: 7, logGen: 0, logOpen: false, stepsOpen: new Set(), companySig: "", shownOn: null };
 const KIND_WORDS = { reminder: "Reminder", todo: "To-do", event: "Event" };
 const BY_WORDS = { office: "the office", assistant: "their assistant", employee: "them" };
 const ICON = { reminder: "⏰", todo: "📝", event: "📅" };
@@ -59,6 +67,117 @@ function pcLine() {
         : "The DCR server answers the chats (last seen " + (mins < 1 ? "just now" : mins + " min ago") + ").";
 }
 
+/* ── the company's records: the switch and the look-up log ────────────── */
+const CARD_WORDS = { item: "an item", email: "an email draft", task: "a task", link: "a link", table: "a table", task_update: "a task update", remember: "a note to keep" };
+function cardWords(c) {
+  const title = c.type === "table" ? plainLine(c.title, 80) : "";
+  return (CARD_WORDS[c.type] || "a card") + (title ? ": " + title : "");
+}
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+function drawCompany() {
+  const box = $("aaCompany");
+  const c = S.company;
+  const top = box.querySelector(".aa-items") ? box.querySelector(".aa-items").scrollTop : 0;
+  const onPick = !!document.activeElement && document.activeElement.id === "aaLogDays";
+  box.hidden = !(c && c.ready);
+  box.innerHTML = "";
+  if (box.hidden) return;
+  const sw = el("input", { type: "checkbox", id: "aaCompanySwitch", checked: c.on });
+  sw.addEventListener("change", () => companySwitch(sw));
+  box.appendChild(el("label", { class: "aa-switch" }, sw, " ", el("span", {}, el("b", {}, "Admins' assistants may read the company's records"),
+    el("small", {}, "Every admin whose assistant is on can then ask it about any project, bill, payment, time sheet or contact, amounts included. " +
+      "The question and the records looked up for it are sent to Claude. It only reads. Turning it off stops it for everyone at once."),
+    c.on ? null : el("small", { class: "aa-first", id: "aaCompanyFirst" }, "Turn it on after DCR Agents 2.5.0 is installed on the DCR server."))));
+  if (!S.log) return;
+  const pick = el("select", { id: "aaLogDays", "aria-label": "How far back" }, [[7, "the last 7 days"], [30, "the last 30 days"], [90, "the last 90 days"]]
+    .map(([v, words]) => el("option", { value: String(v), selected: v === S.days }, words)));
+  /* the period and its list change together, and only for the newest pick: a list never stands under another's name. A read
+     that failed puts the picker back to the period that is shown */
+  pick.addEventListener("change", async () => {
+    const days = Number(pick.value) || 7, mine = ++S.logGen;
+    let log = null;
+    try { log = lookLog(await repo.lookLog(days)); } catch (e) { if (mine === S.logGen) toast(errorText(e), "error"); }
+    if (mine !== S.logGen) return;
+    if (log) { S.days = days; S.log = log; }
+    drawCompany();
+  });
+  const twice = S.log.filter((x) => x.openedTwice).length;
+  const asked = S.log.filter((x) => x.kind === "question").length;
+  const more = el("details", { class: "aa-log", open: S.logOpen },
+    el("summary", {}, "What was looked up: " + plural(asked, "question", "questions"), twice ? el("span", { class: "aa-chip bad" }, twice + " opened twice") : null),
+    el("div", { class: "aa-logrow" }, "Shown: ", pick),
+    el("p", { class: "aa-muted" }, "Why and what exactly was looked up is shown for your own questions, and for people whose chat the office reads."),
+    S.log.length ? el("ul", { class: "aa-items" }, S.log.map(logLi)) : el("p", { class: "aa-empty" }, "Nothing was looked up in this time."));
+  more.addEventListener("toggle", () => { S.logOpen = more.open; });
+  box.appendChild(more);
+  if (top && box.querySelector(".aa-items")) box.querySelector(".aa-items").scrollTop = top;
+  if (onPick) pick.focus();
+}
+function logLi(x) {
+  if (x.kind === "switch") {
+    return el("li", { class: "aa-item" }, el("div", { class: "aa-itext" }, (x.name || "Someone") + " turned the switch " + (x.on ? "on" : "off")),
+      el("div", { class: "aa-iwhen" }, fmtDateTime(x.at)));
+  }
+  const li = el("li", { class: "aa-item" + (x.openedTwice ? " twice" : "") },
+    el("div", { class: "aa-itext" }, (x.name || "Someone") + " asked", " ",
+      x.openedTwice ? el("span", { class: "aa-chip bad" }, "opened twice") : null, x.answered ? null : el("span", { class: "aa-chip dim" }, "not answered")),
+    el("div", { class: "aa-iwhen" }, fmtDateTime(x.at) + " · " + plural(x.looks, "look-up", "look-ups") + (x.refused ? ", " + x.refused + " refused" : "") +
+      (x.lists.length ? " · " + x.lists.join(", ") : "")),
+    x.openedTwice ? el("div", { class: "aa-inotes" }, "That happens when the office PC restarted. If it did not, turn the switch off.") : null);
+  if (x.steps && x.steps.length) {
+    const steps = el("details", { class: "aa-steps", open: S.stepsOpen.has(x.id) }, el("summary", {}, "Show the look-ups"),
+      el("ol", {}, x.steps.map((s) => el("li", {}, el("div", {}, s.why || "(no reason given)"),
+        el("div", { class: "aa-iwhen" }, [s.refused ? "refused (" + s.refused + ")" : s.rows === null ? "" : plural(s.rows, "row", "rows"),
+          s.lists.join(", ")].filter(Boolean).join(" · ")),
+        s.sql ? el("pre", { class: "aa-sql" }, s.sql) : null))));
+    steps.addEventListener("toggle", () => { if (steps.open) S.stepsOpen.add(x.id); else S.stepsOpen.delete(x.id); });
+    li.appendChild(steps);
+  }
+  return li;
+}
+async function companySwitch(input) {
+  const want = !!input.checked;
+  const sure = await confirm(want
+    ? "Is DCR Agents 2.5.0 or later installed on the DCR server? From now on every admin's question, the last messages of that chat and the records looked up for it, amounts and contacts included, are sent to Claude."
+    : "Stop it for every admin? Their next question is answered as everybody's is. The answers from the company's records are not shown while it is off, here or on their own pages. The reminders and notes made from them stay.",
+  { title: want ? "Let the admins' assistants read the company's records" : "Stop reading the company's records", okText: want ? "Yes - turn it on" : "Turn it off", danger: want });
+  if (!sure) { input.checked = !want; return; }
+  input.disabled = true;
+  try {
+    S.company = await repo.setCompanySwitch(want, S.company.version);
+    toast(want ? "Admins' assistants may read the company's records." : "Admins' assistants no longer read the company's records.", "ok");
+  } catch (e) {
+    toast((e.code === "PT409" || e.status === 409) ? "The settings were changed meanwhile: here they are as they are now." : errorText(e), "error");
+    if (refused(e) && !(await stillMine())) return;
+  }
+  S.companySig = "";
+  await loadCompany();
+  if ($("aaCompanySwitch")) $("aaCompanySwitch").focus();
+}
+/* never in the way of the page itself: a database without it shows nothing, a dropped signal keeps what stood there;
+   the switch does not wait for the log (it must be there to turn off when the log cannot be read) */
+async function loadCompany() {
+  const visit = S.visit, picks = S.logGen;
+  let company, log, days;                                  // only what this read brought: nothing that was here when it began is put back
+  try { company = await repo.companySwitch(); } catch (e) { /* Refresh asks again */ }
+  if ((company || S.company || {}).ready) {
+    try {
+      days = S.days;
+      const read = await repo.lookLog(days);
+      log = read ? lookLog(read) : null;
+    } catch (e) { /* */ }
+  }
+  if (visit !== S.visit) return;                          // (the page was emptied meanwhile: nothing comes back)
+  if (company) S.company = company;
+  /* another period was picked meanwhile, or the one whose list was awaited when this read began has come: its own read brought the list */
+  if (log !== undefined && picks === S.logGen && days === S.days) S.log = log;
+  /* drawn again only when something in it changed: what somebody opened to read stays open */
+  const sig = JSON.stringify([S.company, S.log]);
+  if (sig !== S.companySig) { S.companySig = sig; drawCompany(); }
+  /* the switch was turned: an open chat shows the answers from the records, or drops them */
+  if (S.view && S.shownOn !== null && S.shownOn !== companyOn(S)) drawDetail();
+}
+
 /* ── the list ─────────────────────────────────────────────────────────── */
 function drawList() {
   const box = $("aaList");
@@ -84,6 +203,7 @@ function drawList() {
 /* ── one person ───────────────────────────────────────────────────────── */
 async function select(id) {
   S.sel = id;
+  S.shownOn = null;                                       // (no chat is drawn until this person's is read)
   drawList();
   const mine = ++S.gen;
   const p = personOf(id);
@@ -102,6 +222,7 @@ async function select(id) {
     if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches && box.scrollIntoView) box.scrollIntoView({ block: "start" });
   } catch (e) {
     if (mine !== S.gen) return;
+    if (refused(e) && !(await stillMine())) return;
     box.innerHTML = "";
     box.appendChild(el("div", { class: "aa-error", role: "alert" }, errorText(e)));
   }
@@ -124,6 +245,7 @@ function drawDetail() {
   const v = S.view;
   const box = $("aaDetail");
   box.innerHTML = "";
+  S.shownOn = null;
   if (!p) { box.hidden = true; $("aaPick").hidden = false; return; }
   const name = first(p.name);
   box.appendChild(el("button", { type: "button", class: "btn btn-ghost btn-sm aa-back",
@@ -162,19 +284,23 @@ function drawDetail() {
       el("p", { class: "aa-muted" }, "The office does not read " + name + "'s conversations. Turn on “The office can read the chat” above to see them.")));
     return;
   }
-  const chat = (Array.isArray(v.chat) ? v.chat : []).slice(-40);
+  /* as on the person's own page: no answer from the company's records while the switch is off (AA §6.2) */
+  S.shownOn = companyOn(S);
+  const kept = shownChat(v.chat, S.shownOn);
+  const chat = kept.chat.slice(-40);
   box.appendChild(el("section", { class: "aa-card" }, el("h3", {}, "Chat (read only)"),
+    kept.hidden ? el("p", { class: "aa-muted" }, "Answers from the company's records are not shown while the admins' switch for them is off.") : null,
     chat.length ? el("ol", { class: "aa-chat" }, chat.map((m) => el("li", { class: "aa-msg " + m.role },
       el("div", { class: "aa-who" }, (m.role === "user" ? name : m.role === "office" ? "The office" : "Assistant") +
         (m.at ? " · " + fmtDateTime(m.at) : "") + (m.status === "waiting" ? " · waiting for an answer" : m.status === "failed" ? " · not answered" : "")),
       el("div", { class: "aa-bubble" }, m.text),
-      (m.cards || []).length ? el("div", { class: "aa-cards" }, m.cards.map((c) => el("span", { class: "aa-chip dim" },
-        c.type === "item" ? "an item" : c.type === "email" ? "an email draft" : c.type === "task" ? "a task" : "a link"))) : null))) :
+      (m.cards || []).length ? el("div", { class: "aa-cards" }, m.cards.map((c) => el("span", { class: "aa-chip dim" }, cardWords(c)))) : null))) :
       el("p", { class: "aa-empty" }, "No messages yet.")));
   const memory = Array.isArray(v.memory) ? v.memory : [];
   box.appendChild(el("section", { class: "aa-card" }, el("h3", {}, "What their assistant keeps about them"),
     memory.length ? el("ul", { class: "aa-items" }, memory.map((n) => el("li", { class: "aa-item" }, n.text,
-      n.by === "assistant" ? el("span", { class: "aa-muted" }, " · noted by the assistant") : null))) : el("p", { class: "aa-empty" }, "Nothing yet.")));
+      n.by === "assistant" ? el("span", { class: "aa-muted" }, " · noted by the assistant") : null,
+      n.company === true ? el("span", { class: "aa-muted" }, " · from the company's records") : null))) : el("p", { class: "aa-empty" }, "Nothing yet.")));
 }
 
 async function setSwitch(p, on, reads, box) {
@@ -186,7 +312,7 @@ async function setSwitch(p, on, reads, box) {
     await reload();
   } catch (e) {
     box.checked = !box.checked;
-    toast(errorText(e), "error");
+    failed(e);
   } finally {
     box.disabled = false;
   }
@@ -244,7 +370,7 @@ async function editItem(kind, it) {
     toast(it ? "Saved." : "Added — " + first(p.name) + " sees it on their phone.", "ok");
     await select(p.profile_id);
   } catch (e) {
-    toast(errorText(e), "error");
+    failed(e);
   }
 }
 async function deleteItem(it) {
@@ -256,17 +382,64 @@ async function deleteItem(it) {
     toast("Deleted.", "ok");
     await select(p.profile_id);
   } catch (e) {
-    toast(errorText(e), "error");
+    failed(e);
   }
+}
+
+/* ── the viewer's own right to this page ──────────────────────────────── */
+const refused = (e) => !!e && e.code === "42501";
+function failed(e) {
+  toast(errorText(e), "error");
+  if (refused(e)) stillMine();
+}
+/* No admin any more, or the account was turned off: nothing that was read stays, the list, the open chat, the log and
+   an open dialog (a reminder's words stand in its fields). */
+function gone() {
+  clearTimeout(S.timer);
+  clearTimeout(S.watchTimer);
+  S.gen += 1;
+  S.visit += 1;
+  S.logGen += 1;
+  Object.assign(S, { people: [], sel: null, view: null, pc: null, company: null, log: null, companySig: "", shownOn: null, logOpen: false });
+  S.stepsOpen.clear();
+  closeDialogs();
+  document.body.classList.remove("aa-open");
+  pcLine();
+  drawCompany();
+  $("aaDetail").innerHTML = "";
+  $("aaDetail").hidden = true;
+  $("aaPick").hidden = true;
+  $("aaCount").textContent = "";
+  $("aaList").innerHTML = "";
+  $("aaList").appendChild(el("div", { class: "aa-error", role: "alert" }, "This page is for admins, and your account can no longer open it. What was on it was taken away."));
+}
+/* -> whether the page may still be read; a dropped signal takes nothing away */
+async function stillMine() {
+  clearTimeout(S.watchTimer);
+  try { await repo.officeList(); } catch (e) { if (refused(e)) { gone(); return false; } }
+  watchOn();
+  return true;
+}
+function watchOn() {
+  clearTimeout(S.watchTimer);
+  if (S.watching && S.people.length && !document.hidden) S.watchTimer = setTimeout(stillMine, WATCH_MS);
 }
 
 /* ── loading and live updates ─────────────────────────────────────────── */
 async function reload() {
-  const [people, pc] = await Promise.all([repo.officeList(), repo.pcStatus().catch(() => null)]);
+  let people, pc;
+  try {
+    [people, pc] = await Promise.all([repo.officeList(), repo.pcStatus().catch(() => null), loadCompany()]);
+  } catch (e) {
+    if (refused(e)) gone();
+    throw e;
+  }
+  $("aaPick").hidden = !$("aaDetail").hidden;             // (after a page that was emptied)
   S.people = people;
   S.pc = pc;
   pcLine();
   drawList();
+  watchOn();
   if (S.sel && personOf(S.sel)) await select(S.sel);
 }
 function reloadSoon() {
@@ -283,6 +456,8 @@ async function start() {
   topbar("assistants");
   $("aaSearch").addEventListener("input", (e) => { S.q = e.target.value || ""; drawList(); });
   $("aaRefresh").addEventListener("click", () => reload().catch((e) => toast(errorText(e), "error")));
+  S.watching = true;
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(S.watchTimer); else if (S.people.length) stillMine(); });
   try {
     await reload();
   } catch (e) {
@@ -295,5 +470,8 @@ async function start() {
   listen();
 }
 
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+/* for the page's tests, which open it themselves over the demo database */
+export const _test = { S, reload, start, stillMine };
+if (window.__AA_TEST__) { /* */ }
+else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

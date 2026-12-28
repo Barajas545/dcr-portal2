@@ -449,7 +449,8 @@
     chatTimer = setTimeout(() => {
       chatTimer = null;
       if (state.pcOff || state.offline) return;
-      try { engine.p6.pc.answerChats(); } catch (e) { console.error("demo assistant:", e); }
+      // an admin's question about the company's records takes a few look-ups first, a step at a time
+      try { engine.p6.pc.chatBeat(); if (engine.p6.pc.chatStep()) chatSoon(state.lookMs || 2600); } catch (e) { console.error("demo assistant:", e); }
     }, ms);
   }
   function afterRpc(name) {
@@ -1080,6 +1081,8 @@
         const me = current();
         if (me && engine.p6) engine.p6.pc.officeSays(me.id, "From the office: the crew meeting moved to 7:30 tomorrow.");
       });
+      row("Admins' assistants read the company's records", !!(engine.rows.settings[0] || {}).assistant_company_reads,
+        (on) => remoteEdit("settings", 1, { assistant_company_reads: !!on }, "admin"));
     }
     act("Someone else moves a Board card", () => {
       const list = engine.rows.projects.filter((p) => p.status === "approved" && !p.deleted_at);
@@ -1124,6 +1127,8 @@
   root.DCR2Demo = {
     engine, people: PEOPLE, signInAs, setOffline, setColleagues, remoteEdit, reset, setPcOff,
     pcStep: () => (engine.p6 ? engine.p6.pc.step() : null), answerChats: () => (engine.p6 ? engine.p6.pc.answerChats() : 0),
+    /** how long the demo assistant takes for each look-up in the company's records (the walk makes it longer) */
+    setLookDelay: (ms) => { state.lookMs = Math.max(0, Number(ms) || 0); },
     isOffline: () => state.offline,
     setLatency: (ms) => { state.latency = Math.max(0, Number(ms) || 0); },
     /** every chunk sent to the demo's OneDrive takes at least this long (0: as fast as its made-up speed) */

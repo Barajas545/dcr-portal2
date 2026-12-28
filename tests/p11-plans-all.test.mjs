@@ -286,8 +286,8 @@ test("the no-prices machinery is gone (D7): no file under site/js names TAKEOFF_
   assert.equal(v.commit.slice(0, 7), "31d2839");
   assert.ok(!("embeddedCopy" in v) && !("features" in v));
   assert.ok(!existsSync(join(SITE, "takeoff", "js", "core", "copy-kind.js")), "no copy stamp");
-  // the service worker's cache name stays dcr-portal2-v11
-  assert.match(read("sw.js"), /^const CACHE = "dcr-portal2-v11";$/m);
+  // the service worker's cache name: v11 went out with this step, v12 with an admin's assistant (AA)
+  assert.match(read("sw.js"), /^const CACHE = "dcr-portal2-v12";$/m);
 });
 
 /* ── the Plans Library over a made-up phone (tests/plan-device.mjs) ──────────────────────────────────────────── */
